@@ -33,7 +33,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/end-to-end.test.ts](test/infrastructure/end-to-end.test.ts) | Servidor real y git real: push a tres plataformas, plataforma caída y reintento, divergencia, push forzados y borrados rechazados, etiquetas, seguridad HTTP, sesión, primera migración |
 | [test/infrastructure/http-security.test.ts](test/infrastructure/http-security.test.ts) | Revocación de sesión, bloqueo por fuerza bruta, el hook no se bloquea por errores de la web |
 | [test/infrastructure/auth.test.ts](test/infrastructure/auth.test.ts) | Tokens, cookies firmadas, revocación, dirección real del cliente tras un proxy, límite de intentos |
-| [test/infrastructure/connectors.test.ts](test/infrastructure/connectors.test.ts) | Qué remotos acepta cada conector y a qué host se envía el token |
+| [test/infrastructure/connectors.test.ts](test/infrastructure/connectors.test.ts) | Qué remotos acepta cada conector y a qué host se envía el token; varias cuentas por plataforma (identificadores, nombres, cada token solo a su host, nombres de cuenta no válidos ignorados) |
 | [test/infrastructure/git-remote.test.ts](test/infrastructure/git-remote.test.ts) | Protocolos permitidos, gestores de credenciales anulados, variables de git heredadas ignoradas, `--force-with-lease` solo con el commit esperado |
 | [test/infrastructure/hook.test.ts](test/infrastructure/hook.test.ts) | Hook con rutas con comillas, `$` y acentos; repositorio ocupado; ramas sueltas y empaquetadas; `GIT_DIR` heredado; reset |
 | [test/infrastructure/config.test.ts](test/infrastructure/config.test.ts) | Valores por defecto, valores imposibles, hosts de Render |

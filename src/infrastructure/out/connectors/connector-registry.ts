@@ -6,9 +6,9 @@ import type {
   WebhookRequest as WebhookSetup,
 } from '../../../application/ports/out/platform-api.ts';
 import type { PlatformApiClient } from './api/rest.ts';
-import { forgejoConnector } from './forgejo.ts';
-import { githubConnector } from './github.ts';
-import { gitlabConnector } from './gitlab.ts';
+import { forgejoConnectors } from './forgejo.ts';
+import { githubConnectors } from './github.ts';
+import { gitlabConnectors } from './gitlab.ts';
 import type { PlatformConnector } from './platform-connector.ts';
 
 // Registro de conectores. Expone a la aplicación qué plataformas hay, y a git las credenciales de cada una.
@@ -75,5 +75,6 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
 // Conectores incluidos. Para añadir una plataforma: un archivo nuevo en esta carpeta y una línea aquí.
 export function builtInConnectors(env: NodeJS.ProcessEnv): PlatformConnector[] {
-  return [githubConnector(env), gitlabConnector(env), forgejoConnector(env)];
+  // Cada plataforma con su cuenta principal y las extra que se definan.
+  return [...githubConnectors(env), ...gitlabConnectors(env), ...forgejoConnectors(env)];
 }

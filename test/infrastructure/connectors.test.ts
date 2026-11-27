@@ -108,3 +108,46 @@ describe('avisos (webhooks) de cada plataforma', () => {
     assert.deepEqual(parse('desconocida', {}), { kind: 'unauthorized' });
   });
 });
+
+// Varias cuentas de una misma plataforma: GITHUB_TOKEN_<NOMBRE>, GITLAB_URL_<NOMBRE>...
+describe('varias cuentas por plataforma', () => {
+  const multi = new ConnectorRegistry(
+    builtInConnectors({
+      GITHUB_TOKEN: 'gh-personal',
+      GITHUB_TOKEN_TRABAJO: 'gh-trabajo',
+      GITHUB_TOKEN_EMPRESA: 'ghe-empresa',
+      GITHUB_URL_EMPRESA: 'https://github.empresa.example',
+      GITLAB_URL_INTERNO: 'https://gitlab.interno.example',
+      FORGEJO_USER_CASA: 'yo',
+      FORGEJO_TOKEN_CASA: 'fj-casa',
+      FORGEJO_URL_CASA: 'https://forgejo.casa.example',
+      GITHUB_TOKEN_mal: 'ignorado',
+      GITHUB_TOKEN_CON_GUION: 'ignorado',
+      GITHUB_TOKEN_VACIO: '  ',
+    }),
+  );
+  const ids = multi.list().map((c) => c.id);
+
+  it('cada cuenta es un conector con su identificador y su nombre', () => {
+    assert.deepEqual(ids, ['github', 'github-empresa', 'github-trabajo', 'gitlab', 'gitlab-interno', 'forgejo', 'forgejo-casa']);
+    assert.equal(multi.list().find((c) => c.id === 'github-trabajo')?.label, 'GitHub (trabajo)');
+    assert.equal(multi.list().find((c) => c.id === 'gitlab-interno')?.configured, false, 'sin token: solo remotos públicos');
+  });
+
+  it('cada cuenta usa su propio token y solo con su host', () => {
+    const basic = (user: string, token: string) => `Basic ${Buffer.from(`${user}:${token}`).toString('base64')}`;
+    assert.equal(multi.authHeader('github', 'https://github.com/u/r.git'), basic('x-access-token', 'gh-personal'));
+    assert.equal(multi.authHeader('github-trabajo', 'https://github.com/u/r.git'), basic('x-access-token', 'gh-trabajo'));
+    assert.equal(multi.authHeader('github-empresa', 'https://github.empresa.example/u/r.git'), basic('x-access-token', 'ghe-empresa'));
+    assert.equal(multi.authHeader('github-empresa', 'https://github.com/u/r.git'), null, 'el token de la empresa no va a github.com');
+    assert.equal(multi.accepts('github-empresa', 'https://github.com/u/r.git'), false);
+    assert.equal(multi.accepts('gitlab-interno', 'https://gitlab.interno.example/g/r.git'), true);
+    assert.equal(multi.authHeader('forgejo-casa', 'https://forgejo.casa.example/u/r.git'), basic('yo', 'fj-casa'));
+    assert.deepEqual([...multi.secrets()].sort(), ['fj-casa', 'gh-personal', 'gh-trabajo', 'ghe-empresa']);
+  });
+
+  it('cada cuenta usa la API de su instancia', () => {
+    assert.equal(multi.canAutomate('github-trabajo'), true);
+    assert.equal(multi.canAutomate('gitlab-interno'), false);
+  });
+});

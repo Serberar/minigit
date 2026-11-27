@@ -180,11 +180,24 @@ La copia guarda el estado, los secretos (salvo con `--sin-secretos`) y cada repo
 
 | Conector | Credenciales | Host al que se envía el token |
 | --- | --- | --- |
-| GitHub | `GITHUB_TOKEN` | github.com |
+| GitHub | `GITHUB_TOKEN` (y `GITHUB_URL` si es GitHub Enterprise Server) | github.com o el de `GITHUB_URL` |
 | GitLab | `GITLAB_TOKEN` (y `GITLAB_URL` si es una instancia propia) | gitlab.com o el de `GITLAB_URL` |
 | Forgejo | `FORGEJO_USER` y `FORGEJO_TOKEN` (y `FORGEJO_URL`) | codeberg.org o el de `FORGEJO_URL` |
 
 Las credenciales viven en el servidor como variables de entorno (en Render, como variables secretas del servicio). Cada conector solo envía su token por HTTPS a su propio host. El token viaja a git como cabecera en variables de entorno: no aparece en la línea de comandos, en las URL ni en los datos guardados. Minigit rechaza las direcciones de repositorio que llevan credenciales.
+
+### Varias cuentas de una plataforma
+
+Cada cuenta más se define con las mismas variables terminadas en `_<NOMBRE>` (una palabra en mayúsculas o números). Por ejemplo, una segunda cuenta de GitHub y un GitLab de la empresa:
+
+```bash
+GITHUB_TOKEN=...                                  # cuenta personal: conector "github"
+GITHUB_TOKEN_TRABAJO=...                          # conector "github-trabajo", "GitHub (trabajo)"
+GITLAB_TOKEN_EMPRESA=...                          # conector "gitlab-empresa"
+GITLAB_URL_EMPRESA=https://gitlab.empresa.com
+```
+
+Una cuenta existe si tiene su `_TOKEN_` o su `_URL_` (en Forgejo también `_USER_`). Las demás variables (`_API_URL_`...) siguen la misma regla. Cada espejo elige el conector de cada plataforma, así un mismo proyecto puede ir a la cuenta personal y a la del trabajo. Cada cuenta envía su token solo a su host.
 
 Para añadir una plataforma:
 
