@@ -1,0 +1,4 @@
+# Finales de línea LF en el repositorio, también en Windows: Minigit se despliega en Linux.
+* text=auto eol=lf
+*.png binary
+*.webp binary

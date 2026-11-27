@@ -57,6 +57,15 @@ git push minigit main      # usuario: cualquiera; contraseña: el token de acces
 
 Con `MINIGIT_PUBLIC_URL` (o `RENDER_EXTERNAL_URL`, que Render define solo) la interfaz muestra esa dirección. Solo se expone el protocolo de git (nada de archivos del repositorio), el push pasa por los mismos hooks que el local, y `MINIGIT_MAX_PUSH_MB` limita su tamaño (1024 por defecto).
 
+## Copias de seguridad
+
+```bash
+npm run backup -- <carpeta destino> [--sin-secretos]   # se puede hacer con Minigit en marcha
+npm run restore -- <carpeta de la copia>              # sobre una carpeta de datos vacía y con Minigit parado
+```
+
+La copia guarda el estado, los secretos (salvo con `--sin-secretos`) y cada repositorio como `git bundle` con todas sus ramas y etiquetas. Al arrancar tras restaurar, Minigit vuelve a escribir los hooks con la dirección del servidor de ese momento. En Render, el disco persistente tiene además las instantáneas diarias de Render.
+
 ## Acceso y seguridad
 
 - **Token de acceso.** Toda la API exige el token de la instalación, como `Authorization: Bearer <token>`. Si no defines `MINIGIT_API_TOKEN`, Minigit genera uno y lo guarda en `data/secrets/api-token`, y al arrancar dice dónde está. Expuesto a la red (`MINIGIT_HOST` distinto de localhost), Minigit no arranca sin `MINIGIT_API_TOKEN`.

@@ -22,7 +22,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 
 ## Tests (`npm test`)
 
-147 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
+150 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
 
 | Archivo | Qué cubre |
 | --- | --- |
@@ -38,6 +38,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/hook.test.ts](test/infrastructure/hook.test.ts) | Hook con rutas con comillas, `$` y acentos; repositorio ocupado; ramas sueltas y empaquetadas; `GIT_DIR` heredado; reset |
 | [test/infrastructure/config.test.ts](test/infrastructure/config.test.ts) | Valores por defecto, valores imposibles, hosts de Render |
 | [test/infrastructure/git-http.test.ts](test/infrastructure/git-http.test.ts) | Push y clone por HTTP: credenciales, réplica, solo el protocolo de git, tamaño máximo, repositorio ocupado |
+| [test/infrastructure/backup.test.ts](test/infrastructure/backup.test.ts) | Copia y restauración de ida y vuelta (estado, secretos, etiquetas, repositorios vacíos) y un push replicado después; no pisa datos ni actúa con Minigit en marcha |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)

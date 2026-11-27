@@ -14,7 +14,9 @@
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",
-    "ataques": "node scripts/ataques/todos.ts"
+    "ataques": "node scripts/ataques/todos.ts",
+    "backup": "node --env-file-if-exists=.env scripts/backup.ts",
+    "restore": "node --env-file-if-exists=.env scripts/restore.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
