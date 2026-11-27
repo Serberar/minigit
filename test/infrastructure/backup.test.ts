@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -60,8 +60,14 @@ describe('copias de seguridad', () => {
     await git(work, 'push', '-q', path.join(tmp, 'datos', 'repos', 'demo.git'), 'main', 'v1');
     await original.app.pushChange.execute({ mirror: 'demo', branch: 'main', commit: sha });
 
+    // Un archivo de Git LFS guardado en Minigit: no va en el bundle, se copia aparte.
+    const oid = 'ab'.repeat(32);
+    const lfsFile = (repo: string) => path.join(repo, 'lfs', 'objects', 'ab', 'ab', oid);
+    await mkdir(path.dirname(lfsFile(path.join(tmp, 'datos', 'repos', 'demo.git'))), { recursive: true });
+    await writeFile(lfsFile(path.join(tmp, 'datos', 'repos', 'demo.git')), 'archivo grande');
+
     const copy = backup(path.join(tmp, 'datos'), path.join(tmp, 'copias'));
-    assert.deepEqual((await readdir(path.join(copy, 'repos'))).sort(), ['demo.bundle']);
+    assert.deepEqual((await readdir(path.join(copy, 'repos'))).sort(), ['demo.bundle', 'demo.lfs']);
 
     const { repos } = await restore(copy, path.join(tmp, 'restaurados'));
     assert.equal(repos, 2);
@@ -73,6 +79,7 @@ describe('copias de seguridad', () => {
     assert.equal((await git(repo, 'rev-parse', 'refs/tags/v1')).code, 0, 'conserva las etiquetas');
     assert.equal((await git(repo, 'remote')).stdout.trim(), '', 'la copia no queda como remoto');
     assert.ok(existsSync(path.join(tmp, 'restaurados', 'repos', 'vacio.git', 'HEAD')), 'también los vacíos');
+    assert.equal(await readFile(lfsFile(repo), 'utf8'), 'archivo grande', 'y los archivos de Git LFS');
 
     // Tras arrancar, el repositorio restaurado tiene sus hooks y replica un push nuevo.
     await writeFile(path.join(work, 'b'), 'b');

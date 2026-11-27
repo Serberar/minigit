@@ -1,7 +1,8 @@
 // Copia de seguridad completa de los datos de Minigit:
 //   npm run backup -- <carpeta destino> [--sin-secretos]
 // Crea <destino>/minigit-<fecha>/ con el estado (espejos y sincronización), los secretos (salvo con
-// --sin-secretos) y cada repositorio como un `git bundle` con todas sus ramas y etiquetas.
+// --sin-secretos) y cada repositorio como un `git bundle` con todas sus ramas y etiquetas, más sus archivos de
+// Git LFS (que no van en el bundle) en <nombre>.lfs/.
 // Se puede hacer con Minigit en marcha: los archivos de estado se escriben de forma atómica.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ export function backup(dataDir: string, destination: string, options: { secrets:
     cpSync(path.join(dataDir, 'secrets'), path.join(target, 'secrets'), { recursive: true });
   }
 
-  const repos: { name: string; empty: boolean }[] = [];
+  const repos: { name: string; empty: boolean; lfs?: boolean }[] = [];
   const reposDir = path.join(dataDir, 'repos');
   for (const entry of existsSync(reposDir) ? readdirSync(reposDir) : []) {
     if (!entry.endsWith('.git')) continue;
@@ -42,7 +43,9 @@ export function backup(dataDir: string, destination: string, options: { secrets:
       cwd: path.join(reposDir, entry),
       stdio: 'ignore',
     });
-    repos.push({ name, empty: false });
+    const lfs = path.join(reposDir, entry, 'lfs', 'objects');
+    if (existsSync(lfs)) cpSync(lfs, path.join(target, 'repos', `${name}.lfs`), { recursive: true });
+    repos.push({ name, empty: false, lfs: existsSync(lfs) });
   }
 
   writeFileSync(

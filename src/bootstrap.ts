@@ -128,7 +128,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     auth,
     allowedHosts: config.allowedHosts,
     trustProxy: config.trustProxy,
-    git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes },
+    git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes, baseUrl },
   });
   return { app, server, connectors };
 }

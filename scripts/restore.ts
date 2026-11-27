@@ -13,7 +13,7 @@ interface Manifest {
   readonly format: number;
   readonly state: string[];
   readonly secrets: boolean;
-  readonly repos: { name: string; empty: boolean }[];
+  readonly repos: { name: string; empty: boolean; lfs?: boolean }[];
 }
 
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -49,6 +49,8 @@ export async function restore(source: string, dataDir: string): Promise<{ repos:
       execFileSync('git', ['clone', '-q', '--mirror', path.join(source, 'repos', `${repo.name}.bundle`), dir], { stdio: 'ignore' });
       // La copia no debe quedar como remoto del repositorio restaurado.
       execFileSync('git', ['remote', 'remove', 'origin'], { cwd: dir, stdio: 'ignore' });
+      const lfs = path.join(source, 'repos', `${repo.name}.lfs`);
+      if (repo.lfs && existsSync(lfs)) cpSync(lfs, path.join(dir, 'lfs', 'objects'), { recursive: true });
     }
     return { repos: manifest.repos.length };
   } finally {

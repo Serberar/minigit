@@ -1,11 +1,15 @@
 import { spawn } from 'node:child_process';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import { isLfsPath, serveLfs } from './lfs-http.ts';
 
 export interface GitHttpOptions {
   // Carpeta con los repositorios bare de los espejos (<nombre>.git).
   readonly projectRoot: string;
-  // Tamaño máximo de un push por HTTP.
+  // Tamaño máximo de un push por HTTP (y de cada objeto de Git LFS).
   readonly maxPushBytes: number;
+  // Dirección del servidor tal como la ven los clientes: la usa Git LFS en sus respuestas.
+  readonly baseUrl: string;
 }
 
 // Ruta git de un espejo: /git/<nombre>.git/<resto>. El nombre sigue las reglas de los espejos (minúsculas,
@@ -27,6 +31,10 @@ export function isGitPath(pathname: string): boolean {
 export async function serveGit(options: GitHttpOptions, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const match = GIT_PATH.exec(url.pathname);
   const rest = match?.[2] ?? '';
+  if (match && isLfsPath(rest)) {
+    const repository = path.join(options.projectRoot, `${match[1]}.git`);
+    return serveLfs({ repository, baseUrl: options.baseUrl, mirror: match[1]!, maxObjectBytes: options.maxPushBytes }, rest, req, res);
+  }
   if (!match || !ALLOWED.test(rest)) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     return void res.end('No existe ese repositorio.\n');

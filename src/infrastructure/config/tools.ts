@@ -10,12 +10,15 @@ export function checkTools(env: NodeJS.ProcessEnv = process.env): { warnings: st
   if (!available('curl', env)) {
     warnings.push('no encuentra curl: los push a Minigit no se replicarán solos hasta que lo instales.');
   }
+  if (!available('git', env, ['lfs', 'version'])) {
+    warnings.push('no encuentra git-lfs: los repositorios con Git LFS no se podrán replicar.');
+  }
   return { warnings };
 }
 
-function available(program: string, env: NodeJS.ProcessEnv): boolean {
+function available(program: string, env: NodeJS.ProcessEnv, args: readonly string[] = ['--version']): boolean {
   try {
-    execFileSync(program, ['--version'], { env, stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+    execFileSync(program, args, { env, stdio: 'ignore', windowsHide: true, timeout: 10_000 });
     return true;
   } catch {
     return false;

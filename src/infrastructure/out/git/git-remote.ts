@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../../application/ports/out/remote-git.ts';
 import type { PushOutcome } from '../../../domain/sync-record.ts';
 import { commitSha, type BranchName } from '../../../domain/values.ts';
@@ -18,6 +21,8 @@ export interface GitRemoteOptions {
   readonly timeoutMs?: number;
   // Protocolos de transporte permitidos. Por defecto solo https y ssh: nada de rutas locales ni otros transportes.
   readonly allowedProtocols?: readonly string[];
+  // Si hay git-lfs. Por defecto se comprueba una vez; las pruebas pueden fijarlo.
+  readonly lfs?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
@@ -32,6 +37,8 @@ const REJECTED = /\[rejected\]|non-fast-forward|fetch first|stale info|already e
 // La cabecera de autenticación viaja en variables de entorno de git: no aparece en la línea de comandos ni en URLs.
 export class GitRemote implements RemoteGit {
   readonly #options: GitRemoteOptions;
+  // Si está git-lfs (se mira una vez).
+  #lfsInstalled: Promise<boolean> | null = null;
 
   constructor(options: GitRemoteOptions) {
     this.#options = options;
@@ -41,11 +48,16 @@ export class GitRemote implements RemoteGit {
     const ref = `refs/heads/${request.branch}`;
     // --force-with-lease con el valor esperado explícito: nunca depende de lo que git crea saber del remoto.
     const lease = request.lease === undefined ? [] : [`--force-with-lease=${ref}:${request.lease ?? ''}`];
+    // Los archivos de Git LFS van antes que los commits que los nombran, como hace git-lfs en un push normal.
+    const lfs = await this.#lfsPush(request, [request.commit]);
+    if (lfs) return lfs;
     const run = await this.#git(request, ['push', '--porcelain', ...lease, request.remote, `${request.commit}:${ref}`]);
     return this.#outcome(request, run, (out) => (out.includes('[up to date]') ? 'Ya estaba al día.' : 'Replicado.'));
   }
 
   async pushTags(target: RemoteTarget): Promise<PushOutcome> {
+    const lfs = await this.#lfsPush(target, ['--all']);
+    if (lfs) return lfs;
     const run = await this.#git(target, ['push', '--porcelain', target.remote, 'refs/tags/*:refs/tags/*']);
     return this.#outcome(target, run, () => 'Etiquetas copiadas.');
   }
@@ -59,7 +71,13 @@ export class GitRemote implements RemoteGit {
       '+refs/heads/*:refs/heads/*',
       '+refs/tags/*:refs/tags/*',
     ]);
-    if (run.code === 0) await this.#adoptDefaultBranch(target);
+    if (run.code !== 0) return this.#outcome(target, run, () => 'Traído.');
+    await this.#adoptDefaultBranch(target);
+    // Los archivos de Git LFS de toda la historia (si el repositorio no los usa, no trae nada).
+    if (await this.#lfsAvailable()) {
+      const lfs = await this.#git(target, ['lfs', 'fetch', '--all', this.#lfsRemote(target.remote)]);
+      if (lfs.code !== 0) return this.#lfsFailure(target, lfs);
+    }
     return this.#outcome(target, run, () => 'Traído.');
   }
 
@@ -69,6 +87,10 @@ export class GitRemote implements RemoteGit {
     const run = await this.#git(target, ['fetch', '--no-tags', '--no-write-fetch-head', target.remote, `+refs/heads/${branch}:${incoming}`]);
     const outcome = this.#outcome(target, run, () => 'Traído.');
     if (outcome.result !== 'ok') return { outcome, commit: null };
+    if ((await this.#usesLfs(target, incoming)) && (await this.#lfsAvailable())) {
+      const lfs = await this.#git(target, ['lfs', 'fetch', '--all', this.#lfsRemote(target.remote), incoming]);
+      if (lfs.code !== 0) return { outcome: this.#lfsFailure(target, lfs), commit: null };
+    }
     const sha = await this.#git(target, ['rev-parse', '--verify', '--quiet', `${incoming}^{commit}`]);
     return { outcome, commit: sha.code === 0 ? commitSha(sha.stdout.trim()) : null };
   }
@@ -111,6 +133,44 @@ export class GitRemote implements RemoteGit {
     return this.#outcome(target, run, () => 'Borrado.');
   }
 
+  // Sube los archivos de Git LFS que tenga Minigit para lo que se va a enviar. Devuelve un resultado solo si
+  // falla (y entonces no se envían los commits: quedarían apuntando a archivos que la plataforma no tiene).
+  async #lfsPush(target: RemoteTarget, refs: readonly string[]): Promise<PushOutcome | null> {
+    const store = path.join(bareRepositoryPath(this.#options.reposDir, target.mirror), 'lfs', 'objects');
+    if (!existsSync(store)) return null;
+    if (!(await this.#lfsAvailable())) {
+      return { platform: target.platform, result: 'failed', detail: 'Este repositorio usa Git LFS y falta git-lfs en el servidor de Minigit.' };
+    }
+    const all = refs[0] === '--all';
+    const run = await this.#git(target, ['lfs', 'push', ...(all ? ['--all'] : []), this.#lfsRemote(target.remote), ...(all ? [] : refs)]);
+    return run.code === 0 ? null : this.#lfsFailure(target, run);
+  }
+
+  #lfsFailure(target: RemoteTarget, run: GitRun): PushOutcome {
+    return { platform: target.platform, result: 'failed', detail: `Git LFS: ${this.#redact(lastLines(run.stderr || run.stdout))}` };
+  }
+
+  // Si la punta trae un .gitattributes que usa Git LFS, o Minigit ya guarda archivos de Git LFS.
+  async #usesLfs(target: RemoteTarget, ref: string): Promise<boolean> {
+    if (existsSync(path.join(bareRepositoryPath(this.#options.reposDir, target.mirror), 'lfs', 'objects'))) return true;
+    const run = await this.#git(target, ['cat-file', '-p', `${ref}:.gitattributes`]);
+    return run.code === 0 && /filter=lfs/.test(run.stdout);
+  }
+
+  #lfsAvailable(): Promise<boolean> {
+    this.#lfsInstalled ??=
+      this.#options.lfs !== undefined
+        ? Promise.resolve(this.#options.lfs)
+        : runGit(['lfs', 'version'], { timeoutMs: 30_000 }).then((r) => r.code === 0);
+    return this.#lfsInstalled;
+  }
+
+  // git-lfs no entiende rutas locales de Windows como remoto: necesita una URL file://. Solo pasa con remotos
+  // locales (pruebas); los de las plataformas son https o ssh.
+  #lfsRemote(remote: string): string {
+    return /^[A-Za-z]:[\\/]/.test(remote) || remote.startsWith('/') ? pathToFileURL(remote).href : remote;
+  }
+
   // La rama por defecto del repositorio local pasa a ser la de la plataforma de origen.
   async #adoptDefaultBranch(target: RemoteTarget): Promise<void> {
     const run = await this.#git(target, ['ls-remote', '--symref', target.remote, 'HEAD']);
@@ -127,6 +187,10 @@ export class GitRemote implements RemoteGit {
       ['credential.helper', ''],
       ['credential.interactive', 'never'],
       ['core.askPass', ''],
+      // Git LFS: sin comprobar bloqueos de archivos (Minigit no los usa) y sin abortar por un archivo que
+      // Minigit nunca recibió (se replica lo que hay, como haría git).
+      ['lfs.locksverify', 'false'],
+      ['lfs.allowincompletepush', 'true'],
     ];
     const header = this.#options.credentials.authHeader(target.platform, target.remote);
     if (header) settings.push([`http.${new URL(target.remote).origin}/.extraheader`, `Authorization: ${header}`]);

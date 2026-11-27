@@ -146,6 +146,16 @@ git push minigit main      # usuario: cualquiera; contraseña: el token de acces
 
 Con `MINIGIT_PUBLIC_URL` (o `RENDER_EXTERNAL_URL`, que Render define solo) la interfaz muestra esa dirección. Solo se expone el protocolo de git (nada de archivos del repositorio), el push pasa por los mismos hooks que el local, y `MINIGIT_MAX_PUSH_MB` limita su tamaño (1024 por defecto).
 
+## Git LFS
+
+Minigit es también un servidor Git LFS: un `git push` por HTTPS sube los archivos grandes a Minigit (con el mismo usuario y token que el push) y un clon los descarga. Se guardan dentro del repositorio del espejo, en `lfs/objects`, como los guarda git-lfs.
+
+- Al replicar una rama, Minigit sube primero sus archivos de Git LFS a cada plataforma (`git lfs push`, con las credenciales del conector) y después los commits. Si la subida falla, no se envían los commits: quedarían apuntando a archivos que la plataforma no tiene.
+- La primera migración y los cambios traídos de una plataforma traen también sus archivos (`git lfs fetch --all`).
+- Un commit que apunta a un archivo que nunca llegó a Minigit se replica igual (como lo tiene Minigit), sin bloquear el resto.
+- Necesita `git-lfs` en el servidor (la imagen de Docker lo trae). Sin él, Minigit avisa al arrancar y no replica a medias un repositorio que ya tiene archivos de Git LFS.
+- El tamaño máximo de cada archivo es el de un push (`MINIGIT_MAX_PUSH_MB`). No se ofrecen los bloqueos de archivos de Git LFS.
+
 ## Copias de seguridad
 
 ```bash
