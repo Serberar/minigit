@@ -36,6 +36,10 @@ export interface RemoteGit {
   fetchBranch(target: RemoteTarget, branch: BranchName): Promise<FetchedBranch>;
   // Trae las etiquetas nuevas de la plataforma, sin cambiar ninguna que Minigit ya tenga.
   fetchTags(target: RemoteTarget): Promise<PushOutcome>;
+  // Etiquetas de la plataforma y el objeto al que apunta cada una (sin seguir las anotadas), sin traer nada.
+  listRemoteTags(target: RemoteTarget): Promise<{ readonly outcome: PushOutcome; readonly tags: ReadonlyMap<string, string> }>;
+  // Borra una rama o etiqueta (`ref` completo: refs/heads/... o refs/tags/...) solo si sigue en `expected`.
+  deleteRemoteRef(target: RemoteTarget, ref: string, expected: string): Promise<PushOutcome>;
   // Ramas de la plataforma y su commit, sin traer nada (consulta ligera).
   listRemoteBranches(target: RemoteTarget): Promise<{ readonly outcome: PushOutcome; readonly branches: ReadonlyMap<string, string> }>;
 }

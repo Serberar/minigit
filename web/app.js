@@ -227,6 +227,7 @@ git push minigit main</div>
             ${targetRows(m)}
             <div class="acc-foot">
               <button data-action="tags">Reenviar etiquetas</button>
+              <button data-action="delete-tag">Borrar etiqueta</button>
             </div>
           </div>
           ${webhooksCard(hooks)}
@@ -323,6 +324,7 @@ function branchCard(b) {
         <h3>${esc(b.branch)} ${b.status === 'new' && b.outdated ? '' : badge(b.status)} ${b.outdated ? outdatedBadge : ''}</h3>
         <span class="muted">Referencia común: ${base}</span>
       </div>
+      <div class="actions spaced-top"><button class="danger" data-action="delete-branch" data-branch="${esc(b.branch)}">Borrar rama</button></div>
       ${pending}
       ${history}
     </div>`;
@@ -504,6 +506,41 @@ function openResolve(p) {
   modal.showModal();
 }
 
+// Borrar una rama o etiqueta en todas partes: dónde está y confirmación.
+function openDeleteRef(p) {
+  const what = p.kind === 'branch' ? 'la rama' : 'la etiqueta';
+  const places = p.places
+    .map((x) => `<li>${esc(x.label)}: ${x.commit ? `<code class="sha">${short(x.commit)}</code>` : '<span class="muted">no está</span>'}</li>`)
+    .join('');
+  const distinct = new Set(p.places.filter((x) => x.commit).map((x) => x.commit)).size > 1;
+  modalBody.innerHTML = `
+    <h2>Borrar ${what} ${esc(p.name)}</h2>
+    <p class="muted">Se borra en Minigit y en todas las plataformas. Si alguien la cambia mientras tanto, no se borra en ese sitio.</p>
+    <ul>${places}</ul>
+    ${distinct ? '<p class="note">No está en el mismo commit en todas partes: se pierde lo que tenga cada sitio.</p>' : ''}
+    <form id="delete-ref" data-kind="${esc(p.kind)}" data-name="${esc(p.name)}" data-confirm="${esc(p.confirm)}">
+      <label>Escribe <code>${esc(p.name)}</code> para confirmar <input name="typed" required autocomplete="off"></label>
+      <div class="modal-actions">
+        <button type="button" data-action="close">Cancelar</button>
+        <button type="submit" class="danger">Borrar</button>
+      </div>
+    </form>`;
+  modal.showModal();
+}
+
+function openDeleteTag() {
+  modalBody.innerHTML = `
+    <h2>Borrar una etiqueta</h2>
+    <form id="find-tag">
+      <label>Etiqueta <input name="name" required autocomplete="off" placeholder="v1.0.0"></label>
+      <div class="modal-actions">
+        <button type="button" data-action="close">Cancelar</button>
+        <button type="submit" class="primary">Ver dónde está</button>
+      </div>
+    </form>`;
+  modal.showModal();
+}
+
 function openDeleteMirror() {
   const [m] = openMirrorData;
   modalBody.innerHTML = `
@@ -521,7 +558,7 @@ function openDeleteMirror() {
 
 modalBody.addEventListener('submit', (e) => {
   const form = e.target;
-  if (!['edit-mirror', 'rename-mirror', 'delete-mirror', 'resolve-divergence'].includes(form.id)) return;
+  if (!['edit-mirror', 'rename-mirror', 'delete-mirror', 'resolve-divergence', 'delete-ref', 'find-tag'].includes(form.id)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   const data = new FormData(form);
@@ -535,6 +572,16 @@ modalBody.addEventListener('submit', (e) => {
       modal.close();
       const note = summary(r);
       toast(note ? `Plataformas guardadas. ${note}` : 'Plataformas guardadas', Boolean(note));
+      return loadMirror();
+    }
+    if (form.id === 'find-tag') {
+      return openDeleteRef(await api('POST', `${path}/delete-preview`, { kind: 'tag', name: String(data.get('name')).trim() }));
+    }
+    if (form.id === 'delete-ref') {
+      if (data.get('typed') !== form.dataset.name) throw new Error('El nombre no coincide.');
+      const r = await api('POST', `${path}/delete-ref`, { kind: form.dataset.kind, name: form.dataset.name, confirm: form.dataset.confirm });
+      modal.close();
+      toast(r.deleted ? `${r.name} borrada en todas partes` : r.note, !r.deleted);
       return loadMirror();
     }
     if (form.id === 'resolve-divergence') {
@@ -603,6 +650,12 @@ document.addEventListener('click', (e) => {
       return openRenameMirror();
     case 'delete-mirror':
       return openDeleteMirror();
+    case 'delete-tag':
+      return openDeleteTag();
+    case 'delete-branch':
+      return busy(btn, async () =>
+        openDeleteRef(await api('POST', `/api/mirrors/${encodeURIComponent(current)}/delete-preview`, { kind: 'branch', name: btn.dataset.branch })),
+      );
     case 'configure-webhooks':
       return busy(btn, async () => {
         const r = await api('POST', `/api/mirrors/${encodeURIComponent(current)}/webhooks`);

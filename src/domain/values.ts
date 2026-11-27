@@ -5,6 +5,7 @@ type Brand<T, B extends string> = T & { readonly [brand]: B };
 
 export type MirrorName = Brand<string, 'MirrorName'>;
 export type BranchName = Brand<string, 'BranchName'>;
+export type TagName = Brand<string, 'TagName'>;
 export type CommitSha = Brand<string, 'CommitSha'>;
 export type RemoteUrl = Brand<string, 'RemoteUrl'>;
 
@@ -37,6 +38,15 @@ export function mirrorName(raw: string): MirrorName {
 
 // Reglas de `git check-ref-format` para nombres de rama.
 export function branchName(raw: string): BranchName {
+  return refName(raw, 'rama') as BranchName;
+}
+
+// Las etiquetas siguen las mismas reglas que las ramas.
+export function tagName(raw: string): TagName {
+  return refName(raw, 'etiqueta') as TagName;
+}
+
+function refName(raw: string, what: 'rama' | 'etiqueta'): string {
   const invalid =
     raw.length === 0 ||
     raw.length > 255 ||
@@ -51,11 +61,11 @@ export function branchName(raw: string): BranchName {
     raw.includes('//') ||
     raw.includes('@{') ||
     raw.split('/').some((part) => part.startsWith('.') || part.endsWith('.lock'));
-  if (invalid) throw DomainError.validation(`Nombre de rama no válido: "${raw}".`);
+  if (invalid) throw DomainError.validation(`Nombre de ${what} no válido: "${raw}".`);
   if (DECEPTIVE.test(raw)) {
-    throw DomainError.validation('El nombre de la rama tiene caracteres invisibles o de control que Minigit no admite.');
+    throw DomainError.validation(`El nombre de la ${what} tiene caracteres invisibles o de control que Minigit no admite.`);
   }
-  return raw as BranchName;
+  return raw;
 }
 
 export function commitSha(raw: string): CommitSha {

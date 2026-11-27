@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import path from 'node:path';
-import type { CreateMirrorInput, Minigit, TargetInput } from '../../../application/ports/in/minigit.ts';
+import type { CreateMirrorInput, Minigit, RefKind, TargetInput } from '../../../application/ports/in/minigit.ts';
 import { clientAddress, LoginThrottle, type HttpAuth } from './auth.ts';
 import { isGitPath, serveGit, type GitHttpOptions } from './git-http.ts';
 import { formatReceiveReport, parsePostReceive, type ReceiveReport } from './post-receive.ts';
@@ -165,6 +165,19 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
         res,
         200,
         await app.resolveDivergence.execute({ mirror: name, branch: field(body, 'branch'), keep: field(body, 'keep'), confirm: field(body, 'confirm') }),
+      );
+    }
+    // Borrar una rama o etiqueta en todas partes: vista previa y borrado confirmado.
+    case 'delete-preview': {
+      const body = await readJson(req);
+      return sendJson(res, 200, await app.previewRefDeletion.execute({ mirror: name, kind: refKind(body), name: field(body, 'name') }));
+    }
+    case 'delete-ref': {
+      const body = await readJson(req);
+      return sendJson(
+        res,
+        200,
+        await app.deleteRef.execute({ mirror: name, kind: refKind(body), name: field(body, 'name'), confirm: field(body, 'confirm') }),
       );
     }
     case 'migrate': {
@@ -373,6 +386,12 @@ function field(body: Record<string, unknown>, key: string): string {
   const value = body[key];
   if (typeof value !== 'string') throw new HttpError(400, `Falta el campo "${key}".`);
   return value;
+}
+
+function refKind(body: Record<string, unknown>): RefKind {
+  const kind = field(body, 'kind');
+  if (kind !== 'branch' && kind !== 'tag') throw new HttpError(400, 'El campo "kind" debe ser "branch" o "tag".');
+  return kind;
 }
 
 function targets(body: Record<string, unknown>): TargetInput[] {

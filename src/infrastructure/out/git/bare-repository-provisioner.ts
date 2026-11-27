@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LocalBranch, LocalRepositories } from '../../../application/ports/out/local-repositories.ts';
-import { branchName, commitSha, plainText, type BranchName, type CommitSha, type MirrorName } from '../../../domain/values.ts';
+import { branchName, commitSha, plainText, type BranchName, type CommitSha, type MirrorName, type TagName } from '../../../domain/values.ts';
 import { bareRepositoryPath } from './bare-path.ts';
 import { readBranchRefs } from './branch-refs.ts';
 import { runGit } from './run-git.ts';
@@ -103,6 +103,38 @@ export class BareRepositoryProvisioner implements LocalRepositories {
         return { sha: commitSha(sha), subject: plainText(subject, 200), author: plainText(author, 100), date };
       });
     return { total: Number(count.stdout.trim()) || 0, commits };
+  }
+
+  async defaultBranch(name: MirrorName): Promise<BranchName | null> {
+    const run = await runGit(['symbolic-ref', '-q', 'HEAD'], { cwd: bareRepositoryPath(this.#reposDir, name) });
+    const ref = run.stdout.trim();
+    if (run.code !== 0 || !ref.startsWith('refs/heads/')) return null;
+    try {
+      return branchName(ref.slice('refs/heads/'.length));
+    } catch {
+      return null;
+    }
+  }
+
+  async tagTarget(name: MirrorName, tag: TagName): Promise<string | null> {
+    const run = await runGit(['rev-parse', '--verify', '-q', `refs/tags/${tag}`], { cwd: bareRepositoryPath(this.#reposDir, name) });
+    return run.code === 0 ? run.stdout.trim() : null;
+  }
+
+  async deleteRef(name: MirrorName, ref: string, expected: string): Promise<boolean> {
+    const cwd = bareRepositoryPath(this.#reposDir, name);
+    const run = await runGit(['update-ref', '-d', ref, expected], { cwd });
+    if (run.code !== 0) return false;
+    if (ref.startsWith('refs/heads/')) {
+      // Lo traído de cada plataforma para esa rama: refs/minigit/incoming/<plataforma>/<rama>.
+      const branch = ref.slice('refs/heads/'.length);
+      const list = await runGit(['for-each-ref', '--format=%(refname)', 'refs/minigit/incoming/'], { cwd });
+      for (const incoming of list.stdout.split(/\r?\n/)) {
+        const rest = incoming.trim().slice('refs/minigit/incoming/'.length);
+        if (rest.slice(rest.indexOf('/') + 1) === branch && rest.includes('/')) await runGit(['update-ref', '-d', incoming.trim()], { cwd });
+      }
+    }
+    return true;
   }
 
   // update-ref con el valor anterior esperado: git solo cambia la rama si sigue ahí (40 ceros: si no existe).

@@ -59,6 +59,16 @@ Al resolver, la versión elegida pasa a estar en Minigit y en todas las platafor
 - Si una plataforma no responde, la rama queda pendiente y el reintento usa el mismo commit esperado.
 - Si se elige la versión de una plataforma, la rama de Minigit retrocede o cambia de historia. Quien tenga un clon con la versión descartada verá su push rechazado: `git fetch` y `git reset --hard minigit/<rama>` (o rehacer sus cambios encima).
 
+## Borrar ramas y etiquetas
+
+Un push que borra una rama o etiqueta en Minigit se rechaza, y un borrado hecho en una plataforma no se replica. Borrar es una acción explícita: **Borrar rama** en cada rama y **Borrar etiqueta** en la página del espejo.
+
+1. Minigit consulta dónde está (Minigit y cada plataforma, con su commit) y lo muestra. Hay que escribir el nombre para confirmar.
+2. Se borra en cada plataforma con `--force-with-lease`: solo si sigue en el commit mostrado. Un push hecho mientras tanto no se pierde.
+3. Solo si todas las plataformas la borraron (o ya no la tenían), se borra de Minigit junto con su estado. Si alguna falla, Minigit la conserva y basta con repetir el borrado.
+
+La rama por defecto no se puede borrar.
+
 ## Primera migración
 
 Sirve para empezar con un proyecto que ya vive en una plataforma. Desde la página del espejo eliges la plataforma de origen y Minigit:
@@ -242,6 +252,8 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | POST | `/api/mirrors/:name/retry` | Reintenta el cambio pendiente de una rama: `{ branch }` |
 | POST | `/api/mirrors/:name/resolution` | Vista previa de una divergencia: `{ branch }`. Devuelve dónde está la rama en cada sitio, las opciones con los commits que se perderían y `confirm`. No cambia nada |
 | POST | `/api/mirrors/:name/resolve` | Resuelve: `{ branch, keep: "minigit" | "<plataforma>", confirm }`. 409 si algo cambió desde la vista previa |
+| POST | `/api/mirrors/:name/delete-preview` | Dónde está una rama o etiqueta antes de borrarla: `{ kind: "branch" \| "tag", name }`. Devuelve `places` y `confirm`. No cambia nada |
+| POST | `/api/mirrors/:name/delete-ref` | La borra en todas partes: `{ kind, name, confirm }`. `deleted` dice si se borró de Minigit y `note` por qué no |
 | POST | `/api/mirrors/:name/tags` | Reenvía todas las etiquetas a todas las plataformas |
 | GET | `/api/mirrors/:name/webhooks` | Dirección y secreto del webhook de cada plataforma |
 | POST | `/api/mirrors/:name/webhooks` | Crea o actualiza los webhooks en las plataformas por su API |

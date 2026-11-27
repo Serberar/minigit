@@ -17,6 +17,7 @@ import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts'
 import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
 import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-webhook.ts';
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/application/use-cases/resolve-divergence.ts';
+import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/application/use-cases/delete-ref.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
 import { PlatformPuller } from '../../src/application/platform-puller.ts';
 import { ListConnectorsUseCase } from '../../src/application/use-cases/list-connectors.ts';
@@ -62,6 +63,9 @@ export class MemoryRecords implements SyncRecordStore {
   }
   async save(record: SyncRecord) {
     this.records.set(`${record.mirror}/${record.branch}`, record);
+  }
+  async remove(mirror: string, branch: string) {
+    this.records.delete(`${mirror}/${branch}`);
   }
   async removeFor(mirror: string) {
     for (const key of [...this.records.keys()]) if (key.startsWith(`${mirror}/`)) this.records.delete(key);
@@ -132,6 +136,25 @@ export class MemoryRepositories implements LocalRepositories {
     for (let c: string | undefined = commit; c !== undefined && !excluded.has(c); c = this.parents.get(c)) only.push(c);
     const commits = only.slice(0, limit).map((sha) => ({ sha: commitSha(sha), subject: `commit ${sha.slice(0, 7)}`, author: 'x', date: '2026-01-01T00:00:00Z' }));
     return { total: only.length, commits };
+  }
+  defaultName = 'main';
+  async defaultBranch() {
+    return branchName(this.defaultName);
+  }
+  // Etiquetas del repositorio local: nombre -> objeto.
+  readonly tags = new Map<string, string>();
+  async tagTarget(_name: string, tag: string) {
+    return this.tags.get(tag) ?? null;
+  }
+  readonly deletedRefs: string[] = [];
+  async deleteRef(_name: string, ref: string, expected: string) {
+    const [kind, ...rest] = ref.slice('refs/'.length).split('/');
+    const key = rest.join('/');
+    const map = kind === 'heads' ? this.heads : this.tags;
+    if (map.get(key) !== expected) return false;
+    map.delete(key);
+    this.deletedRefs.push(ref);
+    return true;
   }
   // Ramas que tiene el origen de una migración.
   setRemoteBranches(list: Record<string, string>) {
@@ -251,6 +274,30 @@ export class ScriptedGit implements RemoteGit {
     }
     return { outcome, branches: outcome.result === 'ok' ? branches : new Map<string, string>() };
   }
+  // Etiquetas de cada plataforma: "<plataforma>/<etiqueta>" -> objeto.
+  readonly platformTags = new Map<string, string>();
+  async listRemoteTags(t: RemoteTarget) {
+    const outcome = this.#answer(t, this.nextFetch[t.platform]);
+    const tags = new Map<string, string>();
+    for (const [key, sha] of this.platformTags) {
+      const [platform, ...rest] = key.split('/');
+      if (platform === t.platform) tags.set(rest.join('/'), sha);
+    }
+    return { outcome, tags: outcome.result === 'ok' ? tags : new Map<string, string>() };
+  }
+  readonly deletes: string[] = [];
+  async deleteRemoteRef(t: RemoteTarget, ref: string, expected: string): Promise<PushOutcome> {
+    const [kind, ...rest] = ref.slice('refs/'.length).split('/');
+    const map = kind === 'heads' ? this.platformHeads : this.platformTags;
+    const key = `${t.platform}/${rest.join('/')}`;
+    if (map.get(key) !== expected) return { platform: t.platform, result: 'rejected', detail: 'stale info' };
+    const outcome = this.#answer(t, this.next[t.platform]);
+    if (outcome.result === 'ok') {
+      map.delete(key);
+      this.deletes.push(`${t.platform}:${ref}`);
+    }
+    return outcome;
+  }
   async fetchAll(t: RemoteTarget): Promise<PushOutcome> {
     this.calls.push({ op: 'fetch', platform: t.platform, remote: t.remote });
     const outcome = this.#answer(t, this.nextFetch[t.platform]);
@@ -332,6 +379,8 @@ export function createTestApp() {
     retryPending,
     previewResolution: new PreviewResolutionUseCase(sync),
     resolveDivergence: new ResolveDivergenceUseCase(sync),
+    previewRefDeletion: new PreviewRefDeletionUseCase(sync),
+    deleteRef: new DeleteRefUseCase(sync),
     migrateMirror: new MigrateMirrorUseCase(sync),
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),

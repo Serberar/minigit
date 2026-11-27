@@ -304,6 +304,41 @@ export interface ResolveDivergence {
   execute(input: { mirror: string; branch: string; keep: string; confirm: string }): Promise<SyncResultView>;
 }
 
+export type RefKind = 'branch' | 'tag';
+
+export interface RefDeletionPreviewView {
+  readonly mirror: string;
+  readonly kind: RefKind;
+  readonly name: string;
+  // Dónde existe y en qué commit (u objeto, en las etiquetas anotadas); null: no existe allí.
+  readonly places: readonly { readonly where: string; readonly label: string; readonly commit: string | null }[];
+  // Se devuelve tal cual al borrar: si algo cambió desde esta vista, no se borra nada.
+  readonly confirm: string;
+}
+
+export interface RefDeletionView {
+  readonly mirror: string;
+  readonly kind: RefKind;
+  readonly name: string;
+  // Si se borró de Minigit: solo cuando se borró (o ya no estaba) en todas las plataformas.
+  readonly deleted: boolean;
+  // Por qué no se borró de Minigit, o null.
+  readonly note: string | null;
+  readonly outcomes: readonly OutcomeView[];
+}
+
+// Dónde está una rama o etiqueta antes de borrarla en todas partes. No cambia nada.
+export interface PreviewRefDeletion {
+  execute(input: { mirror: string; kind: RefKind; name: string }): Promise<RefDeletionPreviewView>;
+}
+
+// Borra una rama o etiqueta en todas las plataformas y en Minigit. Exige el `confirm` de la vista previa.
+// En cada sitio se borra solo si sigue donde estaba; si alguna plataforma falla, Minigit la conserva (y se
+// puede repetir). La rama por defecto no se puede borrar.
+export interface DeleteRef {
+  execute(input: { mirror: string; kind: RefKind; name: string; confirm: string }): Promise<RefDeletionView>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -313,6 +348,8 @@ export interface Minigit {
   readonly retryPending: RetryPending;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
+  readonly previewRefDeletion: PreviewRefDeletion;
+  readonly deleteRef: DeleteRef;
   readonly migrateMirror: MigrateMirror;
   readonly pushTags: PushTags;
   readonly recoverInterrupted: RecoverInterrupted;

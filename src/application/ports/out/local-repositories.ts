@@ -1,4 +1,4 @@
-import type { BranchName, CommitSha, MirrorName } from '../../../domain/values.ts';
+import type { BranchName, CommitSha, MirrorName, TagName } from '../../../domain/values.ts';
 
 export interface CommitSummary {
   readonly sha: CommitSha;
@@ -39,6 +39,13 @@ export interface LocalRepositories {
   // Mueve una rama de `from` (null: no existe) a `to`, solo si sigue en `from`. Devuelve false si otro
   // cambio se adelantó; así nunca se pisa un push que llegue a la vez.
   advanceBranch(name: MirrorName, branch: BranchName, to: CommitSha, from: CommitSha | null): Promise<boolean>;
+  // Rama por defecto (a la que apunta HEAD), o null si no hay.
+  defaultBranch(name: MirrorName): Promise<BranchName | null>;
+  // Objeto al que apunta una etiqueta (sin seguir las anotadas), o null si no existe.
+  tagTarget(name: MirrorName, tag: TagName): Promise<string | null>;
+  // Borra una rama o etiqueta (`ref` completo) solo si sigue en `expected`. Devuelve false si cambió.
+  // Al borrar una rama, borra también lo traído de las plataformas para ella.
+  deleteRef(name: MirrorName, ref: string, expected: string): Promise<boolean>;
   // Mientras está ocupado (reason no es null), el repositorio rechaza los push explicando el motivo.
   setBusy(name: MirrorName, reason: string | null): Promise<void>;
   isBusy(name: MirrorName): Promise<boolean>;
