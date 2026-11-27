@@ -12,6 +12,11 @@ export interface Config {
   readonly gitTimeoutMs: number;
   // Detrás del proxy de un despliegue (como Render): la dirección real del cliente llega en X-Forwarded-For.
   readonly trustProxy: boolean;
+  // Dirección pública del servidor (por ejemplo, la de Render). Si existe, es la que se da para hacer push
+  // por HTTPS (<publicUrl>/git/<espejo>.git).
+  readonly publicUrl: string | null;
+  // Tamaño máximo de un push por HTTP.
+  readonly maxPushBytes: number;
   // Token de acceso de la instalación, si viene de MINIGIT_API_TOKEN. Si no, se genera y se guarda en los datos.
   readonly apiToken: string | undefined;
 }
@@ -47,6 +52,24 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
   const serverUrl =
     env['MINIGIT_URL']?.trim() || `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${port}`;
 
+  const rawPublic = env['MINIGIT_PUBLIC_URL']?.trim() || env['RENDER_EXTERNAL_URL']?.trim() || '';
+  let publicUrl: string | null = null;
+  if (rawPublic) {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawPublic);
+    } catch {
+      throw new Error(`MINIGIT_PUBLIC_URL no es una URL válida: ${rawPublic}`);
+    }
+    if (!/^https?:$/.test(parsed.protocol)) throw new Error(`MINIGIT_PUBLIC_URL debe empezar por http:// o https://: ${rawPublic}`);
+    publicUrl = parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  }
+
+  const maxPushMb = Number(env['MINIGIT_MAX_PUSH_MB'] ?? 1024);
+  if (!Number.isFinite(maxPushMb) || maxPushMb <= 0) {
+    throw new Error(`MINIGIT_MAX_PUSH_MB debe ser un número de megas mayor que 0: ${env['MINIGIT_MAX_PUSH_MB']}`);
+  }
+
   const allowed = new Set(LOOPBACK);
   const add = (value: string | undefined): void => {
     const name = hostnameOf(value);
@@ -54,6 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
   };
   if (host !== '0.0.0.0' && host !== '::') add(host.includes(':') ? `[${host}]` : host);
   add(serverUrl);
+  if (publicUrl) add(publicUrl);
   // Render publica el nombre del servicio en esta variable.
   add(env['RENDER_EXTERNAL_HOSTNAME']);
   for (const extra of (env['MINIGIT_ALLOWED_HOSTS'] ?? '').split(',')) add(extra);
@@ -65,6 +89,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
     serverUrl,
     allowedHosts: [...allowed],
     gitTimeoutMs: Math.round(timeoutSeconds * 1000),
+    publicUrl,
+    maxPushBytes: Math.round(maxPushMb * 1024 * 1024),
     trustProxy: ['1', 'true', 'yes', 'si', 'sí'].includes((env['MINIGIT_TRUST_PROXY'] ?? '').trim().toLowerCase()),
     apiToken,
   };

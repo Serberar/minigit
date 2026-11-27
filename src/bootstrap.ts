@@ -47,6 +47,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     reposDir,
     serverUrl: config.serverUrl,
     hookHeaderFile: secrets.hookHeaderFile,
+    publicUrl: config.publicUrl,
   });
   const git = new GitRemote({
     reposDir,
@@ -79,6 +80,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     auth,
     allowedHosts: config.allowedHosts,
     trustProxy: config.trustProxy,
+    git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes },
   });
   return { app, server, connectors };
 }

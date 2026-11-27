@@ -46,6 +46,17 @@ Sirve para empezar con un proyecto que ya vive en una plataforma. Desde la pági
 
 Solo se puede hacer antes de sincronizar ninguna rama del espejo.
 
+## Push por HTTPS
+
+Además del push a la carpeta local, Minigit sirve cada espejo con el protocolo HTTP de git en `/git/<espejo>.git`. Es lo que se usa desplegado (por ejemplo, en Render):
+
+```bash
+git remote add minigit https://<servicio>.onrender.com/git/<espejo>.git
+git push minigit main      # usuario: cualquiera; contraseña: el token de acceso
+```
+
+Con `MINIGIT_PUBLIC_URL` (o `RENDER_EXTERNAL_URL`, que Render define solo) la interfaz muestra esa dirección. Solo se expone el protocolo de git (nada de archivos del repositorio), el push pasa por los mismos hooks que el local, y `MINIGIT_MAX_PUSH_MB` limita su tamaño (1024 por defecto).
+
 ## Acceso y seguridad
 
 - **Token de acceso.** Toda la API exige el token de la instalación, como `Authorization: Bearer <token>`. Si no defines `MINIGIT_API_TOKEN`, Minigit genera uno y lo guarda en `data/secrets/api-token`, y al arrancar dice dónde está. Expuesto a la red (`MINIGIT_HOST` distinto de localhost), Minigit no arranca sin `MINIGIT_API_TOKEN`.

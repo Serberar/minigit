@@ -14,6 +14,8 @@ export interface BareRepositoryProvisionerOptions {
   // Archivo con la cabecera de autenticación del hook ("Authorization: Bearer ..."). Se lee en cada push,
   // así el token no queda escrito en el hook ni aparece en la línea de comandos.
   readonly hookHeaderFile: string;
+  // Dirección pública del servidor. Si existe, la dirección para hacer push es <publicUrl>/git/<espejo>.git.
+  readonly publicUrl?: string | null;
 }
 
 const BUSY_FILE = 'minigit-busy';
@@ -41,6 +43,7 @@ export class BareRepositoryProvisioner implements LocalRepositories {
   readonly #reposDir: string;
   readonly #serverUrl: string;
   readonly #hookHeaderFile: string;
+  readonly #publicUrl: string | null;
 
   constructor(options: BareRepositoryProvisionerOptions) {
     const url = new URL(options.serverUrl);
@@ -50,6 +53,7 @@ export class BareRepositoryProvisioner implements LocalRepositories {
     this.#reposDir = path.resolve(options.reposDir);
     this.#serverUrl = url.origin + url.pathname.replace(/\/+$/, '');
     this.#hookHeaderFile = headerFile;
+    this.#publicUrl = options.publicUrl ?? null;
   }
 
   async provision(name: MirrorName): Promise<void> {
@@ -137,6 +141,7 @@ export class BareRepositoryProvisioner implements LocalRepositories {
   }
 
   pushUrl(name: MirrorName): string {
+    if (this.#publicUrl) return `${this.#publicUrl}/git/${name}.git`;
     return bareRepositoryPath(this.#reposDir, name).split(path.sep).join('/');
   }
 

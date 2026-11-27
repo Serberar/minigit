@@ -22,7 +22,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 
 ## Tests (`npm test`)
 
-139 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
+147 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
 
 | Archivo | Qué cubre |
 | --- | --- |
@@ -37,6 +37,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/git-remote.test.ts](test/infrastructure/git-remote.test.ts) | Protocolos permitidos, gestores de credenciales anulados, variables de git heredadas ignoradas |
 | [test/infrastructure/hook.test.ts](test/infrastructure/hook.test.ts) | Hook con rutas con comillas, `$` y acentos; repositorio ocupado; ramas sueltas y empaquetadas; `GIT_DIR` heredado; reset |
 | [test/infrastructure/config.test.ts](test/infrastructure/config.test.ts) | Valores por defecto, valores imposibles, hosts de Render |
+| [test/infrastructure/git-http.test.ts](test/infrastructure/git-http.test.ts) | Push y clone por HTTP: credenciales, réplica, solo el protocolo de git, tamaño máximo, repositorio ocupado |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -61,6 +62,7 @@ Scripts que atacan un Minigit real en local (sin red: las plataformas son reposi
 | 14-mover-carpeta-de-datos | Mover la carpeta de datos; coste de la reparación con 50 espejos | `hooksPath` nuevo y push replicado; reparación de menos de 2 s |
 | 15-nombres-de-rama-enganosos | Ramas con caracteres bidireccionales, C1, de ancho cero o separadores Unicode | git las acepta; Minigit las rechaza |
 | 16-repositorio-compartido | Segundo espejo con el mismo repositorio escrito de otras formas | Rechazado |
+| 19-git-por-http | Rutas raras en `/git`, protocolos v2 y v0, 10 push simultáneos por HTTP, push cortados a mitad, fuerza bruta de la contraseña | 404; ambos clonan; 10/10 sincronizados; ningún proceso git colgado; 429 tras 10 fallos |
 | 17-fuzzer | Peticiones aleatorias a toda la API con operaciones git reales (`N`, `SEED`) | 0 respuestas 5xx, 0 errores internos |
 | 18-concurrencia-e-invariantes | 8 trabajadores en paralelo con push reales, migraciones, reintentos, etiquetas y sincronizaciones (`OPS`, `SEED`) | 0 errores; ninguna rama "sincronizada" distinta en las plataformas; ninguna falsa alarma |
 

@@ -48,6 +48,14 @@ export class HttpAuth {
     return bearerOf(req) !== null || cookieOf(req, COOKIE) !== null;
   }
 
+  // Git por HTTPS: git manda el token como contraseña (Basic; el usuario da igual) o como Bearer.
+  allowsGit(req: IncomingMessage): boolean {
+    const password = basicPasswordOf(req);
+    if (password !== null) return safeEqual(password, this.#apiToken);
+    const bearer = bearerOf(req);
+    return bearer !== null && bearer !== '' && safeEqual(bearer, this.#apiToken);
+  }
+
   allowsHook(req: IncomingMessage): boolean {
     const bearer = bearerOf(req);
     return bearer !== null && safeEqual(bearer, this.#hookToken);
@@ -165,6 +173,14 @@ function bearerOf(req: IncomingMessage): string | null {
   if (!header) return null;
   const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
   return match?.[1] ?? '';
+}
+
+function basicPasswordOf(req: IncomingMessage): string | null {
+  const match = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec((req.headers.authorization ?? '').trim());
+  if (!match?.[1]) return null;
+  const decoded = Buffer.from(match[1], 'base64').toString('utf8');
+  const colon = decoded.indexOf(':');
+  return colon === -1 ? null : decoded.slice(colon + 1);
 }
 
 function cookieOf(req: IncomingMessage, name: string): string | null {

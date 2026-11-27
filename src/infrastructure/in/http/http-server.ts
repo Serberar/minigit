@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from 'node:path';
 import type { Minigit, TargetInput } from '../../../application/ports/in/minigit.ts';
 import { clientAddress, LoginThrottle, type HttpAuth } from './auth.ts';
+import { isGitPath, serveGit, type GitHttpOptions } from './git-http.ts';
 import { formatReceiveReport, parsePostReceive, type ReceiveReport } from './post-receive.ts';
 
 export interface HttpServerOptions {
@@ -12,6 +13,8 @@ export interface HttpServerOptions {
   // Nombres de host admitidos en la cabecera Host (en minúsculas, sin puerto).
   readonly allowedHosts: readonly string[];
   readonly throttle?: LoginThrottle;
+  // Push y clone por HTTP(S) en /git/<espejo>.git. Sin esto, esas rutas no existen.
+  readonly git?: GitHttpOptions;
   // Detrás del proxy de un despliegue: la dirección del cliente se toma de X-Forwarded-For.
   readonly trustProxy?: boolean;
   readonly logError?: (error: unknown) => void;
@@ -58,9 +61,14 @@ export function createHttpServer(options: HttpServerOptions): Server {
     allowedHosts: new Set(options.allowedHosts.map((h) => h.toLowerCase())),
     logError: options.logError ?? ((error: unknown) => console.error('[minigit]', error)),
   };
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     handle(ctx, req, res).catch((error: unknown) => sendError(res, error, ctx.logError));
   });
+  // Un push grande por HTTP puede tardar más que los 5 minutos que Node permite por defecto para recibir una
+  // petición. Las cabeceras siguen teniendo su propio límite (headersTimeout), que es lo que frena a quien
+  // abre conexiones y no termina de enviar.
+  server.requestTimeout = 60 * 60 * 1000;
+  return server;
 }
 
 async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -73,6 +81,12 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
 
   checkHost(ctx, req);
   checkOrigin(req);
+
+  if (isGitPath(url.pathname)) {
+    if (!ctx.options.git) throw new HttpError(404, 'No encontrado.');
+    if (!authorizeGit(ctx, req, res)) return;
+    return serveGit(ctx.options.git, req, res, url);
+  }
 
   const parts = url.pathname.split('/').filter(Boolean).map(decodeSegment);
   if (parts[0] !== 'api') return serveStatic(ctx.options.webDir, url.pathname, method, res);
@@ -169,6 +183,19 @@ function authorize(ctx: Context, req: IncomingMessage, allowed: boolean, scope: 
   if (allowed) return;
   if (presented) ctx.throttle.fail(who);
   throw new HttpError(401, message);
+}
+
+// Git por HTTP: sin credenciales válidas responde 401 con WWW-Authenticate, para que git pida usuario y
+// contraseña (la contraseña es el token de acceso). Los fallos cuentan para el bloqueo, en su propia cuenta.
+function authorizeGit(ctx: Context, req: IncomingMessage, res: ServerResponse): boolean {
+  const presented = ctx.options.auth.presentsCredentials(req);
+  const who = `git:${clientAddress(req, ctx.options.trustProxy ?? false)}`;
+  if (presented && ctx.throttle.blocked(who)) throw new HttpError(429, 'Demasiados intentos fallidos. Espera unos minutos.');
+  if (ctx.options.auth.allowsGit(req)) return true;
+  if (presented) ctx.throttle.fail(who);
+  res.setHeader('WWW-Authenticate', 'Basic realm="Minigit", charset="UTF-8"');
+  send(res, 401, 'text/plain; charset=utf-8', 'Usa como contraseña el token de acceso de Minigit.\n');
+  return false;
 }
 
 // Llamado por el hook post-receive. Responde siempre en texto, que el usuario ve en su `git push`.
