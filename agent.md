@@ -1,0 +1,79 @@
+# agent.md
+
+Guía para quien trabaje en Minigit (personas o agentes): cómo se comprueba que el backend funciona y qué pruebas de ataque hay. El funcionamiento general está en [README.md](README.md).
+
+## Reglas del proyecto
+
+- **Arquitectura hexagonal estricta.** Las dependencias solo apuntan hacia dentro (infraestructura → puertos → dominio). Lo vigila [test/architecture.test.ts](test/architecture.test.ts): no lo relajes para que pase un cambio; cambia el diseño.
+- **Las plataformas son conectores independientes.** Ningún archivo fuera de [src/infrastructure/out/connectors/](src/infrastructure/out/connectors/) puede nombrar una plataforma concreta (GitHub, GitLab, Forgejo...). También lo vigila el test de arquitectura.
+- **Nunca se fuerza nada** en una plataforma ni se reescribe historia. La referencia común solo avanza cuando todas las plataformas confirman.
+- **Las credenciales** vienen solo de las variables de entorno de cada conector. Git no puede usar gestores de credenciales del sistema.
+- TypeScript se ejecuta directamente con Node 24 (sin compilar). Solo sintaxis que Node pueda quitar: nada de `enum`, `namespace` ni propiedades en parámetros del constructor.
+- Código, comentarios y mensajes en español.
+
+## Antes de dar un cambio por bueno
+
+```bash
+npm run check     # tipos + todos los tests (unos 15 s)
+npm run ataques   # todos los scripts de ataque (unos 5 min); lee la salida
+```
+
+Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta como mínimo los ataques de esa zona (ver la tabla) y compara con el resultado esperado. Si un arreglo nace de un ataque nuevo, añade su script aquí y un test en `test/`.
+
+## Tests (`npm test`)
+
+139 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
+
+| Archivo | Qué cubre |
+| --- | --- |
+| [test/architecture.test.ts](test/architecture.test.ts) | Dependencias entre capas, adaptadores independientes, ninguna plataforma concreta fuera de los conectores |
+| [test/domain/values.test.ts](test/domain/values.test.ts) | Nombres de espejo (minúsculas, reservados de Windows, 64 caracteres), ramas (reglas de git y caracteres invisibles), commits, remotos, identidad de repositorio, texto plano |
+| [test/domain/sync-record.test.ts](test/domain/sync-record.test.ts) | Estados sincronizado, pendiente y divergencia, reintentos parciales, historial, inmutabilidad |
+| [test/application/use-cases.test.ts](test/application/use-cases.test.ts) | Todos los casos de uso con dobles en memoria ([test/support/fakes.ts](test/support/fakes.ts)): alta, push, avisos desordenados, reintento, etiquetas, sincronización, primera migración (también fallida y bloqueada), recuperación al arrancar |
+| [test/infrastructure/end-to-end.test.ts](test/infrastructure/end-to-end.test.ts) | Servidor real y git real: push a tres plataformas, plataforma caída y reintento, divergencia, push forzados y borrados rechazados, etiquetas, seguridad HTTP, sesión, primera migración |
+| [test/infrastructure/http-security.test.ts](test/infrastructure/http-security.test.ts) | Revocación de sesión, bloqueo por fuerza bruta, el hook no se bloquea por errores de la web |
+| [test/infrastructure/auth.test.ts](test/infrastructure/auth.test.ts) | Tokens, cookies firmadas, revocación, dirección real del cliente tras un proxy, límite de intentos |
+| [test/infrastructure/connectors.test.ts](test/infrastructure/connectors.test.ts) | Qué remotos acepta cada conector y a qué host se envía el token |
+| [test/infrastructure/git-remote.test.ts](test/infrastructure/git-remote.test.ts) | Protocolos permitidos, gestores de credenciales anulados, variables de git heredadas ignoradas |
+| [test/infrastructure/hook.test.ts](test/infrastructure/hook.test.ts) | Hook con rutas con comillas, `$` y acentos; repositorio ocupado; ramas sueltas y empaquetadas; `GIT_DIR` heredado; reset |
+| [test/infrastructure/config.test.ts](test/infrastructure/config.test.ts) | Valores por defecto, valores imposibles, hosts de Render |
+| [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
+
+## Pruebas de ataque (`scripts/ataques/`)
+
+Scripts que atacan un Minigit real en local (sin red: las plataformas son repositorios en disco). No son tests automáticos: imprimen resultados y hay que leerlos. `npm run ataques` los ejecuta todos; `node scripts/ataques/todos.ts 07 11` solo esos. Cada uno se puede lanzar suelto con `node scripts/ataques/<archivo>`.
+
+| Script | Ataque | Resultado esperado |
+| --- | --- | --- |
+| 01-http-y-autenticacion | Hosts falsos (DNS rebinding), tokens y cookies falsos, `Origin` raro, rutas para leer archivos, cuerpos enormes o malformados, inyección en remotos, fuerza bruta del inicio de sesión | Todo `OK`, salvo los falsos positivos de abajo. 0 errores internos |
+| 02-git-hook-datos-concurrencia | Inyección de opciones en ssh, secuencias de escape desde una plataforma, basura en el hook, 300 ramas falsas, 25 altas en paralelo, datos dañados en disco | git bloquea ssh; detalle sin escapes (lo limpia la aplicación, el adaptador solo no); hook sin commits inexistentes; 26 espejos guardados; datos dañados → 500 con motivo en el registro |
+| 03-limites-windows | Nombre de 64 caracteres con carpeta de datos larga | 201 |
+| 04-recursos-json-objetos-git | 300 × 1 MB sin token, 1000 conexiones colgadas, JSON de 400.000 niveles, clientes que cortan, etiqueta anotada, árbol o blob como commit | 413 inmediato; `/healthz` responde; 400; 0 errores; objetos que no son commit → 400 |
+| 05-migracion-fetch-fallido | El origen de la migración tiene una rama imposible de escribir | La migración falla, no deja ramas, y al arreglar el origen se repite bien |
+| 06-avisos-desordenados-y-rendimiento | Aviso tardío de un commit antiguo, `/push` de una rama que Minigit no tiene, ramas Unicode, estado de 24 MB, altas con lecturas continuas | "ya estaba sincronizado"; 400; Unicode replicado; listado de 0,3 MB; 40/40 |
+| 07-sesiones-fuerza-bruta-entorno-git | Cookie tras cerrar sesión, 300 tokens por Bearer, `GIT_DIR` heredado, gestor de credenciales del sistema | 401; 429 tras 10 fallos; nada escrito en el otro repositorio; gestor no usado |
+| 08-autobloqueo-y-push-durante-migracion | Push mientras una migración espera a un origen lento; 10 errores de token y luego un push | Push rechazado con el motivo; el hook sigue replicando |
+| 09-caida-durante-migracion | Servidor que muere a mitad de migración | Al arrancar se recupera y el siguiente push se replica |
+| 10-dos-instancias-y-sin-git | Segundo Minigit sobre los mismos datos; arrancar sin git | La segunda espera y sale con el motivo (unos 35 s); sin git no arranca |
+| 11-push-con-servidor-apagado | Push a Minigit con el servidor parado | Ramas "sin replicar" al volver; sincronizar las replica |
+| 12-cambio-de-puerto-y-repo-borrado | 50 espejos; cambio de puerto; un repositorio borrado a mano | Listados rápidos; push replicado tras cambiar de puerto; listar da 200 |
+| 13-bloqueo-tras-caida | Bloqueo de la carpeta de datos abandonado (mismo PID, PID reutilizado, otro equipo, formato antiguo) | Arranca: al instante con el mismo PID, en unos 30 s en los demás (tarda unos 2 min) |
+| 14-mover-carpeta-de-datos | Mover la carpeta de datos; coste de la reparación con 50 espejos | `hooksPath` nuevo y push replicado; reparación de menos de 2 s |
+| 15-nombres-de-rama-enganosos | Ramas con caracteres bidireccionales, C1, de ancho cero o separadores Unicode | git las acepta; Minigit las rechaza |
+| 16-repositorio-compartido | Segundo espejo con el mismo repositorio escrito de otras formas | Rechazado |
+| 17-fuzzer | Peticiones aleatorias a toda la API con operaciones git reales (`N`, `SEED`) | 0 respuestas 5xx, 0 errores internos |
+| 18-concurrencia-e-invariantes | 8 trabajadores en paralelo con push reales, migraciones, reintentos, etiquetas y sincronizaciones (`OPS`, `SEED`) | 0 errores; ninguna rama "sincronizada" distinta en las plataformas; ninguna falsa alarma |
+
+### Falsos positivos conocidos
+
+- **01:** `127.1`, `0x7f.0.0.1` y `2130706433` dan 200 porque son formas de escribir 127.0.0.1. El Host duplicado da 200 porque Node usa el primero. `/index.html/..` se normaliza a `/`. Tras 10 fallos, el token correcto da 429 desde esa dirección: es lo previsto.
+- **04:** el pico de memoria lo mide el propio proceso atacante. Las ramas `Feature` y `feature` fallan en el git del cliente en Windows, no en Minigit. La rama de 266 caracteres no se puede crear en Windows.
+- **06:** `/push` de un commit antiguo da 200 y no cambia nada: Minigit replica la punta actual de la rama.
+- **18:** algunos push reales fallan porque varios trabajadores empujan a la misma rama, y una rama puede acabar en divergencia si la plataforma de origen tenía otra historia. Es correcto.
+
+### Trucos
+
+- En Windows, miles de conexiones nuevas agotan los puertos locales (`EADDRINUSE` al conectar, en el cliente). Los scripts reutilizan conexiones; si aun así pasa, espera dos minutos.
+- Cada script usa su propio puerto (49xx) y una carpeta temporal que borra al acabar.
+- Al terminar, Node en Windows puede imprimir `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`. Es de libuv al salir con `process.exit`, no de Minigit.
+- Los scripts no los comprueba `tsc`. Si cambias una firma de `src/`, ejecútalos.

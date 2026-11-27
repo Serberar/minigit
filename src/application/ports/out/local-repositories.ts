@@ -1,0 +1,26 @@
+import type { BranchName, CommitSha, MirrorName } from '../../../domain/values.ts';
+
+export interface LocalBranch {
+  readonly branch: BranchName;
+  readonly commit: CommitSha;
+}
+
+// Repositorios locales de Minigit, a los que el usuario hace push.
+export interface LocalRepositories {
+  // Crea el repositorio y lo prepara para avisar a Minigit de cada push. Sobre uno que ya existe, lo repara
+  // sin tocar su contenido (vuelve a escribir su configuración y sus hooks).
+  provision(name: MirrorName): Promise<void>;
+  // Dirección que el usuario usa como remoto de git.
+  pushUrl(name: MirrorName): string;
+  // Ramas del repositorio local y el commit al que apunta cada una.
+  listBranches(name: MirrorName): Promise<LocalBranch[]>;
+  // Si el commit está en el repositorio local (solo se puede replicar lo que Minigit tiene).
+  hasCommit(name: MirrorName, commit: CommitSha): Promise<boolean>;
+  // Commit al que apunta ahora una rama del repositorio local, o null si no existe.
+  branchHead(name: MirrorName, branch: BranchName): Promise<CommitSha | null>;
+  // Mientras está ocupado (reason no es null), el repositorio rechaza los push explicando el motivo.
+  setBusy(name: MirrorName, reason: string | null): Promise<void>;
+  isBusy(name: MirrorName): Promise<boolean>;
+  // Deja el repositorio local vacío, como recién creado.
+  reset(name: MirrorName): Promise<void>;
+}

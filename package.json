@@ -1,0 +1,23 @@
+{
+  "name": "minigit",
+  "version": "0.1.0",
+  "description": "Nexo entre GitHub y GitLab: replica cada push en las dos plataformas",
+  "author": "Sergio Bernabé",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "typecheck": "tsc",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test",
+    "ataques": "node scripts/ataques/todos.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2"
+  }
+}

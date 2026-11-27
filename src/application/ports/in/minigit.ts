@@ -1,0 +1,159 @@
+import type { PushResult, SyncEventKind, SyncStatus } from '../../../domain/sync-record.ts';
+
+// Contrato de entrada de Minigit. Los adaptadores de entrada (HTTP, CLI...) solo conocen este archivo.
+// Reciben y devuelven datos planos, nunca entidades del dominio. Las plataformas son identificadores
+// de conector: el contrato no sabe cuáles existen.
+
+export type { PushResult, SyncEventKind, SyncStatus };
+
+export interface ConnectorView {
+  readonly id: string;
+  readonly label: string;
+  readonly configured: boolean;
+  readonly urlExample: string;
+}
+
+export interface TargetView {
+  readonly platform: string;
+  readonly label: string;
+  readonly remote: string;
+}
+
+export interface OutcomeView {
+  readonly platform: string;
+  readonly label: string;
+  readonly result: PushResult;
+  readonly detail: string;
+}
+
+export interface PendingView {
+  readonly commit: string;
+  readonly failed: readonly string[];
+  readonly outcomes: readonly OutcomeView[];
+}
+
+export interface SyncEventView {
+  readonly at: string;
+  readonly kind: SyncEventKind;
+  readonly commit: string;
+  readonly status: SyncStatus;
+  readonly outcomes: readonly OutcomeView[];
+}
+
+export interface BranchView {
+  readonly branch: string;
+  readonly status: SyncStatus;
+  readonly base: string | null;
+  readonly pending: PendingView | null;
+  readonly history: readonly SyncEventView[];
+  // Punta actual de la rama en el repositorio de Minigit (null si allí no existe).
+  readonly head: string | null;
+  // La rama tiene en Minigit commits que aún no se han intentado replicar (por ejemplo, un push con el
+  // servidor apagado). Se arregla sincronizando el espejo.
+  readonly outdated: boolean;
+}
+
+export interface MirrorView {
+  readonly name: string;
+  readonly targets: readonly TargetView[];
+  readonly pushUrl: string;
+  readonly createdAt: string;
+  readonly branches: readonly BranchView[];
+}
+
+export interface SyncResultView {
+  readonly mirror: string;
+  readonly branch: string;
+  readonly commit: string;
+  // true si el commit ya estaba sincronizado y no se envió nada.
+  readonly skipped: boolean;
+  readonly status: SyncStatus;
+  readonly base: string | null;
+  readonly outcomes: readonly OutcomeView[];
+}
+
+export interface MigrationView {
+  readonly mirror: string;
+  readonly source: string;
+  readonly branches: readonly SyncResultView[];
+  // Resultado de copiar las etiquetas en cada plataforma de destino.
+  readonly tags: readonly OutcomeView[];
+}
+
+export interface TagsResultView {
+  readonly mirror: string;
+  readonly outcomes: readonly OutcomeView[];
+}
+
+export interface TargetInput {
+  readonly platform: string;
+  readonly remote: string;
+}
+
+export interface ListConnectors {
+  execute(): Promise<ConnectorView[]>;
+}
+
+export interface RegisterMirror {
+  execute(input: { name: string; targets: readonly TargetInput[] }): Promise<MirrorView>;
+}
+
+export interface ListMirrors {
+  execute(): Promise<MirrorView[]>;
+}
+
+export interface GetMirror {
+  execute(input: { name: string }): Promise<MirrorView>;
+}
+
+// Replica una rama. `commit` es el que avisa del cambio (por ejemplo, el hook); se replica la punta
+// actual de la rama en Minigit, que puede ser más reciente.
+export interface PushChange {
+  execute(input: { mirror: string; branch: string; commit: string }): Promise<SyncResultView>;
+}
+
+export interface RetryPending {
+  execute(input: { mirror: string; branch: string }): Promise<SyncResultView>;
+}
+
+// Primera migración: copia todas las ramas y etiquetas de la plataforma donde ya está el repositorio
+// al resto de plataformas del espejo, y fija la referencia común de cada rama.
+export interface MigrateMirror {
+  execute(input: { mirror: string; source: string }): Promise<MigrationView>;
+}
+
+// Envía todas las etiquetas del repositorio de Minigit a todas las plataformas del espejo, sin forzar.
+// Las etiquetas no tienen estado de sincronización: se pueden reenviar cuando se quiera.
+export interface PushTags {
+  execute(input: { mirror: string }): Promise<TagsResultView>;
+}
+
+export interface SyncMirrorView {
+  readonly mirror: string;
+  // Una entrada por rama que estaba sin replicar.
+  readonly branches: readonly SyncResultView[];
+  readonly errors: readonly { readonly branch: string; readonly error: string }[];
+}
+
+// Replica todas las ramas del espejo que tienen en Minigit commits sin replicar.
+export interface SyncMirror {
+  execute(input: { mirror: string }): Promise<SyncMirrorView>;
+}
+
+// Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
+export interface RecoverInterrupted {
+  execute(): Promise<{ recovered: string[] }>;
+}
+
+export interface Minigit {
+  readonly listConnectors: ListConnectors;
+  readonly registerMirror: RegisterMirror;
+  readonly listMirrors: ListMirrors;
+  readonly getMirror: GetMirror;
+  readonly pushChange: PushChange;
+  readonly retryPending: RetryPending;
+  readonly migrateMirror: MigrateMirror;
+  readonly pushTags: PushTags;
+  readonly recoverInterrupted: RecoverInterrupted;
+  readonly syncMirror: SyncMirror;
+}

@@ -1,0 +1,160 @@
+# Minigit
+
+Nexo entre plataformas git. Haces push a Minigit y él replica el cambio en todas las plataformas del espejo a la vez, sin forzar nunca nada.
+
+```text
+              Minigit
+                 |
+       +---------+---------+
+       |         |         |
+    GitHub    GitLab    Forgejo    ...
+```
+
+Cada plataforma es un **conector independiente**. El núcleo de Minigit no sabe qué plataformas existen: añadir una nueva es escribir un conector y registrarlo.
+
+## Cómo funciona
+
+1. Creas un **espejo** con el repositorio de cada plataforma (al menos dos). Minigit crea un repositorio local (bare) para él.
+2. Si el proyecto ya existe en una plataforma, haces la **primera migración** desde ella.
+3. Añades el repositorio de Minigit como remoto en tu proyecto y haces `git push minigit main`.
+4. Un hook `post-receive` avisa al servidor, que envía el commit a todas las plataformas en paralelo.
+5. El resultado aparece en la propia salida de tu `git push` y en la interfaz web.
+
+Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **commit de referencia común**, el último que está en todas.
+
+| Resultado | Estado | Qué hace Minigit |
+| --- | --- | --- |
+| Todas van bien | Sincronizado | El commit pasa a ser la referencia común. |
+| Alguna falla (red, permisos...) | Pendiente | No toca la referencia. Avisa en qué plataforma falló y permite reintentar solo en esa. |
+| Alguna rechaza el cambio porque tiene commits propios | Divergencia | No sobrescribe nada y espera tu decisión. |
+
+## Robustez
+
+- **Push con el servidor apagado.** El cambio se queda en Minigit. La interfaz marca la rama como "Sin replicar" (también las ramas nuevas) y Minigit la replica al arrancar, o al pulsar **Sincronizar**.
+- **Parada a mitad de una migración.** Mientras dura, el repositorio de Minigit no admite push. Si el servidor se para en medio, al arrancar vacía el repositorio para que se pueda repetir.
+- **Un repositorio, un espejo.** No se puede dar de alta un espejo con un repositorio que ya usa otro (aunque esté escrito de otra forma: con o sin `.git`, HTTPS o SSH, mayúsculas): chocarían entre sí.
+- **Una sola instancia por carpeta de datos.** Un segundo Minigit sobre los mismos datos no arranca (bloqueo `data/minigit.lock` con latido: si el dueño se cae, otro puede tomar el relevo en unos 30 segundos).
+- **Entorno.** Al arrancar comprueba que hay git (y avisa si falta curl). Ignora las variables de git heredadas (`GIT_DIR`...) y nunca usa los gestores de credenciales del sistema: solo los tokens de los conectores.
+
+## Primera migración
+
+Sirve para empezar con un proyecto que ya vive en una plataforma. Desde la página del espejo eliges la plataforma de origen y Minigit:
+
+1. Trae todas sus ramas y etiquetas a su repositorio local, y adopta su rama por defecto.
+2. Envía cada rama y las etiquetas al resto de plataformas, sin forzar.
+3. Fija la referencia común de cada rama. Si un destino rechaza una rama porque ya tiene otra historia, esa rama queda en divergencia.
+
+Solo se puede hacer antes de sincronizar ninguna rama del espejo.
+
+## Acceso y seguridad
+
+- **Token de acceso.** Toda la API exige el token de la instalación, como `Authorization: Bearer <token>`. Si no defines `MINIGIT_API_TOKEN`, Minigit genera uno y lo guarda en `data/secrets/api-token`, y al arrancar dice dónde está. Expuesto a la red (`MINIGIT_HOST` distinto de localhost), Minigit no arranca sin `MINIGIT_API_TOKEN`.
+- **Interfaz web.** Pide el token una vez y da una cookie de sesión firmada (HMAC), de 12 horas, `HttpOnly` y `SameSite=Strict`. Cambiar el token cierra todas las sesiones. Hay un límite de intentos fallidos por dirección: detrás del proxy de un despliegue (Render) activa `MINIGIT_TRUST_PROXY=1` para que cuente la dirección real del cliente y nadie pueda bloquearte desde fuera.
+- **Hook.** Usa su propio token (`data/secrets/hook-token`), que solo sirve para avisar de un push. Lo lee de un archivo en cada push: no está escrito en el hook ni aparece en la línea de comandos.
+- **Hosts permitidos.** Solo se atienden peticiones dirigidas a localhost, al host de `MINIGIT_URL`, al de `RENDER_EXTERNAL_HOSTNAME` y a los de `MINIGIT_ALLOWED_HOSTS`. Esto frena el DNS rebinding: una web que apunta su dominio a tu equipo no puede usar Minigit.
+- **Remotos.** Cada conector solo acepta direcciones de su plataforma (HTTPS o SSH de su host), y git solo puede usar https y ssh. Las rutas locales y otros transportes están prohibidos.
+- **Historia.** El repositorio de Minigit rechaza push forzados y borrados de ramas, igual que Minigit nunca fuerza nada en las plataformas. Solo se replican commits que están en el repositorio de Minigit.
+- **Mensajes de las plataformas.** Se guardan y se muestran como texto plano: una plataforma no puede colar secuencias de escape en tu terminal.
+- `GET /healthz` responde `ok` sin autenticación, para las comprobaciones de salud del despliegue.
+
+## Conectores
+
+| Conector | Credenciales | Host al que se envía el token |
+| --- | --- | --- |
+| GitHub | `GITHUB_TOKEN` | github.com |
+| GitLab | `GITLAB_TOKEN` (y `GITLAB_URL` si es una instancia propia) | gitlab.com o el de `GITLAB_URL` |
+| Forgejo | `FORGEJO_USER` y `FORGEJO_TOKEN` (y `FORGEJO_URL`) | codeberg.org o el de `FORGEJO_URL` |
+
+Las credenciales viven en el servidor como variables de entorno (en Render, como variables secretas del servicio). Cada conector solo envía su token por HTTPS a su propio host. El token viaja a git como cabecera en variables de entorno: no aparece en la línea de comandos, en las URL ni en los datos guardados. Minigit rechaza las direcciones de repositorio que llevan credenciales.
+
+Para añadir una plataforma:
+
+1. Crea un archivo en [src/infrastructure/out/connectors/](src/infrastructure/out/connectors/) que devuelva un `PlatformConnector`. Si se autentica con usuario y token, basta con un `TokenConnector`; mira [forgejo.ts](src/infrastructure/out/connectors/forgejo.ts).
+2. Añádelo a `builtInConnectors` en [connector-registry.ts](src/infrastructure/out/connectors/connector-registry.ts).
+
+Nada más cambia: ni el dominio, ni los casos de uso, ni la API, ni la interfaz.
+
+## Puesta en marcha
+
+Requisitos: Node 24 o superior, y git (con `curl` y `sh`, que Git for Windows ya incluye).
+
+```bash
+npm install
+cp .env.example .env      # rellena las credenciales de los conectores que uses
+npm start                 # http://127.0.0.1:4000; al arrancar indica dónde está el token de acceso
+```
+
+Node ejecuta TypeScript directamente, sin compilar. `tsc` solo se usa para comprobar los tipos.
+
+## Scripts
+
+```bash
+npm start          # arranca el servidor y la interfaz web
+npm run typecheck  # comprueba los tipos
+npm test           # dominio, casos de uso, reglas de arquitectura y prueba completa con git real
+npm run check      # las dos cosas
+npm run ataques    # pruebas de ataque contra un Minigit real (ver agent.md)
+```
+
+Los tests, las pruebas de ataque y sus resultados esperados están en [agent.md](agent.md).
+
+## Arquitectura hexagonal
+
+```text
+src/
+  domain/                  Reglas de negocio puras: espejo, estado de sincronización, valores validados
+  application/
+    ports/in/              Lo que Minigit ofrece (casos de uso y datos planos de entrada y salida)
+    ports/out/             Lo que Minigit necesita (git, conectores, persistencia, avisos, reloj)
+    use-cases/             Implementación de los casos de uso
+  infrastructure/
+    in/http/               Adaptador de entrada: API JSON, receptor del hook y archivos de la interfaz
+    out/connectors/        Un conector por plataforma, más el registro que los reúne
+    out/git/               Operaciones git con las plataformas y repositorios locales
+    out/persistence/       Persistencia en JSON
+    out/notify/, out/clock/
+    config/                Configuración del servidor
+  bootstrap.ts             Raíz de composición: el único sitio que une casos de uso, conectores y adaptadores
+  main.ts                  Arranque
+web/                       Interfaz (estilo de GitHub Swap)
+```
+
+Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.ts) y fallan el test si se rompen:
+
+- El dominio no depende de nada más, ni siquiera de módulos de Node.
+- La aplicación solo depende del dominio y de sus puertos, sin entrada y salida.
+- Los adaptadores de entrada solo conocen `ports/in`. Los de salida, el dominio y `ports/out`.
+- Ningún adaptador usa otro.
+- Solo la raíz de composición conoce los casos de uso concretos.
+- Solo los conectores nombran plataformas concretas.
+
+## API
+
+| Método | Ruta | Uso |
+| --- | --- | --- |
+| GET | `/healthz` | Comprobación de salud, sin autenticación |
+| GET, POST, DELETE | `/api/session` | Ver, iniciar (`{ token }`) o cerrar la sesión de la interfaz |
+| GET | `/api/connectors` | Conectores disponibles y si tienen credenciales |
+| GET | `/api/mirrors` | Lista los espejos con el estado de cada rama |
+| POST | `/api/mirrors` | Crea un espejo: `{ name, targets: [{ platform, remote }] }` |
+| GET | `/api/mirrors/:name` | Detalle de un espejo |
+| POST | `/api/mirrors/:name/migrate` | Primera migración: `{ source }` |
+| POST | `/api/mirrors/:name/push` | Replica una rama: `{ branch, commit }`. Se envía la punta actual de la rama en Minigit, así un aviso que llega tarde no hace retroceder nada |
+| POST | `/api/mirrors/:name/retry` | Reintenta el cambio pendiente de una rama: `{ branch }` |
+| POST | `/api/mirrors/:name/tags` | Reenvía todas las etiquetas a todas las plataformas |
+| POST | `/api/mirrors/:name/sync` | Replica las ramas que tienen en Minigit commits sin replicar |
+| POST | `/api/mirrors/:name/receive` | Lo llama el hook `post-receive`, con el token del hook (texto plano) |
+
+Todo lo que hay bajo `/api`, salvo `/api/session` y el receptor del hook, exige el token de acceso o una sesión.
+
+## Hoja de ruta
+
+1. **Push a Minigit replicado en todas las plataformas, conectores y primera migración.** Hecho.
+2. **Despliegue en Render:** push a Minigit por HTTPS (con `git http-backend`) y disco persistente para los repositorios y el estado. La autenticación ya está.
+3. Sincronización en todos los sentidos: webhooks de cada plataforma, réplica en las demás y protección contra bucles. La base ya está: un commit que ya es la referencia común no se vuelve a enviar.
+4. Automatización: cada conector crea el repositorio en su plataforma por API y configura el webhook.
+
+
+## Autor
+
+Sergio Bernabé

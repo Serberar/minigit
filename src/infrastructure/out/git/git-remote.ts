@@ -1,0 +1,132 @@
+import type { PushRequest, RemoteGit, RemoteTarget } from '../../../application/ports/out/remote-git.ts';
+import type { PushOutcome } from '../../../domain/sync-record.ts';
+import { bareRepositoryPath } from './bare-path.ts';
+import { runGit, type GitRun } from './run-git.ts';
+
+// Lo que este adaptador necesita saber de las credenciales. Lo cumple el registro de conectores,
+// pero este adaptador no lo conoce: la raíz de composición los une.
+export interface GitCredentials {
+  authHeader(platform: string, remote: string): string | null;
+  secrets(): readonly string[];
+}
+
+export interface GitRemoteOptions {
+  readonly reposDir: string;
+  readonly credentials: GitCredentials;
+  // Tiempo máximo de cada operación git con una plataforma. Por defecto, 10 minutos.
+  readonly timeoutMs?: number;
+  // Protocolos de transporte permitidos. Por defecto solo https y ssh: nada de rutas locales ni otros transportes.
+  readonly allowedProtocols?: readonly string[];
+}
+
+const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_PROTOCOLS = ['https', 'ssh'];
+// Sin interacción: si SSH necesita confirmar el host o una contraseña, falla en lugar de quedarse esperando.
+const SSH_COMMAND = 'ssh -o BatchMode=yes -o ConnectTimeout=30';
+
+const REJECTED = /\[rejected\]|non-fast-forward|fetch first|stale info|already exists/;
+
+// Operaciones git entre el repositorio bare de un espejo y una plataforma. Nunca usa --force en la plataforma.
+// La cabecera de autenticación viaja en variables de entorno de git: no aparece en la línea de comandos ni en URLs.
+export class GitRemote implements RemoteGit {
+  readonly #options: GitRemoteOptions;
+
+  constructor(options: GitRemoteOptions) {
+    this.#options = options;
+  }
+
+  async push(request: PushRequest): Promise<PushOutcome> {
+    const run = await this.#git(request, ['push', '--porcelain', request.remote, `${request.commit}:refs/heads/${request.branch}`]);
+    return this.#outcome(request, run, (out) => (out.includes('[up to date]') ? 'Ya estaba al día.' : 'Replicado.'));
+  }
+
+  async pushTags(target: RemoteTarget): Promise<PushOutcome> {
+    const run = await this.#git(target, ['push', '--porcelain', target.remote, 'refs/tags/*:refs/tags/*']);
+    return this.#outcome(target, run, () => 'Etiquetas copiadas.');
+  }
+
+  // Copia exacta de las ramas y etiquetas de la plataforma en el repositorio local (el local es una caché).
+  async fetchAll(target: RemoteTarget): Promise<PushOutcome> {
+    const run = await this.#git(target, [
+      'fetch',
+      '--prune',
+      target.remote,
+      '+refs/heads/*:refs/heads/*',
+      '+refs/tags/*:refs/tags/*',
+    ]);
+    if (run.code === 0) await this.#adoptDefaultBranch(target);
+    return this.#outcome(target, run, () => 'Traído.');
+  }
+
+  // La rama por defecto del repositorio local pasa a ser la de la plataforma de origen.
+  async #adoptDefaultBranch(target: RemoteTarget): Promise<void> {
+    const run = await this.#git(target, ['ls-remote', '--symref', target.remote, 'HEAD']);
+    const ref = /^ref:\s+(refs\/heads\/\S+)\s+HEAD$/m.exec(run.stdout)?.[1];
+    if (run.code === 0 && ref) await this.#git(target, ['symbolic-ref', 'HEAD', ref]);
+  }
+
+  #git(target: RemoteTarget, args: readonly string[]): Promise<GitRun> {
+    const settings: [string, string][] = [
+      ['protocol.allow', 'never'],
+      ...(this.#options.allowedProtocols ?? DEFAULT_PROTOCOLS).map((p): [string, string] => [`protocol.${p}.allow`, 'always']),
+      // Las únicas credenciales son las del conector. Un valor vacío anula los gestores de credenciales
+      // del sistema: sin esto, git usaría (o borraría tras un 401) las credenciales guardadas del usuario.
+      ['credential.helper', ''],
+      ['credential.interactive', 'never'],
+      ['core.askPass', ''],
+    ];
+    const header = this.#options.credentials.authHeader(target.platform, target.remote);
+    if (header) settings.push([`http.${new URL(target.remote).origin}/.extraheader`, `Authorization: ${header}`]);
+
+    const env: NodeJS.ProcessEnv = {
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_PROTOCOL_FROM_USER: '0',
+      // Sin programas que pidan la contraseña en una ventana (askpass) ni ventanas del gestor de Windows.
+      GIT_ASKPASS: '',
+      SSH_ASKPASS: '',
+      GCM_INTERACTIVE: 'never',
+      GIT_SSH_COMMAND: process.env['GIT_SSH_COMMAND'] || SSH_COMMAND,
+      GIT_CONFIG_COUNT: String(settings.length),
+    };
+    settings.forEach(([key, value], i) => {
+      env[`GIT_CONFIG_KEY_${i}`] = key;
+      env[`GIT_CONFIG_VALUE_${i}`] = value;
+    });
+    return runGit(args, {
+      cwd: bareRepositoryPath(this.#options.reposDir, target.mirror),
+      env,
+      timeoutMs: this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
+  }
+
+  #outcome(target: RemoteTarget, run: GitRun, okDetail: (output: string) => string): PushOutcome {
+    const output = `${run.stdout}\n${run.stderr}`;
+    if (run.code === 0) return { platform: target.platform, result: 'ok', detail: okDetail(output) };
+    return {
+      platform: target.platform,
+      result: REJECTED.test(output) ? 'rejected' : 'failed',
+      detail: this.#redact(lastLines(run.stderr || run.stdout)),
+    };
+  }
+
+  // Oculta tokens y rutas internas del servidor en los mensajes que llegan al usuario.
+  #redact(text: string): string {
+    let out = text;
+    const dir = this.#options.reposDir;
+    for (const form of new Set([dir, dir.replaceAll('\\', '/')])) {
+      if (form) out = out.split(form).join('<minigit>');
+    }
+    for (const secret of this.#options.credentials.secrets()) {
+      if (secret) out = out.split(secret).join('***');
+    }
+    return out;
+  }
+}
+
+function lastLines(text: string, count = 4): string {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.slice(-count).join('\n') || 'git falló sin dar detalles.';
+}

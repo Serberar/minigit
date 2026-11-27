@@ -1,0 +1,335 @@
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import path from 'node:path';
+import type { Minigit, TargetInput } from '../../../application/ports/in/minigit.ts';
+import { clientAddress, LoginThrottle, type HttpAuth } from './auth.ts';
+import { formatReceiveReport, parsePostReceive, type ReceiveReport } from './post-receive.ts';
+
+export interface HttpServerOptions {
+  readonly app: Minigit;
+  readonly webDir: string;
+  readonly auth: HttpAuth;
+  // Nombres de host admitidos en la cabecera Host (en minúsculas, sin puerto).
+  readonly allowedHosts: readonly string[];
+  readonly throttle?: LoginThrottle;
+  // Detrás del proxy de un despliegue: la dirección del cliente se toma de X-Forwarded-For.
+  readonly trustProxy?: boolean;
+  readonly logError?: (error: unknown) => void;
+}
+
+interface Context {
+  readonly options: HttpServerOptions;
+  readonly throttle: LoginThrottle;
+  readonly allowedHosts: ReadonlySet<string>;
+  readonly logError: (error: unknown) => void;
+}
+
+const MAX_BODY = 1024 * 1024;
+// Para enviar un token sobra con esto; sin autenticar no se acepta más.
+const MAX_LOGIN_BODY = 4 * 1024;
+const STATIC_FILES: Readonly<Record<string, string>> = {
+  '/': 'index.html',
+  '/index.html': 'index.html',
+  '/styles.css': 'styles.css',
+  '/app.js': 'app.js',
+};
+const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+};
+const STATUS_BY_KIND: Readonly<Record<string, number>> = { validation: 400, not_found: 404, conflict: 409 };
+
+class HttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// Adaptador de entrada HTTP: API JSON, sesión de la interfaz, receptor del hook post-receive y archivos de la interfaz.
+// Todo exige un Host permitido. La API exige el token de acceso (o una sesión); el receptor, el token del hook.
+export function createHttpServer(options: HttpServerOptions): Server {
+  const ctx: Context = {
+    options,
+    throttle: options.throttle ?? new LoginThrottle(),
+    allowedHosts: new Set(options.allowedHosts.map((h) => h.toLowerCase())),
+    logError: options.logError ?? ((error: unknown) => console.error('[minigit]', error)),
+  };
+  return createServer((req, res) => {
+    handle(ctx, req, res).catch((error: unknown) => sendError(res, error, ctx.logError));
+  });
+}
+
+async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { app, auth } = ctx.options;
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const method = req.method ?? 'GET';
+
+  // Comprobación de salud para la plataforma de despliegue: no da información y no exige nada.
+  if (url.pathname === '/healthz') return send(res, 200, 'text/plain; charset=utf-8', 'ok');
+
+  checkHost(ctx, req);
+  checkOrigin(req);
+
+  const parts = url.pathname.split('/').filter(Boolean).map(decodeSegment);
+  if (parts[0] !== 'api') return serveStatic(ctx.options.webDir, url.pathname, method, res);
+
+  const [, resource, name, action, ...rest] = parts;
+
+  if (resource === 'session' && name === undefined) return session(ctx, req, res, method);
+
+  // El hook solo puede avisar de un push, y solo con su propio token.
+  if (resource === 'mirrors' && name !== undefined && action === 'receive' && rest.length === 0) {
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    authorize(ctx, req, auth.allowsHook(req), 'hook', 'Falta el token del hook o no es válido.');
+    return receive(ctx, name, await readText(req), res);
+  }
+
+  authorize(ctx, req, auth.allowsApi(req), 'api', 'Inicia sesión con el token de acceso.');
+
+  if (resource === 'connectors' && name === undefined) {
+    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+    return sendJson(res, 200, await app.listConnectors.execute());
+  }
+  if (resource !== 'mirrors' || rest.length > 0) throw new HttpError(404, 'Ruta no encontrada.');
+
+  if (name === undefined) {
+    if (method === 'GET') return sendJson(res, 200, await app.listMirrors.execute());
+    if (method === 'POST') {
+      const body = await readJson(req);
+      return sendJson(res, 201, await app.registerMirror.execute({ name: field(body, 'name'), targets: targets(body) }));
+    }
+    throw new HttpError(405, 'Método no permitido.');
+  }
+
+  if (action === undefined) {
+    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+    return sendJson(res, 200, await app.getMirror.execute({ name }));
+  }
+
+  if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+  switch (action) {
+    case 'push': {
+      const body = await readJson(req);
+      const result = await app.pushChange.execute({ mirror: name, branch: field(body, 'branch'), commit: field(body, 'commit') });
+      return sendJson(res, 200, result);
+    }
+    case 'retry': {
+      const body = await readJson(req);
+      return sendJson(res, 200, await app.retryPending.execute({ mirror: name, branch: field(body, 'branch') }));
+    }
+    case 'migrate': {
+      const body = await readJson(req);
+      return sendJson(res, 200, await app.migrateMirror.execute({ mirror: name, source: field(body, 'source') }));
+    }
+    case 'tags':
+      return sendJson(res, 200, await app.pushTags.execute({ mirror: name }));
+    case 'sync':
+      return sendJson(res, 200, await app.syncMirror.execute({ mirror: name }));
+    default:
+      throw new HttpError(404, 'Ruta no encontrada.');
+  }
+}
+
+// GET: ¿hay sesión? POST { token }: inicia sesión. DELETE: la cierra.
+async function session(ctx: Context, req: IncomingMessage, res: ServerResponse, method: string): Promise<void> {
+  const { auth } = ctx.options;
+  const secure = isHttps(req);
+  if (method === 'GET') return sendJson(res, 200, { authenticated: auth.allowsApi(req) });
+  if (method === 'DELETE') {
+    auth.endSession(req);
+    res.setHeader('Set-Cookie', auth.clearedCookie(secure));
+    return send(res, 204, 'text/plain; charset=utf-8', '');
+  }
+  if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+
+  const who = `api:${clientAddress(req, ctx.options.trustProxy ?? false)}`;
+  if (ctx.throttle.blocked(who)) throw new HttpError(429, 'Demasiados intentos fallidos. Espera unos minutos.');
+  const token = field(await readJson(req, MAX_LOGIN_BODY), 'token');
+  if (!auth.isValidToken(token)) {
+    ctx.throttle.fail(who);
+    throw new HttpError(401, 'El token no es correcto.');
+  }
+  ctx.throttle.succeed(who);
+  res.setHeader('Set-Cookie', auth.sessionCookie(secure));
+  return send(res, 204, 'text/plain; charset=utf-8', '');
+}
+
+// Toda credencial incorrecta cuenta como intento fallido de su dirección; con demasiados, se bloquea un rato.
+// Así no se puede probar tokens a fuerza bruta por la API, igual que por el inicio de sesión.
+// La API (y el inicio de sesión) y el hook llevan cuentas separadas: en local comparten dirección, y
+// equivocarse con el token en la web no debe dejar de replicar los push.
+function authorize(ctx: Context, req: IncomingMessage, allowed: boolean, scope: 'api' | 'hook', message: string): void {
+  const presented = ctx.options.auth.presentsCredentials(req);
+  const who = `${scope}:${clientAddress(req, ctx.options.trustProxy ?? false)}`;
+  if (presented && ctx.throttle.blocked(who)) throw new HttpError(429, 'Demasiados intentos fallidos. Espera unos minutos.');
+  if (allowed) return;
+  if (presented) ctx.throttle.fail(who);
+  throw new HttpError(401, message);
+}
+
+// Llamado por el hook post-receive. Responde siempre en texto, que el usuario ve en su `git push`.
+// Un fallo en una rama no impide procesar las demás.
+async function receive(ctx: Context, mirror: string, body: string, res: ServerResponse): Promise<void> {
+  const { app } = ctx.options;
+  const { branches, tags } = parsePostReceive(body);
+  const reports: ReceiveReport[] = [];
+  const failure = (branch: string, error: unknown): ReceiveReport => {
+    if (errorKind(error) !== undefined) return { branch, error: (error as Error).message };
+    ctx.logError(error);
+    return { branch, error: 'error interno del servidor; revisa su registro y reinténtalo desde Minigit.' };
+  };
+  for (const update of branches) {
+    try {
+      reports.push({ ok: await app.pushChange.execute({ mirror, ...update }) });
+    } catch (error) {
+      reports.push(failure(update.branch, error));
+    }
+  }
+  if (tags) {
+    try {
+      reports.push({ tags: await app.pushTags.execute({ mirror }) });
+    } catch (error) {
+      reports.push(failure('etiquetas', error));
+    }
+  }
+  send(res, 200, 'text/plain; charset=utf-8', formatReceiveReport(reports));
+}
+
+async function serveStatic(webDir: string, pathname: string, method: string, res: ServerResponse): Promise<void> {
+  const file = STATIC_FILES[pathname];
+  if (!file) throw new HttpError(404, 'No encontrado.');
+  if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'Método no permitido.');
+  const content = await readFile(path.join(webDir, file));
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'",
+  );
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  send(res, 200, CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream', method === 'HEAD' ? '' : content);
+}
+
+// Solo se atienden peticiones dirigidas a un host permitido. Una web que redirige su dominio a este
+// servidor (DNS rebinding) llega con su propio nombre en Host y se rechaza.
+function checkHost(ctx: Context, req: IncomingMessage): void {
+  const host = req.headers.host;
+  if (!host) throw new HttpError(400, 'Falta la cabecera Host.');
+  let hostname: string;
+  try {
+    hostname = new URL(`http://${host}`).hostname.toLowerCase();
+  } catch {
+    throw new HttpError(400, 'Cabecera Host no válida.');
+  }
+  if (!ctx.allowedHosts.has(hostname)) throw new HttpError(403, 'Host no permitido.');
+}
+
+// Una web ajena no puede usar la API desde el navegador del usuario.
+function checkOrigin(req: IncomingMessage): void {
+  const origin = req.headers.origin;
+  if (origin === undefined) return;
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    throw new HttpError(403, 'Origen no permitido.');
+  }
+  if (origin === 'null' || host !== req.headers.host) throw new HttpError(403, 'Origen no permitido.');
+}
+
+// Detrás del proxy de la plataforma de despliegue, el protocolo original llega en X-Forwarded-Proto.
+function isHttps(req: IncomingMessage): boolean {
+  const forwarded = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim();
+  return forwarded === 'https' || Boolean((req.socket as { encrypted?: boolean }).encrypted);
+}
+
+async function readText(req: IncomingMessage, limit = MAX_BODY): Promise<string> {
+  if (Number(req.headers['content-length'] ?? 0) > limit) throw new HttpError(413, 'La petición es demasiado grande.');
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = chunk as Buffer;
+    size += buffer.length;
+    if (size > limit) throw new HttpError(413, 'La petición es demasiado grande.');
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {
+  if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) {
+    throw new HttpError(415, 'Se espera un cuerpo JSON (Content-Type: application/json).');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readText(req, limit));
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, 'El cuerpo no es JSON válido.');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new HttpError(400, 'Se espera un objeto JSON.');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function field(body: Record<string, unknown>, key: string): string {
+  const value = body[key];
+  if (typeof value !== 'string') throw new HttpError(400, `Falta el campo "${key}".`);
+  return value;
+}
+
+function targets(body: Record<string, unknown>): TargetInput[] {
+  const list = body['targets'];
+  if (!Array.isArray(list)) throw new HttpError(400, 'Falta el campo "targets" (lista de plataformas).');
+  return list.map((item: unknown) => {
+    if (typeof item !== 'object' || item === null) throw new HttpError(400, 'Cada plataforma debe ser un objeto.');
+    const t = item as Record<string, unknown>;
+    return { platform: field(t, 'platform'), remote: field(t, 'remote') };
+  });
+}
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new HttpError(400, 'Dirección mal formada.');
+  }
+}
+
+function errorKind(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('kind' in error)) return undefined;
+  const kind = (error as { kind: unknown }).kind;
+  return typeof kind === 'string' && kind in STATUS_BY_KIND ? kind : undefined;
+}
+
+function sendError(res: ServerResponse, error: unknown, logError: (error: unknown) => void): void {
+  const kind = errorKind(error);
+  let status = 500;
+  let message = 'Error interno del servidor.';
+  if (error instanceof HttpError) {
+    status = error.status;
+    message = error.message;
+  } else if (kind !== undefined) {
+    status = STATUS_BY_KIND[kind] ?? 500;
+    message = (error as Error).message;
+  } else {
+    logError(error);
+  }
+  if (res.headersSent) return void res.end();
+  sendJson(res, status, { error: message });
+}
+
+function sendJson(res: ServerResponse, status: number, data: unknown): void {
+  send(res, status, 'application/json; charset=utf-8', JSON.stringify(data));
+}
+
+function send(res: ServerResponse, status: number, type: string, body: string | Buffer): void {
+  res.statusCode = status;
+  res.setHeader('Content-Type', type);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(body);
+}

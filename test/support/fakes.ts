@@ -1,0 +1,191 @@
+import { KeyedLock } from '../../src/application/keyed-lock.ts';
+import type { Minigit } from '../../src/application/ports/in/minigit.ts';
+import type { Clock } from '../../src/application/ports/out/clock.ts';
+import type { ConnectorCatalog, ConnectorInfo } from '../../src/application/ports/out/connector-catalog.ts';
+import type { LocalBranch, LocalRepositories } from '../../src/application/ports/out/local-repositories.ts';
+import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catalog.ts';
+import type { Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
+import type { PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
+import type { SyncRecordStore } from '../../src/application/ports/out/sync-record-store.ts';
+import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
+import { ListConnectorsUseCase } from '../../src/application/use-cases/list-connectors.ts';
+import { ListMirrorsUseCase } from '../../src/application/use-cases/list-mirrors.ts';
+import { MigrateMirrorUseCase } from '../../src/application/use-cases/migrate-mirror.ts';
+import { PushChangeUseCase } from '../../src/application/use-cases/push-change.ts';
+import { PushTagsUseCase } from '../../src/application/use-cases/push-tags.ts';
+import { RegisterMirrorUseCase } from '../../src/application/use-cases/register-mirror.ts';
+import { RecoverInterruptedUseCase } from '../../src/application/use-cases/recover-interrupted.ts';
+import { RetryPendingUseCase } from '../../src/application/use-cases/retry-pending.ts';
+import { SyncMirrorUseCase } from '../../src/application/use-cases/sync-mirror.ts';
+import type { Mirror } from '../../src/domain/mirror.ts';
+import type { PushOutcome, PushResult, SyncRecord } from '../../src/domain/sync-record.ts';
+import { branchName, commitSha } from '../../src/domain/values.ts';
+
+export const SHA_A = 'a'.repeat(40);
+export const SHA_B = 'b'.repeat(40);
+export const SHA_C = 'c'.repeat(40);
+
+export class MemoryCatalog implements MirrorCatalog {
+  readonly mirrors = new Map<string, Mirror>();
+  async get(name: string) {
+    return this.mirrors.get(name) ?? null;
+  }
+  async list() {
+    return [...this.mirrors.values()];
+  }
+  async save(mirror: Mirror) {
+    this.mirrors.set(mirror.name, mirror);
+  }
+}
+
+export class MemoryRecords implements SyncRecordStore {
+  readonly records = new Map<string, SyncRecord>();
+  async get(mirror: string, branch: string) {
+    return this.records.get(`${mirror}/${branch}`) ?? null;
+  }
+  async listFor(mirror: string) {
+    return [...this.records.values()].filter((r) => r.mirror === mirror);
+  }
+  async save(record: SyncRecord) {
+    this.records.set(`${record.mirror}/${record.branch}`, record);
+  }
+}
+
+export class MemoryRepositories implements LocalRepositories {
+  readonly provisioned: string[] = [];
+  // Ramas del repositorio local, y las que tiene la plataforma de origen (llegan con un fetch).
+  branches: LocalBranch[] = [];
+  remoteBranches: LocalBranch[] = [];
+  async provision(name: string) {
+    this.provisioned.push(name);
+  }
+  pushUrl(name: string) {
+    return `/repos/${name}.git`;
+  }
+  async listBranches() {
+    return this.branches;
+  }
+  // Commits que no están en el repositorio local (por defecto, están todos).
+  readonly missing = new Set<string>();
+  async hasCommit(_name: string, commit: string) {
+    return !this.missing.has(commit);
+  }
+  // Punta de cada rama del repositorio local.
+  readonly heads = new Map<string, string>();
+  async branchHead(_name: string, branch: string) {
+    return (this.heads.get(branch) ?? null) as never;
+  }
+  // Historial de marcas de ocupado: [espejo, motivo o null].
+  readonly busy: [string, string | null][] = [];
+  async setBusy(name: string, reason: string | null) {
+    this.busy.push([name, reason]);
+  }
+  async isBusy(name: string) {
+    return [...this.busy].reverse().find(([n]) => n === name)?.[1] != null;
+  }
+  readonly resets: string[] = [];
+  async reset(name: string) {
+    this.resets.push(name);
+    this.branches = [];
+  }
+  // Ramas que tiene el origen de una migración.
+  setRemoteBranches(list: Record<string, string>) {
+    this.remoteBranches = Object.entries(list).map(([b, sha]) => ({ branch: branchName(b), commit: commitSha(sha) }));
+  }
+}
+
+// Conectores de prueba con nombres neutros: el núcleo no debe depender de ninguna plataforma concreta.
+export class MemoryConnectors implements ConnectorCatalog {
+  readonly connectors: ConnectorInfo[] = ['uno', 'dos', 'tres'].map((id) => ({
+    id,
+    label: id.toUpperCase(),
+    configured: true,
+    urlExample: `https://${id}.example/r.git`,
+  }));
+  list() {
+    return this.connectors;
+  }
+  // Cada conector solo acepta remotos https de su propio dominio.
+  accepts(platform: string, remote: string) {
+    return remote.startsWith(`https://${platform}.example/`);
+  }
+}
+
+type Scripted = PushResult | 'throw';
+
+// Responde con el resultado programado para cada plataforma (por defecto, ok).
+export class ScriptedGit implements RemoteGit {
+  readonly calls: { op: 'push' | 'tags' | 'fetch'; platform: string; branch?: string; commit?: string; remote: string }[] = [];
+  readonly next: Record<string, Scripted> = {};
+  readonly nextFetch: Record<string, Scripted> = {};
+  // Lo que hace un fetch correcto en el repositorio local.
+  onFetch: () => void = () => undefined;
+
+  async push(r: PushRequest): Promise<PushOutcome> {
+    this.calls.push({ op: 'push', platform: r.platform, branch: r.branch, commit: r.commit, remote: r.remote });
+    return this.#answer(r, this.next[r.platform]);
+  }
+  async pushTags(t: RemoteTarget): Promise<PushOutcome> {
+    this.calls.push({ op: 'tags', platform: t.platform, remote: t.remote });
+    return this.#answer(t, this.next[t.platform]);
+  }
+  async fetchAll(t: RemoteTarget): Promise<PushOutcome> {
+    this.calls.push({ op: 'fetch', platform: t.platform, remote: t.remote });
+    const outcome = this.#answer(t, this.nextFetch[t.platform]);
+    if (outcome.result === 'ok') this.onFetch();
+    return outcome;
+  }
+  #answer(t: RemoteTarget, scripted: Scripted = 'ok'): PushOutcome {
+    if (scripted === 'throw') throw new Error('explotó');
+    return { platform: t.platform, result: scripted, detail: scripted === 'ok' ? 'Replicado.' : `detalle ${scripted}` };
+  }
+}
+
+export class RecordingNotifier implements Notifier {
+  readonly issues: SyncIssue[] = [];
+  async syncIssue(issue: SyncIssue) {
+    this.issues.push(issue);
+  }
+}
+
+export class FixedClock implements Clock {
+  current = new Date('2026-01-01T10:00:00Z');
+  now() {
+    return new Date(this.current);
+  }
+}
+
+export const TARGETS = [
+  { platform: 'uno', remote: 'https://uno.example/u/proyecto.git' },
+  { platform: 'dos', remote: 'https://dos.example/u/proyecto.git' },
+  { platform: 'tres', remote: 'https://tres.example/u/proyecto.git' },
+];
+
+export function createTestApp() {
+  const catalog = new MemoryCatalog();
+  const records = new MemoryRecords();
+  const repositories = new MemoryRepositories();
+  const connectors = new MemoryConnectors();
+  const git = new ScriptedGit();
+  const notifier = new RecordingNotifier();
+  const clock = new FixedClock();
+  const lock = new KeyedLock();
+  git.onFetch = () => {
+    repositories.branches = [...repositories.remoteBranches];
+  };
+  const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
+  const pushChange = new PushChangeUseCase(sync);
+  const app: Minigit = {
+    listConnectors: new ListConnectorsUseCase({ connectors }),
+    registerMirror: new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock }),
+    listMirrors: new ListMirrorsUseCase({ catalog, records, repositories, connectors }),
+    getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
+    pushChange,
+    retryPending: new RetryPendingUseCase(sync),
+    migrateMirror: new MigrateMirrorUseCase(sync),
+    pushTags: new PushTagsUseCase(sync),
+    recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
+    syncMirror: new SyncMirrorUseCase({ catalog, records, repositories, pushChange }),
+  };
+  return { app, catalog, records, repositories, connectors, git, notifier, clock };
+}

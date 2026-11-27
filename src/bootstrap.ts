@@ -1,0 +1,84 @@
+import type { Server } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { KeyedLock } from './application/keyed-lock.ts';
+import type { Minigit } from './application/ports/in/minigit.ts';
+import { GetMirrorUseCase } from './application/use-cases/get-mirror.ts';
+import { ListConnectorsUseCase } from './application/use-cases/list-connectors.ts';
+import { ListMirrorsUseCase } from './application/use-cases/list-mirrors.ts';
+import { MigrateMirrorUseCase } from './application/use-cases/migrate-mirror.ts';
+import { PushChangeUseCase } from './application/use-cases/push-change.ts';
+import { PushTagsUseCase } from './application/use-cases/push-tags.ts';
+import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.ts';
+import { RecoverInterruptedUseCase } from './application/use-cases/recover-interrupted.ts';
+import { RetryPendingUseCase } from './application/use-cases/retry-pending.ts';
+import { SyncMirrorUseCase } from './application/use-cases/sync-mirror.ts';
+import type { Config } from './infrastructure/config/config.ts';
+import type { Secrets } from './infrastructure/config/secrets.ts';
+import { HttpAuth } from './infrastructure/in/http/auth.ts';
+import { createHttpServer } from './infrastructure/in/http/http-server.ts';
+import { SystemClock } from './infrastructure/out/clock/system-clock.ts';
+import { ConnectorRegistry } from './infrastructure/out/connectors/connector-registry.ts';
+import type { PlatformConnector } from './infrastructure/out/connectors/platform-connector.ts';
+import { BareRepositoryProvisioner } from './infrastructure/out/git/bare-repository-provisioner.ts';
+import { GitRemote } from './infrastructure/out/git/git-remote.ts';
+import { ConsoleNotifier } from './infrastructure/out/notify/console-notifier.ts';
+import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
+import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
+
+export const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
+
+export interface MinigitParts {
+  readonly config: Config;
+  readonly connectors: readonly PlatformConnector[];
+  readonly secrets: Secrets;
+  // Protocolos git permitidos hacia las plataformas. Por defecto https y ssh.
+  readonly gitProtocols?: readonly string[];
+}
+
+// Raíz de composición: el único sitio que conoce a la vez casos de uso, conectores y adaptadores.
+export function createMinigit(parts: MinigitParts): { app: Minigit; server: Server; connectors: ConnectorRegistry } {
+  const { config, secrets } = parts;
+  const reposDir = path.join(config.dataDir, 'repos');
+  const connectors = new ConnectorRegistry(parts.connectors);
+  const catalog = new JsonMirrorCatalog(config.dataDir);
+  const records = new JsonSyncRecordStore(config.dataDir);
+  const repositories = new BareRepositoryProvisioner({
+    reposDir,
+    serverUrl: config.serverUrl,
+    hookHeaderFile: secrets.hookHeaderFile,
+  });
+  const git = new GitRemote({
+    reposDir,
+    credentials: connectors,
+    timeoutMs: config.gitTimeoutMs,
+    ...(parts.gitProtocols ? { allowedProtocols: parts.gitProtocols } : {}),
+  });
+  const notifier = new ConsoleNotifier();
+  const clock = new SystemClock();
+  const lock = new KeyedLock();
+  const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
+
+  const pushChange = new PushChangeUseCase(sync);
+  const app: Minigit = {
+    listConnectors: new ListConnectorsUseCase({ connectors }),
+    registerMirror: new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock }),
+    listMirrors: new ListMirrorsUseCase({ catalog, records, repositories, connectors }),
+    getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
+    pushChange,
+    retryPending: new RetryPendingUseCase(sync),
+    migrateMirror: new MigrateMirrorUseCase(sync),
+    pushTags: new PushTagsUseCase(sync),
+    recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
+    syncMirror: new SyncMirrorUseCase({ catalog, records, repositories, pushChange }),
+  };
+  const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
+  const server = createHttpServer({
+    app,
+    webDir: WEB_DIR,
+    auth,
+    allowedHosts: config.allowedHosts,
+    trustProxy: config.trustProxy,
+  });
+  return { app, server, connectors };
+}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minigit</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Minigit</h1>
+    <nav>
+      <button class="tab active" data-tab="mirrors">Mis espejos</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="login" class="view">
+      <div class="card panel login">
+        <h2>Entrar en Minigit</h2>
+        <p class="muted">Escribe el token de acceso de esta instalación: el de MINIGIT_API_TOKEN, o el que Minigit guardó en su carpeta de datos (secrets/api-token).</p>
+        <form id="login-form">
+          <label>Token de acceso
+            <input name="token" type="password" required autocomplete="current-password">
+          </label>
+          <div class="modal-actions">
+            <button type="submit" class="primary">Entrar</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section id="mirrors" class="view">
+      <div class="intro">
+        <div>
+          <h2>Tus espejos</h2>
+          <p>Cada espejo recibe tus push y los replica a la vez en todas sus plataformas.</p>
+        </div>
+        <button class="primary" id="add-mirror">+ Nuevo espejo</button>
+      </div>
+      <div id="mirror-list" class="cards"></div>
+    </section>
+
+    <section id="mirror-page" class="view">
+      <button class="link" id="back">← Volver a mis espejos</button>
+      <div id="mirror-body"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span class="grow">Creado por Sergio Bernabé</span>
+    <button class="link" id="refresh">Actualizar</button>
+    <button class="link" id="logout">Salir</button>
+  </footer>
+
+  <dialog id="modal"><div id="modal-body"></div></dialog>
+  <div id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
