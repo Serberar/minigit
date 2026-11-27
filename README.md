@@ -226,9 +226,12 @@ npm run typecheck  # comprueba los tipos
 npm test           # dominio, casos de uso, reglas de arquitectura y prueba completa con git real
 npm run check      # las dos cosas
 npm run ataques    # pruebas de ataque contra un Minigit real (ver agent.md)
+npm run smoke      # construye la imagen de Docker y la prueba como en Render (necesita Docker)
 ```
 
 Los tests, las pruebas de ataque y sus resultados esperados están en [agent.md](agent.md).
+
+La integración continua ([.github/workflows/ci.yml](.github/workflows/ci.yml)) ejecuta `npm run check` en Linux y Windows y la prueba de humo de la imagen en cada push a `main` y en cada pull request. Cada semana (y a mano) ejecuta además los scripts de ataque que comprueban sus propias invariantes.
 
 ## Arquitectura hexagonal
 

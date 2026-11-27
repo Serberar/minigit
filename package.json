@@ -1,7 +1,7 @@
 {
   "name": "minigit",
   "version": "0.1.0",
-  "description": "Nexo entre GitHub y GitLab: replica cada push en las dos plataformas",
+  "description": "Nexo entre plataformas git: replica cada push en GitHub, GitLab, Forgejo y las que se añadan",
   "author": "Sergio Bernabé",
   "license": "MIT",
   "private": true,
@@ -16,7 +16,8 @@
     "check": "npm run typecheck && npm test",
     "ataques": "node scripts/ataques/todos.ts",
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
-    "restore": "node --env-file-if-exists=.env scripts/restore.ts"
+    "restore": "node --env-file-if-exists=.env scripts/restore.ts",
+    "smoke": "bash scripts/smoke-docker.sh"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

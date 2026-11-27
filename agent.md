@@ -16,7 +16,10 @@ Guía para quien trabaje en Minigit (personas o agentes): cómo se comprueba que
 ```bash
 npm run check     # tipos + todos los tests (unos 15 s)
 npm run ataques   # todos los scripts de ataque (unos 5 min); lee la salida
+npm run smoke     # imagen de Docker arrancada como en Render: push por HTTP, hook, usuario sin privilegios
 ```
+
+El runner de ataques falla si un script termina con error o imprime una línea `FALLO`. Los scripts nuevos deben comprobar sus invariantes y terminar con `OK` o `FALLO` (como 22 a 25). La CI ejecuta los tests en Linux y Windows, la prueba de humo, y cada semana los ataques 22 a 25.
 
 Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta como mínimo los ataques de esa zona (ver la tabla) y compara con el resultado esperado. Si un arreglo nace de un ataque nuevo, añade su script aquí y un test en `test/`.
 

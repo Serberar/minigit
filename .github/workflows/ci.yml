@@ -1,0 +1,57 @@
+# Integración continua de Minigit.
+# - pruebas: tipos y todos los tests (git y git-lfs reales) en Linux y Windows.
+# - imagen: construye la imagen de Docker y la arranca como en Render (prueba de humo).
+# - ataques: los scripts de ataque que comprueban sus propias invariantes; cada semana y a mano.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: git-lfs
+        run: git lfs version
+      - run: npm ci
+      - run: npm run check
+
+  imagen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prueba de humo de la imagen
+        run: bash scripts/smoke-docker.sh minigit:ci
+
+  ataques:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Scripts de ataque con invariantes
+        run: npm run ataques -- 22 23 24 25
