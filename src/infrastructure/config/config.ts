@@ -17,8 +17,50 @@ export interface Config {
   readonly publicUrl: string | null;
   // Tamaño máximo de un push por HTTP.
   readonly maxPushBytes: number;
+  // Avisos por correo; null si no están configurados.
+  readonly email: EmailConfig | null;
   // Token de acceso de la instalación, si viene de MINIGIT_API_TOKEN. Si no, se genera y se guarda en los datos.
   readonly apiToken: string | undefined;
+}
+
+export interface EmailConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly secure: 'tls' | 'starttls' | 'none';
+  readonly user: string | undefined;
+  readonly password: string | undefined;
+  readonly from: string;
+  readonly to: readonly string[];
+  // Certificado de una autoridad propia (servidor SMTP con certificado privado).
+  readonly caFile: string | undefined;
+}
+
+const EMAIL = /^[^\s@<>()",;:\[\]]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
+// SMTP_HOST activa los avisos por correo; entonces SMTP_FROM y MINIGIT_NOTIFY_EMAIL son obligatorios.
+function loadEmail(env: NodeJS.ProcessEnv): EmailConfig | null {
+  const host = env['SMTP_HOST']?.trim();
+  if (!host) return null;
+  const port = Number(env['SMTP_PORT'] ?? 587);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`SMTP_PORT no es un puerto válido: ${env['SMTP_PORT']}`);
+  const secure = (env['SMTP_SECURE']?.trim().toLowerCase() || (port === 465 ? 'tls' : 'starttls')) as EmailConfig['secure'];
+  if (!['tls', 'starttls', 'none'].includes(secure)) throw new Error(`SMTP_SECURE debe ser tls, starttls o none: ${env['SMTP_SECURE']}`);
+  const from = env['SMTP_FROM']?.trim() ?? '';
+  if (!EMAIL.test(from)) throw new Error(`SMTP_FROM no es una dirección de correo válida: ${from || '(vacío)'}`);
+  const to = (env['MINIGIT_NOTIFY_EMAIL'] ?? '').split(',').map((a) => a.trim()).filter(Boolean);
+  if (to.length === 0 || !to.every((a) => EMAIL.test(a))) {
+    throw new Error(`MINIGIT_NOTIFY_EMAIL debe tener una o más direcciones separadas por comas: ${env['MINIGIT_NOTIFY_EMAIL'] ?? '(vacío)'}`);
+  }
+  return {
+    host,
+    port,
+    secure,
+    user: env['SMTP_USER']?.trim() || undefined,
+    password: env['SMTP_PASSWORD'] || undefined,
+    from,
+    to,
+    caFile: env['SMTP_CA_FILE']?.trim() || undefined,
+  };
 }
 
 export const MIN_TOKEN_LENGTH = 32;
@@ -90,6 +132,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
     allowedHosts: [...allowed],
     gitTimeoutMs: Math.round(timeoutSeconds * 1000),
     publicUrl,
+    email: loadEmail(env),
     maxPushBytes: Math.round(maxPushMb * 1024 * 1024),
     trustProxy: ['1', 'true', 'yes', 'si', 'sí'].includes((env['MINIGIT_TRUST_PROXY'] ?? '').trim().toLowerCase()),
     apiToken,

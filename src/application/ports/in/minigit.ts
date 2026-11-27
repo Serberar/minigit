@@ -233,6 +233,11 @@ export interface DeleteMirror {
   execute(input: { mirror: string; confirm: string }): Promise<{ deleted: string; webhooks: OutcomeView[]; notes: string[] }>;
 }
 
+// Manda un aviso de prueba por los canales configurados (correo).
+export interface TestNotifications {
+  execute(): Promise<{ results: string[] }>;
+}
+
 // Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
 export interface RecoverInterrupted {
   execute(): Promise<{ recovered: string[] }>;
@@ -256,4 +261,5 @@ export interface Minigit {
   readonly editMirror: EditMirror;
   readonly renameMirror: RenameMirror;
   readonly deleteMirror: DeleteMirror;
+  readonly testNotifications: TestNotifications;
 }

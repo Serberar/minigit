@@ -27,7 +27,12 @@ import { ConnectorRegistry } from './infrastructure/out/connectors/connector-reg
 import type { PlatformConnector } from './infrastructure/out/connectors/platform-connector.ts';
 import { BareRepositoryProvisioner } from './infrastructure/out/git/bare-repository-provisioner.ts';
 import { GitRemote } from './infrastructure/out/git/git-remote.ts';
+import { readFileSync } from 'node:fs';
+import type { Notifier } from './application/ports/out/notifier.ts';
+import { TestNotificationsUseCase } from './application/use-cases/test-notifications.ts';
+import { CompositeNotifier } from './infrastructure/out/notify/composite-notifier.ts';
 import { ConsoleNotifier } from './infrastructure/out/notify/console-notifier.ts';
+import { EmailNotifier } from './infrastructure/out/notify/email-notifier.ts';
 import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
 import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
 import { JsonWebhookSecrets } from './infrastructure/out/persistence/json-webhook-secrets.ts';
@@ -61,7 +66,18 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     timeoutMs: config.gitTimeoutMs,
     ...(parts.gitProtocols ? { allowedProtocols: parts.gitProtocols } : {}),
   });
-  const notifier = new ConsoleNotifier();
+  const channels: Notifier[] = [new ConsoleNotifier()];
+  if (config.email) {
+    const { host, port, secure, user, password, from, to, caFile } = config.email;
+    channels.push(
+      new EmailNotifier({
+        smtp: { host, port, secure, user, password, from, ca: caFile ? readFileSync(caFile, 'utf8') : undefined },
+        to,
+        link: config.publicUrl ?? config.serverUrl,
+      }),
+    );
+  }
+  const notifier = new CompositeNotifier(channels);
   const clock = new SystemClock();
   const lock = new KeyedLock();
   const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
@@ -91,6 +107,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
+    testNotifications: new TestNotificationsUseCase({ tester: notifier }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

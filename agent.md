@@ -22,7 +22,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 
 ## Tests (`npm test`)
 
-217 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
+231 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
 
 | Archivo | Qué cubre |
 | --- | --- |
@@ -46,6 +46,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/automation-e2e.test.ts](test/infrastructure/automation-e2e.test.ts) | Alta automática de punta a punta con los conectores de producción y API imitadas |
 | [test/application/manage.test.ts](test/application/manage.test.ts) | Editar plataformas (añadir, quitar, cambiar), renombrar y borrar con dobles; reintento tras quitar una plataforma |
 | [test/infrastructure/manage-e2e.test.ts](test/infrastructure/manage-e2e.test.ts) | Lo mismo con git real: la plataforma nueva recibe las ramas, push tras renombrar, borrar deja las plataformas intactas |
+| [test/infrastructure/email.test.ts](test/infrastructure/email.test.ts) | Cliente SMTP contra un servidor SMTP de pruebas: STARTTLS y TLS reales (certificado generado con openssl), AUTH PLAIN y LOGIN, certificado no confiable, nunca contraseña sin cifrar, inyección de cabeceras y órdenes; avisos sin repetir, límite por hora, en segundo plano |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)

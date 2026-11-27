@@ -51,12 +51,14 @@ function showLogin() {
   showView('login');
   document.querySelector('header nav').hidden = true;
   $('#logout').hidden = true;
+  $('#test-notify').hidden = true;
   $('#login-form input').focus();
 }
 
 function showApp() {
   document.querySelector('header nav').hidden = false;
   $('#logout').hidden = false;
+  $('#test-notify').hidden = false;
   showView('mirrors');
   loadMirrors();
 }
@@ -604,5 +606,12 @@ $('#back').addEventListener('click', () => {
 document.querySelector('.tab[data-tab="mirrors"]').addEventListener('click', () => $('#back').click());
 
 $('#refresh').addEventListener('click', () => (current ? loadMirror() : loadMirrors()));
+
+$('#test-notify').addEventListener('click', (e) =>
+  busy(e.target, async () => {
+    const r = await api('POST', '/api/notifications/test');
+    toast(r.results.join(' '));
+  }),
+);
 
 start();

@@ -31,3 +31,14 @@ services:
         sync: false
       - key: FORGEJO_URL
         sync: false
+      # Avisos por correo (opcional).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: MINIGIT_NOTIFY_EMAIL
+        sync: false

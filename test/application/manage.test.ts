@@ -106,6 +106,14 @@ describe('gestión de espejos', () => {
     });
   });
 
+  it('el aviso de prueba informa de cada canal, de que no hay ninguno o de por qué falló', async () => {
+    await assert.rejects(t.app.testNotifications.execute(), kind('validation'));
+    t.tester.results = ['Correo de prueba enviado a yo@example.com.'];
+    assert.deepEqual((await t.app.testNotifications.execute()).results, ['Correo de prueba enviado a yo@example.com.']);
+    t.tester.failure = 'servidor caído';
+    await assert.rejects(t.app.testNotifications.execute(), (e: unknown) => kind('conflict')(e) && /servidor caído/.test((e as Error).message));
+  });
+
   it('un reintento con una plataforma ya quitada envía a las plataformas actuales', async () => {
     t.repositories.heads.set('main', 'b'.repeat(40));
     t.git.next['dos'] = 'failed';

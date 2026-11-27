@@ -93,6 +93,15 @@ La raíz de cada API se puede cambiar con `GITHUB_API_URL`, `GITLAB_API_URL` y `
 - **Renombrar:** mueve el repositorio, el estado, los secretos y los hooks, y pasa los webhooks a la dirección nueva. La dirección para hacer push cambia (`git remote set-url minigit <nueva>`).
 - **Borrar:** pide escribir el nombre. Borra de Minigit el repositorio local, el estado y los secretos, y quita los webhooks. Los repositorios de las plataformas no se tocan.
 
+## Avisos por correo
+
+Cuando un cambio queda pendiente o en divergencia, o falla algo que hay que saber (por ejemplo, traer un cambio de una plataforma), Minigit avisa por consola y, si está configurado, por correo. Se configura con `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` y `MINIGIT_NOTIFY_EMAIL` (ver `.env.example`). Con Gmail, usa una contraseña de aplicación.
+
+- El correo va siempre cifrado (STARTTLS o TLS, verificando el certificado); sin cifrar solo hacia un servidor del propio equipo.
+- Se envía en segundo plano: un push no espera al servidor de correo.
+- El mismo aviso no se repite en 24 horas, y hay un máximo de 30 correos por hora (al pasarse se envía uno solo avisando).
+- **Probar avisos**, en la interfaz (o `POST /api/notifications/test`), manda un correo de prueba y dice si falla.
+
 ## Push por HTTPS
 
 Además del push a la carpeta local, Minigit sirve cada espejo con el protocolo HTTP de git en `/git/<espejo>.git`. Es lo que se usa desplegado (por ejemplo, en Render):

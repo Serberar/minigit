@@ -111,6 +111,10 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
 
   authorize(ctx, req, auth.allowsApi(req), 'api', 'Inicia sesión con el token de acceso.');
 
+  if (resource === 'notifications' && name === 'test' && action === undefined) {
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    return sendJson(res, 200, await app.testNotifications.execute());
+  }
   if (resource === 'connectors' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.listConnectors.execute());

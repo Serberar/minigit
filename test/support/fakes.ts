@@ -11,6 +11,7 @@ import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest 
 import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
+import { TestNotificationsUseCase } from '../../src/application/use-cases/test-notifications.ts';
 import type { SyncRecordStore } from '../../src/application/ports/out/sync-record-store.ts';
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
 import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
@@ -244,6 +245,16 @@ export class RecordingNotifier implements Notifier {
   }
 }
 
+// Canales de aviso de prueba: devuelve lo programado o falla.
+export class FakeTester {
+  results: string[] = [];
+  failure: string | null = null;
+  async test() {
+    if (this.failure) throw new Error(this.failure);
+    return this.results;
+  }
+}
+
 export class FixedClock implements Clock {
   current = new Date('2026-01-01T10:00:00Z');
   now() {
@@ -279,6 +290,7 @@ export function createTestApp() {
   const registerMirror = new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock });
   const configureWebhooks = new ConfigureWebhooksUseCase({ catalog, connectors, secrets, api, baseUrl });
   const manage = { catalog, records, repositories, connectors, secrets, api, lock, pushChange, baseUrl };
+  const tester = new FakeTester();
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -297,6 +309,7 @@ export function createTestApp() {
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
+    testNotifications: new TestNotificationsUseCase({ tester }),
   };
-  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api };
+  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester };
 }
