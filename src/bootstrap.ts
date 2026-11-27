@@ -24,6 +24,8 @@ import { RetryPendingUseCase } from './application/use-cases/retry-pending.ts';
 import { SyncMirrorUseCase } from './application/use-cases/sync-mirror.ts';
 import type { Config } from './infrastructure/config/config.ts';
 import type { Secrets } from './infrastructure/config/secrets.ts';
+import { diskHealth } from './infrastructure/config/health.ts';
+import { createLogger, type Logger } from './infrastructure/config/logger.ts';
 import { HttpAuth } from './infrastructure/in/http/auth.ts';
 import { createHttpServer } from './infrastructure/in/http/http-server.ts';
 import { SystemClock } from './infrastructure/out/clock/system-clock.ts';
@@ -49,13 +51,18 @@ export interface MinigitParts {
   readonly secrets: Secrets;
   // Protocolos git permitidos hacia las plataformas. Por defecto https y ssh.
   readonly gitProtocols?: readonly string[];
+  // Registro. Por defecto, el del formato y nivel de la configuración.
+  readonly logger?: Logger;
 }
 
 // Raíz de composición: el único sitio que conoce a la vez casos de uso, conectores y adaptadores.
-export function createMinigit(parts: MinigitParts): { app: Minigit; server: Server; connectors: ConnectorRegistry } {
+export function createMinigit(parts: MinigitParts): { app: Minigit; server: Server; connectors: ConnectorRegistry; logger: Logger } {
   const { config, secrets } = parts;
   const reposDir = path.join(config.dataDir, 'repos');
   const connectors = new ConnectorRegistry(parts.connectors);
+  const logger =
+    parts.logger ??
+    createLogger({ format: config.logFormat, level: config.logLevel, secrets: () => [secrets.apiToken, secrets.hookToken, ...connectors.secrets()] });
   const catalog = new JsonMirrorCatalog(config.dataDir);
   const records = new JsonSyncRecordStore(config.dataDir);
   const repositories = new BareRepositoryProvisioner({
@@ -70,7 +77,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     timeoutMs: config.gitTimeoutMs,
     ...(parts.gitProtocols ? { allowedProtocols: parts.gitProtocols } : {}),
   });
-  const channels: Notifier[] = [new ConsoleNotifier()];
+  const channels: Notifier[] = [new ConsoleNotifier((message, fields) => logger.warn(message, fields))];
   if (config.email) {
     const { host, port, secure, user, password, from, to, caFile } = config.email;
     channels.push(
@@ -78,6 +85,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
         smtp: { host, port, secure, user, password, from, ca: caFile ? readFileSync(caFile, 'utf8') : undefined },
         to,
         link: config.publicUrl ?? config.serverUrl,
+        logError: (message: string) => logger.error(message, { event: 'email_failed' }),
       }),
     );
   }
@@ -129,6 +137,10 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     allowedHosts: config.allowedHosts,
     trustProxy: config.trustProxy,
     git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes, baseUrl },
+    health: diskHealth(config.dataDir),
+    logError: (error: unknown) => logger.error('Error interno', { event: 'internal_error', error }),
+    // Las comprobaciones de salud de la plataforma llegan cada pocos segundos: solo en el nivel debug.
+    logRequest: (r) => (r.path === '/healthz' ? logger.debug : logger.info)('Petición', { event: 'http', ...r }),
   });
-  return { app, server, connectors };
+  return { app, server, connectors, logger };
 }

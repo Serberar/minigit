@@ -1,6 +1,7 @@
 import { createMinigit } from './bootstrap.ts';
 import { isLoopback, loadConfig } from './infrastructure/config/config.ts';
 import { acquireDataLock } from './infrastructure/config/data-lock.ts';
+import { createLogger } from './infrastructure/config/logger.ts';
 import { loadSecrets } from './infrastructure/config/secrets.ts';
 import { checkTools } from './infrastructure/config/tools.ts';
 import { ReconcileScheduler } from './infrastructure/in/scheduler/reconcile-scheduler.ts';
@@ -14,6 +15,10 @@ function abort(message: string): never {
 
 try {
   const config = loadConfig(process.env, process.cwd());
+  // Los secretos se conocen más tarde; el registro los oculta en cuanto existen.
+  const known: string[] = [];
+  const logger = createLogger({ format: config.logFormat, level: config.logLevel, secrets: () => known });
+  process.on('unhandledRejection', (error) => logger.error('Promesa rechazada sin tratar', { event: 'internal_error', error }));
 
   // Expuesto a la red, el token tiene que venir de un secreto del despliegue: uno generado aquí nadie lo conocería.
   if (!isLoopback(config.host) && !config.apiToken) {
@@ -21,15 +26,19 @@ try {
   }
 
   const { warnings } = checkTools();
-  for (const warning of warnings) console.warn(`Aviso: ${warning}`);
+  for (const warning of warnings) logger.warn(`Aviso: ${warning}`, { event: 'tools' });
 
-  const lock = await acquireDataLock(config.dataDir, { onWait: (message) => console.warn(`Aviso: ${message}`) });
+  const lock = await acquireDataLock(config.dataDir, { onWait: (message) => logger.warn(`Aviso: ${message}`, { event: 'data_lock' }) });
   process.once('exit', () => lock.release());
 
   const secrets = await loadSecrets(config);
-  const { app, server, connectors } = createMinigit({ config, connectors: builtInConnectors(process.env), secrets });
+  const connectorList = builtInConnectors(process.env);
+  known.push(secrets.apiToken, secrets.hookToken, ...connectorList.flatMap((c) => c.secrets));
+  const { app, server, connectors } = createMinigit({ config, connectors: connectorList, secrets, logger });
   const { recovered } = await app.recoverInterrupted.execute();
-  if (recovered.length > 0) console.warn(`Recuperados tras una parada a mitad de una operación: ${recovered.join(', ')}`);
+  if (recovered.length > 0) {
+    logger.warn(`Recuperados tras una parada a mitad de una operación: ${recovered.join(', ')}`, { event: 'recovered', mirrors: recovered });
+  }
 
   // Puesta al día periódica: reintentos, lo que llegó sin replicarse y cambios en las plataformas.
   const scheduler = new ReconcileScheduler({
@@ -37,32 +46,37 @@ try {
     intervalMs: config.reconcileMs,
     pollEveryMs: config.pollMs,
     onReport: (r) => {
+      const fields = { event: 'reconcile', retried: r.retried, synced: r.synced, pulled: r.pulled, errors: r.errors.length };
       if (r.retried || r.synced || r.pulled) {
-        console.log(`Puesta al día: ${r.retried} reintentos, ${r.synced} ramas replicadas, ${r.pulled} cambios traídos de las plataformas.`);
+        logger.info(`Puesta al día: ${r.retried} reintentos, ${r.synced} ramas replicadas, ${r.pulled} cambios traídos de las plataformas.`, fields);
+      } else {
+        logger.debug('Puesta al día sin cambios', fields);
       }
-      for (const e of r.errors) console.warn(`Aviso: ${e}`);
+      for (const e of r.errors) logger.warn(`Aviso: ${e}`, { event: 'reconcile_error' });
     },
-    onError: (error) => console.error('[minigit] puesta al día:', error),
+    onError: (error) => logger.error('La puesta al día falló', { event: 'reconcile_failed', error }),
   });
 
   server.on('error', (error: NodeJS.ErrnoException) =>
     abort(error.code === 'EADDRINUSE' ? `el puerto ${config.port} ya está en uso.` : error.message),
   );
   server.listen(config.port, config.host, () => {
-    console.log(`Minigit escuchando en ${config.serverUrl}`);
-    console.log(`Datos en ${config.dataDir}`);
-    console.log(`Hosts permitidos: ${config.allowedHosts.join(', ')}`);
-    if (config.trustProxy) console.log('Detrás de un proxy: la dirección del cliente se toma de X-Forwarded-For.');
-    console.log(secrets.apiTokenFile ? `Token de acceso: está en ${secrets.apiTokenFile}` : 'Token de acceso: el de MINIGIT_API_TOKEN');
-    for (const c of connectors.list()) {
-      console.log(`Conector ${c.label}: ${c.configured ? 'con credenciales' : 'sin credenciales (solo remotos públicos)'}`);
-    }
+    logger.info(`Minigit escuchando en ${config.serverUrl}`, {
+      event: 'started',
+      url: config.serverUrl,
+      dataDir: config.dataDir,
+      allowedHosts: config.allowedHosts,
+      trustProxy: config.trustProxy,
+      token: secrets.apiTokenFile ? `en ${secrets.apiTokenFile}` : 'MINIGIT_API_TOKEN',
+      connectors: connectors.list().map((c) => `${c.id}:${c.configured ? 'con credenciales' : 'sin credenciales'}`),
+    });
     scheduler.start();
   });
 
   // Las plataformas de despliegue paran el servicio con SIGTERM: se deja de aceptar peticiones y se
   // espera a que terminen las que están en curso.
   process.once('SIGTERM', () => {
+    logger.info('Parando (SIGTERM)', { event: 'stopping' });
     void scheduler.stop();
     server.close(() => process.exit(0));
   });

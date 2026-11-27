@@ -65,6 +65,10 @@ PID1_USER="$(docker exec "$NAME" sh -c 'stat -c %U /proc/1')"
 [ "$PID1_USER" = "node" ] || fail "Minigit se ejecuta como $PID1_USER"
 echo "ok: se ejecuta como node y sus datos son de node"
 
+docker logs "$NAME" 2>&1 | grep -q '"event":"started"' || fail "el registro no está en JSON"
+docker logs "$NAME" 2>&1 | grep -q "$TOKEN" && fail "el token aparece en el registro"
+echo "ok: registro en JSON y sin el token"
+
 docker exec "$NAME" git lfs version >/dev/null || fail "falta git-lfs en la imagen"
 echo "ok: git-lfs instalado"
 

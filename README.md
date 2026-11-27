@@ -156,6 +156,11 @@ Minigit es también un servidor Git LFS: un `git push` por HTTPS sube los archiv
 - Necesita `git-lfs` en el servidor (la imagen de Docker lo trae). Sin él, Minigit avisa al arrancar y no replica a medias un repositorio que ya tiene archivos de Git LFS.
 - El tamaño máximo de cada archivo es el de un push (`MINIGIT_MAX_PUSH_MB`). No se ofrecen los bloqueos de archivos de Git LFS.
 
+## Registro y salud
+
+- **Registro estructurado.** Una línea por evento: en JSON en producción (la imagen de Docker, para el panel de Render) y en texto en local. `MINIGIT_LOG_FORMAT` (`json` o `text`) y `MINIGIT_LOG_LEVEL` (`debug`, `info`, `warn`, `error`; `info` por defecto) lo cambian. Cada línea lleva `time`, `level`, `msg` y, según el evento (`event`), sus datos: peticiones HTTP (método, ruta sin la consulta, estado, milisegundos, cliente), cambios pendientes y divergencias, incidencias, la puesta al día y errores internos con su traza. Los tokens nunca aparecen, y un dato que llega de fuera no puede partir la línea.
+- **`/healthz`** responde `ok` solo si Minigit puede escribir en su carpeta de datos (escribe, lee y borra un archivo pequeño; el resultado se guarda 5 segundos). Con el disco lleno, de solo lectura o desmontado responde 503, y Render (`healthCheckPath`) y Docker (`HEALTHCHECK`) lo detectan. Las comprobaciones de salud solo se registran en el nivel `debug`.
+
 ## Copias de seguridad
 
 ```bash

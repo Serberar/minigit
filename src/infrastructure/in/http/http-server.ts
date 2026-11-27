@@ -18,6 +18,20 @@ export interface HttpServerOptions {
   // Detrás del proxy de un despliegue: la dirección del cliente se toma de X-Forwarded-For.
   readonly trustProxy?: boolean;
   readonly logError?: (error: unknown) => void;
+  // Registro de cada petición atendida (sin la consulta de la URL, que podría llevar datos).
+  readonly logRequest?: (request: RequestLog) => void;
+  // Si el servidor está sano (por ejemplo, si puede escribir en su disco). Sin esto, /healthz siempre responde ok.
+  readonly health?: () => Promise<boolean>;
+}
+
+export interface RequestLog {
+  readonly method: string;
+  readonly path: string;
+  readonly status: number;
+  readonly ms: number;
+  readonly client: string;
+  // El cliente se fue antes de recibir la respuesta completa.
+  readonly aborted: boolean;
 }
 
 interface Context {
@@ -68,6 +82,25 @@ export function createHttpServer(options: HttpServerOptions): Server {
     logError: options.logError ?? ((error: unknown) => console.error('[minigit]', error)),
   };
   const server = createServer((req, res) => {
+    if (options.logRequest) {
+      const started = performance.now();
+      let logged = false;
+      const log = (): void => {
+        if (logged) return;
+        logged = true;
+        const pathname = (req.url ?? '/').split('?')[0] ?? '/';
+        options.logRequest!({
+          method: req.method ?? 'GET',
+          path: pathname.length > 200 ? `${pathname.slice(0, 200)}…` : pathname,
+          status: res.statusCode,
+          ms: Math.round(performance.now() - started),
+          client: clientAddress(req, options.trustProxy ?? false),
+          aborted: !res.writableFinished,
+        });
+      };
+      res.once('finish', log);
+      res.once('close', log);
+    }
     handle(ctx, req, res).catch((error: unknown) => sendError(res, error, ctx.logError));
   });
   // Un push grande por HTTP puede tardar más que los 5 minutos que Node permite por defecto para recibir una
@@ -83,7 +116,10 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   const method = req.method ?? 'GET';
 
   // Comprobación de salud para la plataforma de despliegue: no da información y no exige nada.
-  if (url.pathname === '/healthz') return send(res, 200, 'text/plain; charset=utf-8', 'ok');
+  if (url.pathname === '/healthz') {
+    const healthy = ctx.options.health ? await ctx.options.health() : true;
+    return send(res, healthy ? 200 : 503, 'text/plain; charset=utf-8', healthy ? 'ok' : 'sin disco');
+  }
 
   checkHost(ctx, req);
   checkOrigin(req);
