@@ -7,6 +7,7 @@ import { GetMirrorUseCase } from './application/use-cases/get-mirror.ts';
 import { GetWebhooksUseCase } from './application/use-cases/get-webhooks.ts';
 import { ConfigureWebhooksUseCase } from './application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from './application/use-cases/create-mirror.ts';
+import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from './application/use-cases/manage-mirror.ts';
 import { ListConnectorsUseCase } from './application/use-cases/list-connectors.ts';
 import { ListMirrorsUseCase } from './application/use-cases/list-mirrors.ts';
 import { MigrateMirrorUseCase } from './application/use-cases/migrate-mirror.ts';
@@ -70,6 +71,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
   const registerMirror = new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock });
   const configureWebhooks = new ConfigureWebhooksUseCase({ catalog, connectors, secrets: webhookSecrets, api: connectors, baseUrl });
   const pushChange = new PushChangeUseCase(sync);
+  const manage = { catalog, records, repositories, connectors, secrets: webhookSecrets, api: connectors, lock, pushChange, baseUrl };
   const pushTags = new PushTagsUseCase(sync);
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
@@ -86,6 +88,9 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets: webhookSecrets, baseUrl }),
     createMirror: new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror, configureWebhooks, baseUrl }),
     configureWebhooks,
+    editMirror: new EditMirrorUseCase(manage),
+    renameMirror: new RenameMirrorUseCase(manage),
+    deleteMirror: new DeleteMirrorUseCase(manage),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

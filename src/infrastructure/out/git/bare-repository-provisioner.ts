@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LocalBranch, LocalRepositories } from '../../../application/ports/out/local-repositories.ts';
 import { branchName, commitSha, type BranchName, type CommitSha, type MirrorName } from '../../../domain/values.ts';
@@ -102,6 +102,16 @@ export class BareRepositoryProvisioner implements LocalRepositories {
 
   async isBusy(name: MirrorName): Promise<boolean> {
     return existsSync(path.join(bareRepositoryPath(this.#reposDir, name), BUSY_FILE));
+  }
+
+  async rename(from: MirrorName, to: MirrorName): Promise<void> {
+    const target = bareRepositoryPath(this.#reposDir, to);
+    if (existsSync(target)) throw new Error(`Ya existe un repositorio local llamado ${to}.`);
+    await rename(bareRepositoryPath(this.#reposDir, from), target);
+  }
+
+  async remove(name: MirrorName): Promise<void> {
+    await rm(bareRepositoryPath(this.#reposDir, name), { recursive: true, force: true });
   }
 
   async reset(name: MirrorName): Promise<void> {

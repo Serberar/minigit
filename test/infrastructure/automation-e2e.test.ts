@@ -95,11 +95,10 @@ describe('alta automática de un espejo', () => {
     assert.deepEqual(r.data.webhooks.map((w: { result: string }) => w.result), ['ok', 'ok']);
 
     const expected = (await call('GET', '/api/mirrors/web/webhooks')).data;
-    assert.deepEqual(
-      hooks.map((h) => [h.platform, h.url, h.secret]),
-      expected.map((h: { platform: string; url: string; secret: string }) => [h.platform, h.url, h.secret]),
-    );
-    assert.equal(hooks[0]?.url, 'https://minigit.example/webhooks/web/github');
+    const byPlatform = (list: { platform: string; url: string; secret: string }[]) =>
+      list.map((h) => [h.platform, h.url, h.secret]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    assert.deepEqual(byPlatform(hooks), byPlatform(expected));
+    assert.ok(hooks.some((h) => h.url === 'https://minigit.example/webhooks/web/github'));
   });
 
   it('el cuerpo mal formado se rechaza con un mensaje claro', async () => {
@@ -113,6 +112,7 @@ describe('alta automática de un espejo', () => {
     assert.equal(r.status, 200);
     assert.deepEqual(r.data.map((o: { detail: string }) => o.detail), ['Webhook actualizado.', 'Webhook actualizado.']);
     assert.equal(hooks.length, 2, 'no se duplican');
-    assert.deepEqual(updates, hooks.map((h) => `${h.platform}:${h.secret}`), 'se actualizan con el mismo secreto');
+    // Las plataformas se actualizan en paralelo: el orden de llegada no importa.
+    assert.deepEqual([...updates].sort(), hooks.map((h) => `${h.platform}:${h.secret}`).sort(), 'se actualizan con el mismo secreto');
   });
 });

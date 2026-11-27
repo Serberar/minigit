@@ -56,7 +56,10 @@ export class PushChangeUseCase implements PushChange {
       if (!head) throw DomainError.validation(`El repositorio de Minigit no tiene la rama ${branch}.`);
 
       const record = (await records.get(name, branch)) ?? SyncRecord.start(name, branch);
-      if (!input.recheck && record.isSyncedAt(head)) return syncResultView(record, head, [], true, labelOf);
+      // Se salta solo si ya está sincronizada con las plataformas que tiene ahora el espejo.
+      if (!input.recheck && record.isSyncedAt(head) && record.covers(mirror.platforms)) {
+        return syncResultView(record, head, [], true, labelOf);
+      }
 
       const outcomes = await Promise.all(
         mirror.targets.map((t) => {

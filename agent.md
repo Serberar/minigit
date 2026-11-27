@@ -22,7 +22,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 
 ## Tests (`npm test`)
 
-203 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
+217 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
 
 | Archivo | Qué cubre |
 | --- | --- |
@@ -44,6 +44,8 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/application/automation.test.ts](test/application/automation.test.ts) | Alta automática y webhooks por API con dobles: reutiliza lo existente, un fallo no registra nada, validaciones, sin dirección pública |
 | [test/infrastructure/platform-apis.test.ts](test/infrastructure/platform-apis.test.ts) | Clientes de las API de GitHub, GitLab y Forgejo contra servidores que las imitan: rutas, cabeceras, cuerpos, "ya existe", actualizar sin perder el secreto, subgrupos, token oculto, sin redirecciones |
 | [test/infrastructure/automation-e2e.test.ts](test/infrastructure/automation-e2e.test.ts) | Alta automática de punta a punta con los conectores de producción y API imitadas |
+| [test/application/manage.test.ts](test/application/manage.test.ts) | Editar plataformas (añadir, quitar, cambiar), renombrar y borrar con dobles; reintento tras quitar una plataforma |
+| [test/infrastructure/manage-e2e.test.ts](test/infrastructure/manage-e2e.test.ts) | Lo mismo con git real: la plataforma nueva recibe las ramas, push tras renombrar, borrar deja las plataformas intactas |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -70,6 +72,7 @@ Scripts que atacan un Minigit real en local (sin red: las plataformas son reposi
 | 16-repositorio-compartido | Segundo espejo con el mismo repositorio escrito de otras formas | Rechazado |
 | 19-git-por-http | Rutas raras en `/git`, protocolos v2 y v0, 10 push simultáneos por HTTP, push cortados a mitad, fuerza bruta de la contraseña | 404; ambos clonan; 10/10 sincronizados; ningún proceso git colgado; 429 tras 10 fallos |
 | 20-webhooks | Firmas falsas, aviso de 30 MB, 30 avisos simultáneos, el mismo aviso repetido, rutas raras | 401 sin bloquear; 413; 30/30 sincronizadas; 0 distintas |
+| 21-gestion-concurrente | Renombrar con 6 push por HTTP a la vez, borrar mientras sincroniza, dos renombres al mismo nombre | 6/6 aceptados y 0 perdidos; borrado limpio; 200 y 409 |
 | 17-fuzzer | Peticiones aleatorias a toda la API con operaciones git reales (`N`, `SEED`) | 0 respuestas 5xx, 0 errores internos |
 | 18-concurrencia-e-invariantes | 8 trabajadores en paralelo con push reales, migraciones, reintentos, etiquetas y sincronizaciones (`OPS`, `SEED`) | 0 errores; ninguna rama "sincronizada" distinta en las plataformas; ninguna falsa alarma |
 

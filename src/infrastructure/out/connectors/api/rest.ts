@@ -4,6 +4,7 @@ import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../..
 export interface PlatformApiClient {
   createRepository(request: RepositoryRequest): Promise<CreatedRepository>;
   ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'>;
+  removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'>;
 }
 
 export class ApiError extends Error {

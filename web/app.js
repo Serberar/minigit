@@ -20,6 +20,7 @@ const SEVERITY = { diverged: 3, pending: 2, in_sync: 1, new: 0 };
 
 let current = null; // nombre del espejo abierto
 let connectors = [];
+let openMirrorData = [null, []]; // [espejo abierto, webhooks]
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -190,10 +191,10 @@ async function openMirror(name) {
 async function loadMirror() {
   const body = $('#mirror-body');
   try {
-    const [m, hooks] = await Promise.all([
+    const [m, hooks] = (openMirrorData = await Promise.all([
       api('GET', `/api/mirrors/${encodeURIComponent(current)}`),
       api('GET', `/api/mirrors/${encodeURIComponent(current)}/webhooks`).catch(() => []),
-    ]);
+    ]));
     const pushUrl = /\s/.test(m.pushUrl) ? `"${m.pushUrl}"` : m.pushUrl;
     body.innerHTML = `
       <div class="repo-head">
@@ -201,7 +202,12 @@ async function loadMirror() {
           <h2>${esc(m.name)} ${badge(overallStatus(m))}</h2>
           <p class="muted desc">Creado el ${esc(new Date(m.createdAt).toLocaleString('es-ES'))}</p>
         </div>
-        ${m.branches.some((b) => b.outdated) ? '<button class="primary" data-action="sync">Sincronizar</button>' : ''}
+        <div class="actions">
+          ${m.branches.some((b) => b.outdated) ? '<button class="primary" data-action="sync">Sincronizar</button>' : ''}
+          <button data-action="edit-mirror">Plataformas</button>
+          <button data-action="rename-mirror">Renombrar</button>
+          <button class="danger" data-action="delete-mirror">Borrar</button>
+        </div>
       </div>
       <div class="repo-layout">
         <div class="col">
@@ -410,6 +416,100 @@ modalBody.addEventListener('submit', (e) => {
   });
 });
 
+/* ---------- Gestión de un espejo ---------- */
+
+function summary(r) {
+  const failed = [...(r.webhooks ?? []), ...(r.branches ?? []).flatMap((x) => x.outcomes ?? [])].filter((o) => o.result !== 'ok');
+  return [...(r.notes ?? []), ...failed.map((o) => `${o.label}: ${o.detail}`)].join(' · ');
+}
+
+async function openEditMirror() {
+  const [m] = openMirrorData;
+  connectors = await api('GET', '/api/connectors');
+  const fields = connectors
+    .map((c) => {
+      const t = m.targets.find((x) => x.platform === c.id);
+      return `<label>${esc(c.label)}
+        <input name="remote:${esc(c.id)}" value="${esc(t?.remote ?? '')}" placeholder="${esc(c.urlExample)}" autocomplete="off">
+      </label>`;
+    })
+    .join('');
+  modalBody.innerHTML = `
+    <h2>Plataformas de ${esc(m.name)}</h2>
+    <p class="muted">Deja vacía una plataforma para quitarla. Al guardar, Minigit reenvía todas las ramas a las plataformas que queden.</p>
+    <form id="edit-mirror">
+      ${fields}
+      <div class="modal-actions">
+        <button type="button" data-action="close">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>`;
+  modal.showModal();
+}
+
+function openRenameMirror() {
+  const [m] = openMirrorData;
+  modalBody.innerHTML = `
+    <h2>Renombrar ${esc(m.name)}</h2>
+    <p class="muted">Cambia la dirección para hacer push a Minigit: habrá que actualizar el remoto en tus clones.</p>
+    <form id="rename-mirror">
+      <label>Nombre nuevo <input name="name" required maxlength="64" value="${esc(m.name)}" autocomplete="off"></label>
+      <div class="modal-actions">
+        <button type="button" data-action="close">Cancelar</button>
+        <button type="submit" class="primary">Renombrar</button>
+      </div>
+    </form>`;
+  modal.showModal();
+}
+
+function openDeleteMirror() {
+  const [m] = openMirrorData;
+  modalBody.innerHTML = `
+    <h2>Borrar ${esc(m.name)}</h2>
+    <p class="muted">Se borran de Minigit su repositorio, su estado y sus secretos, y se quitan los webhooks de las plataformas. Los repositorios de las plataformas no se tocan.</p>
+    <form id="delete-mirror">
+      <label>Escribe <code>${esc(m.name)}</code> para confirmar <input name="confirm" required autocomplete="off"></label>
+      <div class="modal-actions">
+        <button type="button" data-action="close">Cancelar</button>
+        <button type="submit" class="danger">Borrar espejo</button>
+      </div>
+    </form>`;
+  modal.showModal();
+}
+
+modalBody.addEventListener('submit', (e) => {
+  const form = e.target;
+  if (!['edit-mirror', 'rename-mirror', 'delete-mirror'].includes(form.id)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const data = new FormData(form);
+  busy(form.querySelector('[type=submit]'), async () => {
+    const path = `/api/mirrors/${encodeURIComponent(current)}`;
+    if (form.id === 'edit-mirror') {
+      const targets = connectors
+        .map((c) => ({ platform: c.id, remote: String(data.get(`remote:${c.id}`) ?? '').trim() }))
+        .filter((t) => t.remote);
+      const r = await api('PUT', path, { targets });
+      modal.close();
+      const note = summary(r);
+      toast(note ? `Plataformas guardadas. ${note}` : 'Plataformas guardadas', Boolean(note));
+      return loadMirror();
+    }
+    if (form.id === 'rename-mirror') {
+      const r = await api('POST', `${path}/rename`, { name: data.get('name') });
+      modal.close();
+      toast(summary(r) || 'Espejo renombrado');
+      return openMirror(r.mirror.name);
+    }
+    const r = await api('DELETE', path, { confirm: data.get('confirm') });
+    modal.close();
+    toast(summary(r) || `Espejo ${r.deleted} borrado`);
+    current = null;
+    showView('mirrors');
+    return loadMirrors();
+  });
+}, true);
+
 /* ---------- Eventos ---------- */
 
 $('#mirror-body').addEventListener('submit', (e) => {
@@ -448,6 +548,12 @@ document.addEventListener('click', (e) => {
       btn.textContent = shown ? 'Mostrar' : 'Ocultar';
       return;
     }
+    case 'edit-mirror':
+      return void openEditMirror().catch((err) => toast(err.message, true));
+    case 'rename-mirror':
+      return openRenameMirror();
+    case 'delete-mirror':
+      return openDeleteMirror();
     case 'configure-webhooks':
       return busy(btn, async () => {
         const r = await api('POST', `/api/mirrors/${encodeURIComponent(current)}/webhooks`);

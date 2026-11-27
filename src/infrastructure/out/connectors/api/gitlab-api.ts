@@ -55,4 +55,12 @@ export class GitlabApi implements PlatformApiClient {
     await rest(this.#options, 'POST', `/projects/${project}/hooks`, hook);
     return 'created';
   }
+
+  async removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'> {
+    const project = encode(repositoryPath(request.remote));
+    const hooks = await rest<Hook[]>(this.#options, 'GET', `/projects/${project}/hooks?per_page=100`);
+    const existing = hooks.filter((h) => h.url === request.url);
+    for (const h of existing) await rest(this.#options, 'DELETE', `/projects/${project}/hooks/${h.id}`);
+    return existing.length ? 'removed' : 'absent';
+  }
 }

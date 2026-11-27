@@ -54,4 +54,12 @@ export class ForgejoApi implements PlatformApiClient {
     await rest(this.#options, 'POST', `/repos/${repo}/hooks`, { type: 'forgejo', active: true, events: ['push'], config });
     return 'created';
   }
+
+  async removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'> {
+    const repo = repositoryPath(request.remote).split('/').map(encode).join('/');
+    const hooks = await rest<Hook[]>(this.#options, 'GET', `/repos/${repo}/hooks`);
+    const existing = hooks.filter((h) => h.config?.url === request.url);
+    for (const h of existing) await rest(this.#options, 'DELETE', `/repos/${repo}/hooks/${h.id}`);
+    return existing.length ? 'removed' : 'absent';
+  }
 }

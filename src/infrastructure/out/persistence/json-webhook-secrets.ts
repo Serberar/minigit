@@ -35,6 +35,14 @@ export class JsonWebhookSecrets implements WebhookSecrets {
     return created;
   }
 
+  async rename(from: MirrorName, to: MirrorName): Promise<void> {
+    await this.#file.update((data) => ({
+      secrets: Object.fromEntries(
+        Object.entries(data.secrets).map(([key, value]) => [key.startsWith(`${from}/`) ? `${to}/${key.slice(from.length + 1)}` : key, value]),
+      ),
+    }));
+  }
+
   async forget(mirror: MirrorName): Promise<void> {
     await this.#file.update((data) => ({
       secrets: Object.fromEntries(Object.entries(data.secrets).filter(([key]) => !key.startsWith(`${mirror}/`))),

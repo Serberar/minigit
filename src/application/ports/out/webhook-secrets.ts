@@ -5,6 +5,8 @@ import type { MirrorName } from '../../../domain/values.ts';
 export interface WebhookSecrets {
   // El secreto de ese espejo y plataforma; si no existe, lo crea.
   secretFor(mirror: MirrorName, platform: Platform): Promise<string>;
-  // Olvida los secretos de un espejo (al borrarlo o renombrarlo).
+  // Olvida los secretos de un espejo (al borrarlo).
   forget(mirror: MirrorName): Promise<void>;
+  // Los secretos de un espejo pasan a otro nombre (al renombrarlo).
+  rename(from: MirrorName, to: MirrorName): Promise<void>;
 }

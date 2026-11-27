@@ -10,6 +10,7 @@ import type { WebhookSecrets } from '../../src/application/ports/out/webhook-sec
 import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup } from '../../src/application/ports/out/platform-api.ts';
 import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
+import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
 import type { SyncRecordStore } from '../../src/application/ports/out/sync-record-store.ts';
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
 import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
@@ -42,6 +43,9 @@ export class MemoryCatalog implements MirrorCatalog {
   async save(mirror: Mirror) {
     this.mirrors.set(mirror.name, mirror);
   }
+  async remove(name: string) {
+    this.mirrors.delete(name);
+  }
 }
 
 export class MemoryRecords implements SyncRecordStore {
@@ -54,6 +58,9 @@ export class MemoryRecords implements SyncRecordStore {
   }
   async save(record: SyncRecord) {
     this.records.set(`${record.mirror}/${record.branch}`, record);
+  }
+  async removeFor(mirror: string) {
+    for (const key of [...this.records.keys()]) if (key.startsWith(`${mirror}/`)) this.records.delete(key);
   }
 }
 
@@ -99,6 +106,14 @@ export class MemoryRepositories implements LocalRepositories {
   }
   async isBusy(name: string) {
     return [...this.busy].reverse().find(([n]) => n === name)?.[1] != null;
+  }
+  readonly renames: string[] = [];
+  async rename(from: string, to: string) {
+    this.renames.push(`${from}->${to}`);
+  }
+  readonly removed: string[] = [];
+  async remove(name: string) {
+    this.removed.push(name);
   }
   readonly resets: string[] = [];
   async reset(name: string) {
@@ -150,6 +165,11 @@ export class FakePlatformApi implements PlatformApi {
     this.existing.add(remote);
     return { remote, created };
   }
+  async removeWebhook(platform: string, w: { remote: string; url: string }) {
+    this.calls.push(`unhook:${platform}:${w.url}`);
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    return 'removed' as const;
+  }
   async ensureWebhook(platform: string, w: WebhookSetup) {
     this.calls.push(`hook:${platform}:${w.url}:${w.secret}`);
     if (this.failing.has(platform)) throw new Error('sin permiso');
@@ -164,6 +184,10 @@ export class MemoryWebhookSecrets implements WebhookSecrets {
   readonly forgotten: string[] = [];
   async forget(mirror: string) {
     this.forgotten.push(mirror);
+  }
+  readonly renamed: string[] = [];
+  async rename(from: string, to: string) {
+    this.renamed.push(`${from}->${to}`);
   }
 }
 
@@ -254,6 +278,7 @@ export function createTestApp() {
   const baseUrl = 'https://minigit.example';
   const registerMirror = new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock });
   const configureWebhooks = new ConfigureWebhooksUseCase({ catalog, connectors, secrets, api, baseUrl });
+  const manage = { catalog, records, repositories, connectors, secrets, api, lock, pushChange, baseUrl };
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -269,6 +294,9 @@ export function createTestApp() {
     getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets, baseUrl }),
     createMirror: new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl }),
     configureWebhooks,
+    editMirror: new EditMirrorUseCase(manage),
+    renameMirror: new RenameMirrorUseCase(manage),
+    deleteMirror: new DeleteMirrorUseCase(manage),
   };
   return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api };
 }

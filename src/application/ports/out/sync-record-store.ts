@@ -6,4 +6,6 @@ export interface SyncRecordStore {
   get(mirror: MirrorName, branch: BranchName): Promise<SyncRecord | null>;
   listFor(mirror: MirrorName): Promise<SyncRecord[]>;
   save(record: SyncRecord): Promise<void>;
+  // Borra el estado de todas las ramas de un espejo.
+  removeFor(mirror: MirrorName): Promise<void>;
 }

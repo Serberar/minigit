@@ -26,6 +26,10 @@ export interface LocalRepositories {
   // Mientras está ocupado (reason no es null), el repositorio rechaza los push explicando el motivo.
   setBusy(name: MirrorName, reason: string | null): Promise<void>;
   isBusy(name: MirrorName): Promise<boolean>;
+  // Cambia el nombre del repositorio local (después hay que volver a prepararlo con provision).
+  rename(from: MirrorName, to: MirrorName): Promise<void>;
+  // Borra el repositorio local.
+  remove(name: MirrorName): Promise<void>;
   // Deja el repositorio local vacío, como recién creado.
   reset(name: MirrorName): Promise<void>;
 }

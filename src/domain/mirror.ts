@@ -71,6 +71,16 @@ export class Mirror {
     return target.remote;
   }
 
+  // El mismo espejo con otro nombre (mismas plataformas y fecha de creación).
+  renamed(name: string): Mirror {
+    return Mirror.create({ name, targets: this.targets, createdAt: this.createdAt });
+  }
+
+  // El mismo espejo con otras plataformas.
+  withTargets(targets: readonly { readonly platform: string; readonly remote: string }[]): Mirror {
+    return Mirror.create({ name: this.name, targets, createdAt: this.createdAt });
+  }
+
   toSnapshot(): MirrorSnapshot {
     return {
       name: this.name,

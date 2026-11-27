@@ -129,8 +129,13 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   }
 
   if (action === undefined) {
-    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
-    return sendJson(res, 200, await app.getMirror.execute({ name }));
+    if (method === 'GET') return sendJson(res, 200, await app.getMirror.execute({ name }));
+    if (method === 'PUT') return sendJson(res, 200, await app.editMirror.execute({ mirror: name, targets: targets(await readJson(req)) }));
+    if (method === 'DELETE') {
+      const body = await readJson(req);
+      return sendJson(res, 200, await app.deleteMirror.execute({ mirror: name, confirm: field(body, 'confirm') }));
+    }
+    throw new HttpError(405, 'Método no permitido.');
   }
   if (action === 'webhooks' && method === 'GET') return sendJson(res, 200, await app.getWebhooks.execute({ mirror: name }));
 
@@ -153,6 +158,8 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       return sendJson(res, 200, await app.pushTags.execute({ mirror: name }));
     case 'sync':
       return sendJson(res, 200, await app.syncMirror.execute({ mirror: name }));
+    case 'rename':
+      return sendJson(res, 200, await app.renameMirror.execute({ mirror: name, name: field(await readJson(req), 'name') }));
     case 'webhooks':
       return sendJson(res, 200, await app.configureWebhooks.execute({ mirror: name }));
     default:

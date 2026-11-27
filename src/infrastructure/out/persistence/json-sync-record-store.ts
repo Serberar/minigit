@@ -31,6 +31,10 @@ export class JsonSyncRecordStore implements SyncRecordStore {
     return restoreEntry(this.#file.name, entry, () => SyncRecord.restore(snapshot));
   }
 
+  removeFor(mirror: MirrorName): Promise<void> {
+    return this.#file.update((data) => ({ records: data.records.filter((r) => r.mirror !== mirror) }));
+  }
+
   save(record: SyncRecord): Promise<void> {
     const snapshot = record.toSnapshot();
     return this.#file.update((data) => ({

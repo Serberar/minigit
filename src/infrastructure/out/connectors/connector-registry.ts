@@ -54,6 +54,10 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
     return this.#api(platform).ensureWebhook(request);
   }
 
+  removeWebhook(platform: string, request: { remote: string; url: string }): Promise<'removed' | 'absent'> {
+    return this.#api(platform).removeWebhook(request);
+  }
+
   #api(platform: string): PlatformApiClient {
     const api = this.#connectors.get(platform)?.api;
     if (!api) throw new Error(`El conector ${platform} no tiene credenciales para usar la API.`);

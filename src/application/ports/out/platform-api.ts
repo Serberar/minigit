@@ -28,4 +28,6 @@ export interface PlatformApi {
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository>;
   // Crea el webhook de push del repositorio, o actualiza el que ya apunta a esa dirección.
   ensureWebhook(platform: string, request: WebhookRequest): Promise<'created' | 'updated'>;
+  // Quita el webhook que apunta a esa dirección, si lo hay.
+  removeWebhook(platform: string, request: { remote: string; url: string }): Promise<'removed' | 'absent'>;
 }

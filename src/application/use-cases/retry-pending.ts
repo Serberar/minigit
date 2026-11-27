@@ -27,13 +27,16 @@ export class RetryPendingUseCase implements RetryPending {
       if (!record?.pending) throw DomainError.conflict(`La rama ${branch} no tiene ningún cambio pendiente.`);
 
       const commit = record.pending.commit;
+      // Si las plataformas del espejo han cambiado, se envía a todas las actuales (no solo a las que fallaron).
+      const full = !record.covers(mirror.platforms);
+      const platforms = full ? mirror.platforms : record.platformsToRetry();
       const outcomes = await Promise.all(
-        record.platformsToRetry().map((platform) => {
+        platforms.map((platform) => {
           const request = { mirror: name, platform, remote: mirror.remoteFor(platform), branch, commit };
           return safely(request, () => git.push(request));
         }),
       );
-      const next = record.registerRetry(outcomes, clock.now());
+      const next = full ? record.registerPush(commit, outcomes, mirror.platforms, clock.now()) : record.registerRetry(outcomes, clock.now());
       await records.save(next);
       await notifyIfUnsynced(notifier, next, labelOf);
       return syncResultView(next, commit, outcomes, false, labelOf);

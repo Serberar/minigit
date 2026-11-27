@@ -207,6 +207,32 @@ export interface ConfigureWebhooks {
   execute(input: { mirror: string }): Promise<OutcomeView[]>;
 }
 
+// Resultado de editar o renombrar un espejo.
+export interface ManageResultView {
+  readonly mirror: MirrorView;
+  // Ramas reenviadas a las plataformas actuales.
+  readonly branches: readonly SyncResultView[];
+  // Webhooks creados, actualizados o quitados en las plataformas (si hay API y dirección pública).
+  readonly webhooks: readonly OutcomeView[];
+  readonly notes: readonly string[];
+}
+
+// Cambia las plataformas de un espejo (añadir, quitar, cambiar la dirección) y reenvía sus ramas.
+export interface EditMirror {
+  execute(input: { mirror: string; targets: readonly TargetInput[] }): Promise<ManageResultView>;
+}
+
+// Cambia el nombre de un espejo: repositorio, estado, secretos, hooks y webhooks.
+export interface RenameMirror {
+  execute(input: { mirror: string; name: string }): Promise<ManageResultView>;
+}
+
+// Borra un espejo de Minigit. Los repositorios de las plataformas no se tocan; sus webhooks se quitan.
+// confirm tiene que ser el nombre del espejo.
+export interface DeleteMirror {
+  execute(input: { mirror: string; confirm: string }): Promise<{ deleted: string; webhooks: OutcomeView[]; notes: string[] }>;
+}
+
 // Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
 export interface RecoverInterrupted {
   execute(): Promise<{ recovered: string[] }>;
@@ -227,4 +253,7 @@ export interface Minigit {
   readonly getWebhooks: GetWebhooks;
   readonly createMirror: CreateMirror;
   readonly configureWebhooks: ConfigureWebhooks;
+  readonly editMirror: EditMirror;
+  readonly renameMirror: RenameMirror;
+  readonly deleteMirror: DeleteMirror;
 }

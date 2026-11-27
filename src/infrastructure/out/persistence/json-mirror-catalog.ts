@@ -30,6 +30,10 @@ export class JsonMirrorCatalog implements MirrorCatalog {
     return restoreEntry(this.#file.name, `espejo ${String(snapshot?.name)}`, () => Mirror.restore(snapshot));
   }
 
+  remove(name: MirrorName): Promise<void> {
+    return this.#file.update((data) => ({ mirrors: data.mirrors.filter((m) => m.name !== name) }));
+  }
+
   save(mirror: Mirror): Promise<void> {
     const snapshot = mirror.toSnapshot();
     return this.#file.update((data) => ({

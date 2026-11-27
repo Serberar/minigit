@@ -24,14 +24,15 @@ export class SyncMirrorUseCase implements SyncMirror {
   async execute(input: { mirror: string }): Promise<SyncMirrorView> {
     const name = mirrorName(input.mirror);
     const { catalog, records, repositories, pushChange } = this.#deps;
-    if (!(await catalog.get(name))) throw DomainError.notFound(`No existe el espejo ${name}.`);
+    const mirror = await catalog.get(name);
+    if (!mirror) throw DomainError.notFound(`No existe el espejo ${name}.`);
 
     const known = new Map((await records.listFor(name)).map((r) => [r.branch as string, r]));
     const branches: SyncResultView[] = [];
     const errors: { branch: string; error: string }[] = [];
     for (const local of await repositories.listBranches(name)) {
       const record = known.get(local.branch);
-      const tried = record && (record.base === local.commit || record.pending?.commit === local.commit);
+      const tried = record && record.covers(mirror.platforms) && (record.base === local.commit || record.pending?.commit === local.commit);
       if (tried) continue;
       try {
         branches.push(await pushChange.execute({ mirror: name, branch: local.branch, commit: local.commit }));

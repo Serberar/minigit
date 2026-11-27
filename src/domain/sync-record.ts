@@ -136,6 +136,27 @@ export class SyncRecord {
     });
   }
 
+  // Si el último resultado registrado es justo de estas plataformas. Si no (se añadió, quitó o cambió una),
+  // la rama hay que volver a enviarla aunque parezca sincronizada.
+  covers(platforms: readonly Platform[]): boolean {
+    const last = this.pending?.outcomes ?? this.history[0]?.outcomes;
+    if (!last) return false;
+    const known = new Set(last.map((o) => o.platform as string));
+    return known.size === platforms.length && platforms.every((p) => known.has(p));
+  }
+
+  // La misma rama en un espejo renombrado.
+  movedTo(mirror: MirrorName): SyncRecord {
+    return new SyncRecord({
+      mirror,
+      branch: this.branch,
+      base: this.base,
+      status: this.status,
+      pending: this.pending,
+      history: this.history,
+    });
+  }
+
   toSnapshot(): SyncRecordSnapshot {
     return {
       mirror: this.mirror,

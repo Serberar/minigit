@@ -6,4 +6,5 @@ export interface MirrorCatalog {
   get(name: MirrorName): Promise<Mirror | null>;
   list(): Promise<Mirror[]>;
   save(mirror: Mirror): Promise<void>;
+  remove(name: MirrorName): Promise<void>;
 }

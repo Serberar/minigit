@@ -87,6 +87,12 @@ Permisos que necesita cada token para esto, además de escribir en los repositor
 
 La raíz de cada API se puede cambiar con `GITHUB_API_URL`, `GITLAB_API_URL` y `FORGEJO_API_URL` (GitHub Enterprise, instancias propias). Los webhooks necesitan que Minigit tenga dirección pública (`MINIGIT_PUBLIC_URL`).
 
+## Gestión de espejos
+
+- **Plataformas:** añadir, quitar o cambiar la dirección de una. Al guardar, Minigit reenvía todas las ramas a las plataformas que queden (las nuevas reciben todo) y ajusta los webhooks.
+- **Renombrar:** mueve el repositorio, el estado, los secretos y los hooks, y pasa los webhooks a la dirección nueva. La dirección para hacer push cambia (`git remote set-url minigit <nueva>`).
+- **Borrar:** pide escribir el nombre. Borra de Minigit el repositorio local, el estado y los secretos, y quita los webhooks. Los repositorios de las plataformas no se tocan.
+
 ## Push por HTTPS
 
 Además del push a la carpeta local, Minigit sirve cada espejo con el protocolo HTTP de git en `/git/<espejo>.git`. Es lo que se usa desplegado (por ejemplo, en Render):
@@ -206,6 +212,9 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | GET | `/api/mirrors/:name/webhooks` | Dirección y secreto del webhook de cada plataforma |
 | POST | `/api/mirrors/:name/webhooks` | Crea o actualiza los webhooks en las plataformas por su API |
 | POST | `/webhooks/:name/:platform` | Aviso de una plataforma (sin token: lo autentica su firma) |
+| PUT | `/api/mirrors/:name` | Cambia las plataformas: `{ targets: [{ platform, remote }] }` |
+| POST | `/api/mirrors/:name/rename` | Renombra: `{ name }` |
+| DELETE | `/api/mirrors/:name` | Borra: `{ confirm: "<nombre>" }` |
 | POST | `/api/mirrors/:name/sync` | Replica las ramas que tienen en Minigit commits sin replicar |
 | POST | `/api/mirrors/:name/receive` | Lo llama el hook `post-receive`, con el token del hook (texto plano) |
 
