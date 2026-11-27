@@ -109,7 +109,9 @@ export interface GetMirror {
 // Replica una rama. `commit` es el que avisa del cambio (por ejemplo, el hook); se replica la punta
 // actual de la rama en Minigit, que puede ser más reciente.
 export interface PushChange {
-  execute(input: { mirror: string; branch: string; commit: string }): Promise<SyncResultView>;
+  // recheck: envía a todas las plataformas aunque la rama parezca sincronizada (por ejemplo, porque una
+  // plataforma acaba de avisar de un cambio hecho directamente en ella).
+  execute(input: { mirror: string; branch: string; commit: string; recheck?: boolean }): Promise<SyncResultView>;
 }
 
 export interface RetryPending {
@@ -140,6 +142,38 @@ export interface SyncMirror {
   execute(input: { mirror: string }): Promise<SyncMirrorView>;
 }
 
+// Aviso de una plataforma (webhook) tal como llegó por HTTP.
+export interface WebhookInput {
+  readonly mirror: string;
+  readonly platform: string;
+  // Cabeceras en minúsculas.
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+}
+
+// accepted: verificado; el cambio se trae y se replica en segundo plano. ignored: verificado pero no hay nada
+// que hacer (prueba, borrado, otro evento). Un aviso con firma no válida lanza un error 'unauthorized'.
+export interface WebhookResultView {
+  readonly status: 'accepted' | 'ignored';
+  readonly detail: string;
+}
+
+export interface ReceiveWebhook {
+  execute(input: WebhookInput): Promise<WebhookResultView>;
+}
+
+// Cómo configurar en cada plataforma el webhook de un espejo.
+export interface WebhookConfigView {
+  readonly platform: string;
+  readonly label: string;
+  readonly url: string;
+  readonly secret: string;
+}
+
+export interface GetWebhooks {
+  execute(input: { mirror: string }): Promise<WebhookConfigView[]>;
+}
+
 // Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
 export interface RecoverInterrupted {
   execute(): Promise<{ recovered: string[] }>;
@@ -156,4 +190,6 @@ export interface Minigit {
   readonly pushTags: PushTags;
   readonly recoverInterrupted: RecoverInterrupted;
   readonly syncMirror: SyncMirror;
+  readonly receiveWebhook: ReceiveWebhook;
+  readonly getWebhooks: GetWebhooks;
 }

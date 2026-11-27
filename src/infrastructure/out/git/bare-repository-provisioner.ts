@@ -81,6 +81,19 @@ export class BareRepositoryProvisioner implements LocalRepositories {
     return sha ? commitSha(sha) : null;
   }
 
+  async isAncestor(name: MirrorName, ancestor: CommitSha, descendant: CommitSha): Promise<boolean> {
+    const run = await runGit(['merge-base', '--is-ancestor', ancestor, descendant], { cwd: bareRepositoryPath(this.#reposDir, name) });
+    return run.code === 0;
+  }
+
+  // update-ref con el valor anterior esperado: git solo cambia la rama si sigue ahí (40 ceros: si no existe).
+  async advanceBranch(name: MirrorName, branch: BranchName, to: CommitSha, from: CommitSha | null): Promise<boolean> {
+    const run = await runGit(['update-ref', `refs/heads/${branch}`, to, from ?? '0'.repeat(to.length)], {
+      cwd: bareRepositoryPath(this.#reposDir, name),
+    });
+    return run.code === 0;
+  }
+
   async setBusy(name: MirrorName, reason: string | null): Promise<void> {
     const marker = path.join(bareRepositoryPath(this.#reposDir, name), BUSY_FILE);
     if (reason === null) await rm(marker, { force: true });
@@ -108,6 +121,10 @@ export class BareRepositoryProvisioner implements LocalRepositories {
       // Minigit nunca reescribe ni borra historia: lo mismo exige a quien le hace push.
       ['receive.denyNonFastForwards', 'true'],
       ['receive.denyDeletes', 'true'],
+      // Las ramas traídas de las plataformas (refs/minigit/...) son internas: no se anuncian a quien
+      // clona o hace push, ni se pueden tocar desde fuera.
+      ['uploadpack.hideRefs', 'refs/minigit'],
+      ['receive.hideRefs', 'refs/minigit'],
     ];
     for (const [key, value] of settings) {
       const run = await runGit(['config', key, value], { cwd: dir });

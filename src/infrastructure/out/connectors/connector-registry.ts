@@ -1,4 +1,4 @@
-import type { ConnectorCatalog, ConnectorInfo } from '../../../application/ports/out/connector-catalog.ts';
+import type { ConnectorCatalog, ConnectorInfo, WebhookEvent, WebhookRequest } from '../../../application/ports/out/connector-catalog.ts';
 import { forgejoConnector } from './forgejo.ts';
 import { githubConnector } from './github.ts';
 import { gitlabConnector } from './gitlab.ts';
@@ -28,6 +28,11 @@ export class ConnectorRegistry implements ConnectorCatalog {
 
   accepts(platform: string, remote: string): boolean {
     return this.#connectors.get(platform)?.accepts(remote) ?? false;
+  }
+
+  parseWebhook(platform: string, request: WebhookRequest): WebhookEvent {
+    const connector = this.#connectors.get(platform);
+    return connector ? connector.parseWebhook(request) : { kind: 'unauthorized' };
   }
 
   authHeader(platform: string, remote: string): string | null {

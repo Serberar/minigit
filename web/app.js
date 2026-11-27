@@ -190,7 +190,10 @@ async function openMirror(name) {
 async function loadMirror() {
   const body = $('#mirror-body');
   try {
-    const m = await api('GET', `/api/mirrors/${encodeURIComponent(current)}`);
+    const [m, hooks] = await Promise.all([
+      api('GET', `/api/mirrors/${encodeURIComponent(current)}`),
+      api('GET', `/api/mirrors/${encodeURIComponent(current)}/webhooks`).catch(() => []),
+    ]);
     const pushUrl = /\s/.test(m.pushUrl) ? `"${m.pushUrl}"` : m.pushUrl;
     body.innerHTML = `
       <div class="repo-head">
@@ -218,11 +221,36 @@ git push minigit main</div>
               <button data-action="tags">Reenviar etiquetas</button>
             </div>
           </div>
+          ${webhooksCard(hooks)}
         </div>
       </div>`;
   } catch (err) {
     body.innerHTML = `<div class="result err">${esc(err.message)}</div>`;
   }
+}
+
+// Lo que hay que configurar en cada plataforma para que avise a Minigit de los push hechos directamente en ella.
+function webhooksCard(hooks) {
+  if (!hooks.length) return '';
+  const rows = hooks
+    .map(
+      (h) => `
+      <div class="acc-row">
+        <div class="grow">
+          <div class="label">${esc(h.label)}</div>
+          <div class="path">${esc(h.url)}</div>
+          <div class="small">Secreto: <code class="secret" data-secret="${esc(h.secret)}">••••••••</code>
+            <button class="link" data-action="reveal">Mostrar</button></div>
+        </div>
+      </div>`,
+    )
+    .join('');
+  return `
+    <div class="card">
+      <h3>Avisos de las plataformas</h3>
+      <p class="muted">Para que un push hecho directamente en una plataforma llegue a las demás, crea en ella un webhook de push con esta dirección y su secreto (tipo de contenido JSON).</p>
+      ${rows}
+    </div>`;
 }
 
 function migrationCard(m) {
@@ -374,6 +402,13 @@ document.addEventListener('click', (e) => {
       return openMirror(btn.dataset.name);
     case 'close':
       return modal.close();
+    case 'reveal': {
+      const code = btn.parentElement.querySelector('code.secret');
+      const shown = btn.textContent === 'Ocultar';
+      code.textContent = shown ? '••••••••' : code.dataset.secret;
+      btn.textContent = shown ? 'Mostrar' : 'Ocultar';
+      return;
+    }
     case 'sync':
       return busy(btn, async () => {
         const r = await api('POST', `/api/mirrors/${encodeURIComponent(current)}/sync`);

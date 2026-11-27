@@ -37,7 +37,7 @@ export class PushChangeUseCase implements PushChange {
     this.#deps = deps;
   }
 
-  async execute(input: { mirror: string; branch: string; commit: string }): Promise<SyncResultView> {
+  async execute(input: { mirror: string; branch: string; commit: string; recheck?: boolean }): Promise<SyncResultView> {
     const name = mirrorName(input.mirror);
     const branch = branchName(input.branch);
     const commit = commitSha(input.commit);
@@ -56,7 +56,7 @@ export class PushChangeUseCase implements PushChange {
       if (!head) throw DomainError.validation(`El repositorio de Minigit no tiene la rama ${branch}.`);
 
       const record = (await records.get(name, branch)) ?? SyncRecord.start(name, branch);
-      if (record.isSyncedAt(head)) return syncResultView(record, head, [], true, labelOf);
+      if (!input.recheck && record.isSyncedAt(head)) return syncResultView(record, head, [], true, labelOf);
 
       const outcomes = await Promise.all(
         mirror.targets.map((t) => {

@@ -1,4 +1,4 @@
-export type ErrorKind = 'validation' | 'not_found' | 'conflict';
+export type ErrorKind = 'validation' | 'not_found' | 'conflict' | 'unauthorized';
 
 // Error de negocio. Los adaptadores de entrada lo traducen por su `kind`, sin conocer esta clase.
 export class DomainError extends Error {
@@ -16,6 +16,10 @@ export class DomainError extends Error {
 
   static notFound(message: string): DomainError {
     return new DomainError('not_found', message);
+  }
+
+  static unauthorized(message: string): DomainError {
+    return new DomainError('unauthorized', message);
   }
 
   static conflict(message: string): DomainError {

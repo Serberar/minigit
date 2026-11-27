@@ -13,6 +13,12 @@ export interface PushRequest extends RemoteTarget {
   readonly commit: CommitSha;
 }
 
+export interface FetchedBranch {
+  readonly outcome: PushOutcome;
+  // Commit en el que está la rama en la plataforma; null si no existe allí o no se pudo traer.
+  readonly commit: CommitSha | null;
+}
+
 // Operaciones git entre el repositorio local de un espejo y una plataforma. Nunca fuerza nada en la plataforma.
 // No debe lanzar: cualquier problema se devuelve como resultado `failed` o `rejected`.
 export interface RemoteGit {
@@ -22,4 +28,8 @@ export interface RemoteGit {
   pushTags(target: RemoteTarget): Promise<PushOutcome>;
   // Trae todas las ramas y etiquetas de la plataforma al repositorio local.
   fetchAll(target: RemoteTarget): Promise<PushOutcome>;
+  // Trae una rama de la plataforma a una zona aparte del repositorio local (no toca las ramas de Minigit).
+  fetchBranch(target: RemoteTarget, branch: BranchName): Promise<FetchedBranch>;
+  // Trae las etiquetas nuevas de la plataforma, sin cambiar ninguna que Minigit ya tenga.
+  fetchTags(target: RemoteTarget): Promise<PushOutcome>;
 }

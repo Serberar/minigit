@@ -63,6 +63,16 @@ docker build -t minigit .
 docker run -p 8080:10000 -v minigit-datos:/var/data -e MINIGIT_API_TOKEN=<32 caracteres o más> minigit
 ```
 
+## Cambios hechos directamente en una plataforma
+
+Si alguien hace push directamente a GitHub, GitLab o Forgejo, la plataforma avisa a Minigit con un webhook y Minigit:
+
+1. Trae esa rama a una zona aparte de su repositorio (`refs/minigit/...`, invisible al clonar).
+2. Si es un avance limpio sobre la suya, la adopta y la replica en las demás plataformas.
+3. Si la plataforma tiene otra historia, lo marca como divergencia sin sobrescribir nada. Si la plataforma va por detrás, le envía lo de Minigit.
+
+Cuando Minigit replica, las plataformas avisan del commit que ya es la referencia común y se ignora: no hay bucles. La dirección y el secreto de cada webhook están en la página del espejo (y en `GET /api/mirrors/:name/webhooks`). Cada conector verifica la firma de su plataforma: HMAC en `X-Hub-Signature-256` (GitHub), token en `X-Gitlab-Token` (GitLab), HMAC en `X-Forgejo-Signature` (Forgejo). No hay bloqueo por dirección, porque las plataformas envían desde direcciones compartidas; en su lugar se limita la memoria de los avisos que se están leyendo a la vez.
+
 ## Push por HTTPS
 
 Además del push a la carpeta local, Minigit sirve cada espejo con el protocolo HTTP de git en `/git/<espejo>.git`. Es lo que se usa desplegado (por ejemplo, en Render):
@@ -179,6 +189,8 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | POST | `/api/mirrors/:name/push` | Replica una rama: `{ branch, commit }`. Se envía la punta actual de la rama en Minigit, así un aviso que llega tarde no hace retroceder nada |
 | POST | `/api/mirrors/:name/retry` | Reintenta el cambio pendiente de una rama: `{ branch }` |
 | POST | `/api/mirrors/:name/tags` | Reenvía todas las etiquetas a todas las plataformas |
+| GET | `/api/mirrors/:name/webhooks` | Dirección y secreto del webhook de cada plataforma |
+| POST | `/webhooks/:name/:platform` | Aviso de una plataforma (sin token: lo autentica su firma) |
 | POST | `/api/mirrors/:name/sync` | Replica las ramas que tienen en Minigit commits sin replicar |
 | POST | `/api/mirrors/:name/receive` | Lo llama el hook `post-receive`, con el token del hook (texto plano) |
 

@@ -4,12 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { KeyedLock } from './application/keyed-lock.ts';
 import type { Minigit } from './application/ports/in/minigit.ts';
 import { GetMirrorUseCase } from './application/use-cases/get-mirror.ts';
+import { GetWebhooksUseCase } from './application/use-cases/get-webhooks.ts';
 import { ListConnectorsUseCase } from './application/use-cases/list-connectors.ts';
 import { ListMirrorsUseCase } from './application/use-cases/list-mirrors.ts';
 import { MigrateMirrorUseCase } from './application/use-cases/migrate-mirror.ts';
 import { PushChangeUseCase } from './application/use-cases/push-change.ts';
 import { PushTagsUseCase } from './application/use-cases/push-tags.ts';
 import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.ts';
+import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
 import { RecoverInterruptedUseCase } from './application/use-cases/recover-interrupted.ts';
 import { RetryPendingUseCase } from './application/use-cases/retry-pending.ts';
 import { SyncMirrorUseCase } from './application/use-cases/sync-mirror.ts';
@@ -25,6 +27,7 @@ import { GitRemote } from './infrastructure/out/git/git-remote.ts';
 import { ConsoleNotifier } from './infrastructure/out/notify/console-notifier.ts';
 import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
 import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
+import { JsonWebhookSecrets } from './infrastructure/out/persistence/json-webhook-secrets.ts';
 
 export const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
@@ -60,7 +63,9 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
   const lock = new KeyedLock();
   const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
 
+  const webhookSecrets = new JsonWebhookSecrets(config.dataDir);
   const pushChange = new PushChangeUseCase(sync);
+  const pushTags = new PushTagsUseCase(sync);
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror: new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock }),
@@ -69,9 +74,11 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     pushChange,
     retryPending: new RetryPendingUseCase(sync),
     migrateMirror: new MigrateMirrorUseCase(sync),
-    pushTags: new PushTagsUseCase(sync),
+    pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
     syncMirror: new SyncMirrorUseCase({ catalog, records, repositories, pushChange }),
+    receiveWebhook: new ReceiveWebhookUseCase({ ...sync, secrets: webhookSecrets, pushChange, pushTags }),
+    getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets: webhookSecrets, baseUrl: config.publicUrl ?? config.serverUrl }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

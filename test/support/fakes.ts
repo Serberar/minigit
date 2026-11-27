@@ -1,13 +1,16 @@
 import { KeyedLock } from '../../src/application/keyed-lock.ts';
 import type { Minigit } from '../../src/application/ports/in/minigit.ts';
 import type { Clock } from '../../src/application/ports/out/clock.ts';
-import type { ConnectorCatalog, ConnectorInfo } from '../../src/application/ports/out/connector-catalog.ts';
+import type { ConnectorCatalog, ConnectorInfo, WebhookEvent, WebhookRequest } from '../../src/application/ports/out/connector-catalog.ts';
 import type { LocalBranch, LocalRepositories } from '../../src/application/ports/out/local-repositories.ts';
 import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catalog.ts';
-import type { Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
-import type { PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
+import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
+import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
+import type { WebhookSecrets } from '../../src/application/ports/out/webhook-secrets.ts';
 import type { SyncRecordStore } from '../../src/application/ports/out/sync-record-store.ts';
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
+import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
+import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-webhook.ts';
 import { ListConnectorsUseCase } from '../../src/application/use-cases/list-connectors.ts';
 import { ListMirrorsUseCase } from '../../src/application/use-cases/list-mirrors.ts';
 import { MigrateMirrorUseCase } from '../../src/application/use-cases/migrate-mirror.ts';
@@ -75,6 +78,17 @@ export class MemoryRepositories implements LocalRepositories {
   async branchHead(_name: string, branch: string) {
     return (this.heads.get(branch) ?? null) as never;
   }
+  // Historia de commits: hijo -> padre.
+  readonly parents = new Map<string, string>();
+  async isAncestor(_name: string, ancestor: string, descendant: string) {
+    for (let c: string | undefined = descendant; c !== undefined; c = this.parents.get(c)) if (c === ancestor) return true;
+    return false;
+  }
+  async advanceBranch(_name: string, branch: string, to: string, from: string | null) {
+    if ((this.heads.get(branch) ?? null) !== from) return false;
+    this.heads.set(branch, to);
+    return true;
+  }
   // Historial de marcas de ocupado: [espejo, motivo o null].
   readonly busy: [string, string | null][] = [];
   async setBusy(name: string, reason: string | null) {
@@ -109,6 +123,21 @@ export class MemoryConnectors implements ConnectorCatalog {
   accepts(platform: string, remote: string) {
     return remote.startsWith(`https://${platform}.example/`);
   }
+  // Formato de prueba: el secreto va tal cual en x-firma; el cuerpo es el evento en JSON.
+  parseWebhook(_platform: string, { headers, body, secret }: WebhookRequest): WebhookEvent {
+    if (headers['x-firma'] !== secret) return { kind: 'unauthorized' };
+    return JSON.parse(body) as WebhookEvent;
+  }
+}
+
+export class MemoryWebhookSecrets implements WebhookSecrets {
+  async secretFor(mirror: string, platform: string) {
+    return `secreto-${mirror}-${platform}`;
+  }
+  readonly forgotten: string[] = [];
+  async forget(mirror: string) {
+    this.forgotten.push(mirror);
+  }
 }
 
 type Scripted = PushResult | 'throw';
@@ -129,6 +158,18 @@ export class ScriptedGit implements RemoteGit {
     this.calls.push({ op: 'tags', platform: t.platform, remote: t.remote });
     return this.#answer(t, this.next[t.platform]);
   }
+  // Punta de cada rama en cada plataforma: "<plataforma>/<rama>" -> commit.
+  readonly platformHeads = new Map<string, string>();
+  async fetchBranch(t: RemoteTarget, branch: string): Promise<FetchedBranch> {
+    this.calls.push({ op: 'fetch', platform: t.platform, branch, remote: t.remote });
+    const outcome = this.#answer(t, this.nextFetch[t.platform]);
+    const commit = outcome.result === 'ok' ? (this.platformHeads.get(`${t.platform}/${branch}`) ?? null) : null;
+    return { outcome, commit: commit as never };
+  }
+  async fetchTags(t: RemoteTarget): Promise<PushOutcome> {
+    this.calls.push({ op: 'fetch', platform: t.platform, remote: t.remote });
+    return this.#answer(t, this.nextFetch[t.platform]);
+  }
   async fetchAll(t: RemoteTarget): Promise<PushOutcome> {
     this.calls.push({ op: 'fetch', platform: t.platform, remote: t.remote });
     const outcome = this.#answer(t, this.nextFetch[t.platform]);
@@ -145,6 +186,10 @@ export class RecordingNotifier implements Notifier {
   readonly issues: SyncIssue[] = [];
   async syncIssue(issue: SyncIssue) {
     this.issues.push(issue);
+  }
+  readonly incidents: Incident[] = [];
+  async incident(incident: Incident) {
+    this.incidents.push(incident);
   }
 }
 
@@ -175,6 +220,9 @@ export function createTestApp() {
   };
   const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
   const pushChange = new PushChangeUseCase(sync);
+  const pushTags = new PushTagsUseCase(sync);
+  const secrets = new MemoryWebhookSecrets();
+  const receiveWebhook = new ReceiveWebhookUseCase({ ...sync, secrets, pushChange, pushTags });
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror: new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock }),
@@ -183,9 +231,11 @@ export function createTestApp() {
     pushChange,
     retryPending: new RetryPendingUseCase(sync),
     migrateMirror: new MigrateMirrorUseCase(sync),
-    pushTags: new PushTagsUseCase(sync),
+    pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
     syncMirror: new SyncMirrorUseCase({ catalog, records, repositories, pushChange }),
+    receiveWebhook,
+    getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets, baseUrl: 'https://minigit.example' }),
   };
-  return { app, catalog, records, repositories, connectors, git, notifier, clock };
+  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook };
 }

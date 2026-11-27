@@ -18,6 +18,11 @@ export interface LocalRepositories {
   hasCommit(name: MirrorName, commit: CommitSha): Promise<boolean>;
   // Commit al que apunta ahora una rama del repositorio local, o null si no existe.
   branchHead(name: MirrorName, branch: BranchName): Promise<CommitSha | null>;
+  // Si `ancestor` está en la historia de `descendant` (o es el mismo commit).
+  isAncestor(name: MirrorName, ancestor: CommitSha, descendant: CommitSha): Promise<boolean>;
+  // Mueve una rama de `from` (null: no existe) a `to`, solo si sigue en `from`. Devuelve false si otro
+  // cambio se adelantó; así nunca se pisa un push que llegue a la vez.
+  advanceBranch(name: MirrorName, branch: BranchName, to: CommitSha, from: CommitSha | null): Promise<boolean>;
   // Mientras está ocupado (reason no es null), el repositorio rechaza los push explicando el motivo.
   setBusy(name: MirrorName, reason: string | null): Promise<void>;
   isBusy(name: MirrorName): Promise<boolean>;

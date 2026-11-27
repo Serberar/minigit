@@ -22,7 +22,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 
 ## Tests (`npm test`)
 
-150 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
+177 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
 
 | Archivo | Qué cubre |
 | --- | --- |
@@ -39,6 +39,8 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/config.test.ts](test/infrastructure/config.test.ts) | Valores por defecto, valores imposibles, hosts de Render |
 | [test/infrastructure/git-http.test.ts](test/infrastructure/git-http.test.ts) | Push y clone por HTTP: credenciales, réplica, solo el protocolo de git, tamaño máximo, repositorio ocupado |
 | [test/infrastructure/backup.test.ts](test/infrastructure/backup.test.ts) | Copia y restauración de ida y vuelta (estado, secretos, etiquetas, repositorios vacíos) y un push replicado después; no pisa datos ni actúa con Minigit en marcha |
+| [test/application/webhooks.test.ts](test/application/webhooks.test.ts) | Avisos de las plataformas con dobles: avance, sin bucles, divergencia, plataforma por detrás, rama nueva, push a la vez, borrados, firmas falsas, etiquetas |
+| [test/infrastructure/webhooks-e2e.test.ts](test/infrastructure/webhooks-e2e.test.ts) | Lo mismo con git real; ramas internas invisibles al clonar; las firmas falsas no bloquean los avisos legítimos |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -64,6 +66,7 @@ Scripts que atacan un Minigit real en local (sin red: las plataformas son reposi
 | 15-nombres-de-rama-enganosos | Ramas con caracteres bidireccionales, C1, de ancho cero o separadores Unicode | git las acepta; Minigit las rechaza |
 | 16-repositorio-compartido | Segundo espejo con el mismo repositorio escrito de otras formas | Rechazado |
 | 19-git-por-http | Rutas raras en `/git`, protocolos v2 y v0, 10 push simultáneos por HTTP, push cortados a mitad, fuerza bruta de la contraseña | 404; ambos clonan; 10/10 sincronizados; ningún proceso git colgado; 429 tras 10 fallos |
+| 20-webhooks | Firmas falsas, aviso de 30 MB, 30 avisos simultáneos, el mismo aviso repetido, rutas raras | 401 sin bloquear; 413; 30/30 sincronizadas; 0 distintas |
 | 17-fuzzer | Peticiones aleatorias a toda la API con operaciones git reales (`N`, `SEED`) | 0 respuestas 5xx, 0 errores internos |
 | 18-concurrencia-e-invariantes | 8 trabajadores en paralelo con push reales, migraciones, reintentos, etiquetas y sincronizaciones (`OPS`, `SEED`) | 0 errores; ninguna rama "sincronizada" distinta en las plataformas; ninguna falsa alarma |
 

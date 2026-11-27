@@ -1,5 +1,6 @@
-import type { PushRequest, RemoteGit, RemoteTarget } from '../../../application/ports/out/remote-git.ts';
+import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../../application/ports/out/remote-git.ts';
 import type { PushOutcome } from '../../../domain/sync-record.ts';
+import { commitSha, type BranchName } from '../../../domain/values.ts';
 import { bareRepositoryPath } from './bare-path.ts';
 import { runGit, type GitRun } from './run-git.ts';
 
@@ -56,6 +57,22 @@ export class GitRemote implements RemoteGit {
     ]);
     if (run.code === 0) await this.#adoptDefaultBranch(target);
     return this.#outcome(target, run, () => 'Traído.');
+  }
+
+  // Trae una rama a refs/minigit/incoming/<plataforma>/<rama>: fuera de las ramas de Minigit, que no cambian.
+  async fetchBranch(target: RemoteTarget, branch: BranchName): Promise<FetchedBranch> {
+    const incoming = `refs/minigit/incoming/${target.platform}/${branch}`;
+    const run = await this.#git(target, ['fetch', '--no-tags', '--no-write-fetch-head', target.remote, `+refs/heads/${branch}:${incoming}`]);
+    const outcome = this.#outcome(target, run, () => 'Traído.');
+    if (outcome.result !== 'ok') return { outcome, commit: null };
+    const sha = await this.#git(target, ['rev-parse', '--verify', '--quiet', `${incoming}^{commit}`]);
+    return { outcome, commit: sha.code === 0 ? commitSha(sha.stdout.trim()) : null };
+  }
+
+  // Sin "+": una etiqueta que Minigit ya tiene con otro contenido no se cambia (se informa como rechazada).
+  async fetchTags(target: RemoteTarget): Promise<PushOutcome> {
+    const run = await this.#git(target, ['fetch', '--no-write-fetch-head', target.remote, 'refs/tags/*:refs/tags/*']);
+    return this.#outcome(target, run, () => 'Etiquetas traídas.');
   }
 
   // La rama por defecto del repositorio local pasa a ser la de la plataforma de origen.

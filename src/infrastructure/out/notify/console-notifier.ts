@@ -1,4 +1,4 @@
-import type { Notifier, SyncIssue } from '../../../application/ports/out/notifier.ts';
+import type { Incident, Notifier, SyncIssue } from '../../../application/ports/out/notifier.ts';
 
 // Aviso por consola del servidor. El usuario también lo ve en su `git push` y en la interfaz.
 export class ConsoleNotifier implements Notifier {
@@ -15,5 +15,9 @@ export class ConsoleNotifier implements Notifier {
     this.#write(
       `[minigit] ${issue.mirror}/${issue.branch}: ${what} en ${where} (commit ${issue.commit.slice(0, 7)}, referencia ${base}).`,
     );
+  }
+
+  async incident(incident: Incident): Promise<void> {
+    this.#write(`[minigit] ${incident.mirror}: ${incident.title}. ${incident.detail.replace(/\s*\n\s*/g, ' | ')}`);
   }
 }

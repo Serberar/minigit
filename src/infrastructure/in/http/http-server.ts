@@ -22,6 +22,8 @@ export interface HttpServerOptions {
 
 interface Context {
   readonly options: HttpServerOptions;
+  // Bytes reservados por los avisos que se están leyendo.
+  webhookBytes: number;
   readonly throttle: LoginThrottle;
   readonly allowedHosts: ReadonlySet<string>;
   readonly logError: (error: unknown) => void;
@@ -41,7 +43,10 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
 };
-const STATUS_BY_KIND: Readonly<Record<string, number>> = { validation: 400, not_found: 404, conflict: 409 };
+const STATUS_BY_KIND: Readonly<Record<string, number>> = { validation: 400, not_found: 404, conflict: 409, unauthorized: 401 };
+// Las plataformas mandan avisos de hasta unos pocos megas (las más generosas, 25).
+const MAX_WEBHOOK_BODY = 26 * 1024 * 1024;
+const MAX_WEBHOOK_BYTES_IN_FLIGHT = 64 * 1024 * 1024;
 
 class HttpError extends Error {
   readonly status: number;
@@ -57,6 +62,7 @@ class HttpError extends Error {
 export function createHttpServer(options: HttpServerOptions): Server {
   const ctx: Context = {
     options,
+    webhookBytes: 0,
     throttle: options.throttle ?? new LoginThrottle(),
     allowedHosts: new Set(options.allowedHosts.map((h) => h.toLowerCase())),
     logError: options.logError ?? ((error: unknown) => console.error('[minigit]', error)),
@@ -89,6 +95,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   }
 
   const parts = url.pathname.split('/').filter(Boolean).map(decodeSegment);
+  if (parts[0] === 'webhooks') return webhook(ctx, req, res, method, parts);
   if (parts[0] !== 'api') return serveStatic(ctx.options.webDir, url.pathname, method, res);
 
   const [, resource, name, action, ...rest] = parts;
@@ -123,6 +130,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.getMirror.execute({ name }));
   }
+  if (action === 'webhooks' && method === 'GET') return sendJson(res, 200, await app.getWebhooks.execute({ mirror: name }));
 
   if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
   switch (action) {
@@ -143,6 +151,8 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       return sendJson(res, 200, await app.pushTags.execute({ mirror: name }));
     case 'sync':
       return sendJson(res, 200, await app.syncMirror.execute({ mirror: name }));
+    case 'webhooks':
+      throw new HttpError(405, 'Método no permitido.');
     default:
       throw new HttpError(404, 'Ruta no encontrada.');
   }
@@ -196,6 +206,37 @@ function authorizeGit(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   res.setHeader('WWW-Authenticate', 'Basic realm="Minigit", charset="UTF-8"');
   send(res, 401, 'text/plain; charset=utf-8', 'Usa como contraseña el token de acceso de Minigit.\n');
   return false;
+}
+
+// Aviso de una plataforma: /webhooks/<espejo>/<plataforma>. No lleva el token de Minigit: lo autentica la
+// firma de la plataforma, que verifica su conector. No hay bloqueo por dirección: las plataformas envían
+// desde direcciones compartidas, y bloquearlas por las firmas falsas de otro cortaría los avisos legítimos.
+// Adivinar un secreto de 256 bits es imposible, así que no hace falta.
+// Como llegan sin autenticar, se limita la memoria que pueden ocupar los avisos que se están leyendo a la vez
+// (los normales son de pocos KB: un push de muchas ramas, con un aviso por rama, cabe de sobra).
+async function webhook(ctx: Context, req: IncomingMessage, res: ServerResponse, method: string, parts: string[]): Promise<void> {
+  const [, mirror, platform, ...rest] = parts;
+  if (!mirror || !platform || rest.length > 0) throw new HttpError(404, 'Ruta no encontrada.');
+  if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+  const declared = Number(req.headers['content-length'] ?? 0);
+  if (declared > MAX_WEBHOOK_BODY) throw new HttpError(413, 'El aviso es demasiado grande.');
+  const reserve = declared > 0 ? declared : MAX_WEBHOOK_BODY;
+  if (ctx.webhookBytes + reserve > MAX_WEBHOOK_BYTES_IN_FLIGHT) {
+    res.setHeader('Retry-After', '5');
+    throw new HttpError(503, 'Demasiados avisos a la vez. Reinténtalo en unos segundos.');
+  }
+  ctx.webhookBytes += reserve;
+  try {
+    const body = await readText(req, MAX_WEBHOOK_BODY);
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (value !== undefined) headers[key.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value;
+    }
+    const result = await ctx.options.app.receiveWebhook.execute({ mirror, platform, headers, body });
+    return sendJson(res, result.status === 'accepted' ? 202 : 200, result);
+  } finally {
+    ctx.webhookBytes -= reserve;
+  }
 }
 
 // Llamado por el hook post-receive. Responde siempre en texto, que el usuario ve en su `git push`.

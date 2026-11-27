@@ -1,3 +1,6 @@
+import type { WebhookEvent, WebhookRequest } from '../../../application/ports/out/connector-catalog.ts';
+import type { WebhookFormat } from './webhooks.ts';
+
 // Un conector de plataforma. Añadir una plataforma nueva es escribir uno de estos y registrarlo en la raíz:
 // el núcleo de Minigit no cambia.
 export interface PlatformConnector {
@@ -11,6 +14,8 @@ export interface PlatformConnector {
   authHeader(remote: string): string | null;
   // Valores que nunca deben aparecer en mensajes.
   readonly secrets: readonly string[];
+  // Verifica y traduce un aviso (webhook) de la plataforma.
+  parseWebhook(request: WebhookRequest): WebhookEvent;
 }
 
 export interface TokenConnectorOptions {
@@ -22,6 +27,7 @@ export interface TokenConnectorOptions {
   readonly hosts: readonly string[];
   readonly user: string | undefined;
   readonly token: string | undefined;
+  readonly webhooks: WebhookFormat;
 }
 
 // Conector que se autentica por HTTPS con usuario y token (Basic), como hacen las forjas git habituales.
@@ -33,6 +39,7 @@ export class TokenConnector implements PlatformConnector {
   readonly #hostnames: ReadonlySet<string>;
   readonly #user: string | undefined;
   readonly #token: string | undefined;
+  readonly #webhooks: WebhookFormat;
 
   constructor(options: TokenConnectorOptions) {
     this.id = options.id;
@@ -42,6 +49,7 @@ export class TokenConnector implements PlatformConnector {
     this.#hostnames = new Set(options.hosts.map((h) => h.toLowerCase().replace(/:\d+$/, '')));
     this.#user = options.user?.trim() || undefined;
     this.#token = options.token?.trim() || undefined;
+    this.#webhooks = options.webhooks;
   }
 
   get configured(): boolean {
@@ -65,6 +73,10 @@ export class TokenConnector implements PlatformConnector {
       return this.#hostnames.has(url.hostname.toLowerCase()) && validPath(url.pathname);
     }
     return false;
+  }
+
+  parseWebhook(request: WebhookRequest): WebhookEvent {
+    return this.#webhooks.parse(request);
   }
 
   authHeader(remote: string): string | null {
