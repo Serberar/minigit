@@ -7,6 +7,9 @@ import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catal
 import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
 import type { WebhookSecrets } from '../../src/application/ports/out/webhook-secrets.ts';
+import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup } from '../../src/application/ports/out/platform-api.ts';
+import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
+import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import type { SyncRecordStore } from '../../src/application/ports/out/sync-record-store.ts';
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
 import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
@@ -130,6 +133,30 @@ export class MemoryConnectors implements ConnectorCatalog {
   }
 }
 
+// API de plataformas en memoria: crea repositorios https://<plataforma>.example/<dueño>/<nombre>.git.
+export class FakePlatformApi implements PlatformApi {
+  readonly calls: string[] = [];
+  readonly existing = new Set<string>();
+  readonly failing = new Set<string>();
+  readonly withoutToken = new Set<string>();
+  canAutomate(platform: string) {
+    return !this.withoutToken.has(platform);
+  }
+  async createRepository(platform: string, r: RepositoryRequest): Promise<CreatedRepository> {
+    this.calls.push(`repo:${platform}:${r.owner ?? 'yo'}/${r.name}:${r.private ? 'privado' : 'público'}`);
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    const remote = `https://${platform}.example/${r.owner ?? 'yo'}/${r.name}.git`;
+    const created = !this.existing.has(remote);
+    this.existing.add(remote);
+    return { remote, created };
+  }
+  async ensureWebhook(platform: string, w: WebhookSetup) {
+    this.calls.push(`hook:${platform}:${w.url}:${w.secret}`);
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    return 'created' as const;
+  }
+}
+
 export class MemoryWebhookSecrets implements WebhookSecrets {
   async secretFor(mirror: string, platform: string) {
     return `secreto-${mirror}-${platform}`;
@@ -223,9 +250,13 @@ export function createTestApp() {
   const pushTags = new PushTagsUseCase(sync);
   const secrets = new MemoryWebhookSecrets();
   const receiveWebhook = new ReceiveWebhookUseCase({ ...sync, secrets, pushChange, pushTags });
+  const api = new FakePlatformApi();
+  const baseUrl = 'https://minigit.example';
+  const registerMirror = new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock });
+  const configureWebhooks = new ConfigureWebhooksUseCase({ catalog, connectors, secrets, api, baseUrl });
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
-    registerMirror: new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock }),
+    registerMirror,
     listMirrors: new ListMirrorsUseCase({ catalog, records, repositories, connectors }),
     getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
     pushChange,
@@ -235,7 +266,9 @@ export function createTestApp() {
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
     syncMirror: new SyncMirrorUseCase({ catalog, records, repositories, pushChange }),
     receiveWebhook,
-    getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets, baseUrl: 'https://minigit.example' }),
+    getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets, baseUrl }),
+    createMirror: new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl }),
+    configureWebhooks,
   };
-  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook };
+  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api };
 }

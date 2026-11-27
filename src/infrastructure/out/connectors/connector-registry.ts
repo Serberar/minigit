@@ -1,11 +1,18 @@
 import type { ConnectorCatalog, ConnectorInfo, WebhookEvent, WebhookRequest } from '../../../application/ports/out/connector-catalog.ts';
+import type {
+  CreatedRepository,
+  PlatformApi,
+  RepositoryRequest,
+  WebhookRequest as WebhookSetup,
+} from '../../../application/ports/out/platform-api.ts';
+import type { PlatformApiClient } from './api/rest.ts';
 import { forgejoConnector } from './forgejo.ts';
 import { githubConnector } from './github.ts';
 import { gitlabConnector } from './gitlab.ts';
 import type { PlatformConnector } from './platform-connector.ts';
 
 // Registro de conectores. Expone a la aplicación qué plataformas hay, y a git las credenciales de cada una.
-export class ConnectorRegistry implements ConnectorCatalog {
+export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
   readonly #connectors: ReadonlyMap<string, PlatformConnector>;
 
   constructor(connectors: readonly PlatformConnector[]) {
@@ -33,6 +40,24 @@ export class ConnectorRegistry implements ConnectorCatalog {
   parseWebhook(platform: string, request: WebhookRequest): WebhookEvent {
     const connector = this.#connectors.get(platform);
     return connector ? connector.parseWebhook(request) : { kind: 'unauthorized' };
+  }
+
+  canAutomate(platform: string): boolean {
+    return (this.#connectors.get(platform)?.api ?? null) !== null;
+  }
+
+  createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository> {
+    return this.#api(platform).createRepository(request);
+  }
+
+  ensureWebhook(platform: string, request: WebhookSetup): Promise<'created' | 'updated'> {
+    return this.#api(platform).ensureWebhook(request);
+  }
+
+  #api(platform: string): PlatformApiClient {
+    const api = this.#connectors.get(platform)?.api;
+    if (!api) throw new Error(`El conector ${platform} no tiene credenciales para usar la API.`);
+    return api;
   }
 
   authHeader(platform: string, remote: string): string | null {

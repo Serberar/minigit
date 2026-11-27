@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import path from 'node:path';
-import type { Minigit, TargetInput } from '../../../application/ports/in/minigit.ts';
+import type { CreateMirrorInput, Minigit, TargetInput } from '../../../application/ports/in/minigit.ts';
 import { clientAddress, LoginThrottle, type HttpAuth } from './auth.ts';
 import { isGitPath, serveGit, type GitHttpOptions } from './git-http.ts';
 import { formatReceiveReport, parsePostReceive, type ReceiveReport } from './post-receive.ts';
@@ -121,6 +121,8 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     if (method === 'GET') return sendJson(res, 200, await app.listMirrors.execute());
     if (method === 'POST') {
       const body = await readJson(req);
+      // Con "create", Minigit crea los repositorios en las plataformas; si no, se dan sus direcciones.
+      if (body['create'] !== undefined) return sendJson(res, 201, await app.createMirror.execute(createInput(body)));
       return sendJson(res, 201, await app.registerMirror.execute({ name: field(body, 'name'), targets: targets(body) }));
     }
     throw new HttpError(405, 'Método no permitido.');
@@ -152,7 +154,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     case 'sync':
       return sendJson(res, 200, await app.syncMirror.execute({ mirror: name }));
     case 'webhooks':
-      throw new HttpError(405, 'Método no permitido.');
+      return sendJson(res, 200, await app.configureWebhooks.execute({ mirror: name }));
     default:
       throw new HttpError(404, 'Ruta no encontrada.');
   }
@@ -357,6 +359,29 @@ function targets(body: Record<string, unknown>): TargetInput[] {
     const t = item as Record<string, unknown>;
     return { platform: field(t, 'platform'), remote: field(t, 'remote') };
   });
+}
+
+function createInput(body: Record<string, unknown>): CreateMirrorInput {
+  const create = body['create'];
+  if (typeof create !== 'object' || create === null || Array.isArray(create)) throw new HttpError(400, 'El campo "create" debe ser un objeto.');
+  const c = create as Record<string, unknown>;
+  if (typeof c['private'] !== 'boolean') throw new HttpError(400, 'Falta el campo "create.private" (true o false).');
+  const list = c['platforms'];
+  if (!Array.isArray(list)) throw new HttpError(400, 'Falta el campo "create.platforms" (lista de plataformas).');
+  const description = c['description'];
+  if (description !== undefined && typeof description !== 'string') throw new HttpError(400, 'El campo "create.description" debe ser texto.');
+  return {
+    name: field(body, 'name'),
+    private: c['private'],
+    ...(description === undefined ? {} : { description }),
+    platforms: list.map((item: unknown) => {
+      if (typeof item !== 'object' || item === null) throw new HttpError(400, 'Cada plataforma debe ser un objeto.');
+      const p = item as Record<string, unknown>;
+      const owner = p['owner'];
+      if (owner !== undefined && typeof owner !== 'string') throw new HttpError(400, 'El campo "owner" debe ser texto.');
+      return { platform: field(p, 'platform'), ...(owner === undefined ? {} : { owner }) };
+    }),
+  };
 }
 
 function decodeSegment(segment: string): string {

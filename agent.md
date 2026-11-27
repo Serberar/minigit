@@ -22,7 +22,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 
 ## Tests (`npm test`)
 
-177 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
+203 tests con `node:test`. Las pruebas de integración usan git real y repositorios bare locales que hacen de plataformas, con conectores de prueba ([test/support/local-connector.ts](test/support/local-connector.ts)) que aceptan rutas locales. Los de producción no las aceptan.
 
 | Archivo | Qué cubre |
 | --- | --- |
@@ -41,6 +41,9 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/backup.test.ts](test/infrastructure/backup.test.ts) | Copia y restauración de ida y vuelta (estado, secretos, etiquetas, repositorios vacíos) y un push replicado después; no pisa datos ni actúa con Minigit en marcha |
 | [test/application/webhooks.test.ts](test/application/webhooks.test.ts) | Avisos de las plataformas con dobles: avance, sin bucles, divergencia, plataforma por detrás, rama nueva, push a la vez, borrados, firmas falsas, etiquetas |
 | [test/infrastructure/webhooks-e2e.test.ts](test/infrastructure/webhooks-e2e.test.ts) | Lo mismo con git real; ramas internas invisibles al clonar; las firmas falsas no bloquean los avisos legítimos |
+| [test/application/automation.test.ts](test/application/automation.test.ts) | Alta automática y webhooks por API con dobles: reutiliza lo existente, un fallo no registra nada, validaciones, sin dirección pública |
+| [test/infrastructure/platform-apis.test.ts](test/infrastructure/platform-apis.test.ts) | Clientes de las API de GitHub, GitLab y Forgejo contra servidores que las imitan: rutas, cabeceras, cuerpos, "ya existe", actualizar sin perder el secreto, subgrupos, token oculto, sin redirecciones |
+| [test/infrastructure/automation-e2e.test.ts](test/infrastructure/automation-e2e.test.ts) | Alta automática de punta a punta con los conectores de producción y API imitadas |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)

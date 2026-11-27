@@ -620,3 +620,6 @@ details.more[open] summary { border-bottom: 1px solid var(--border); border-radi
 .inline-form select { flex: 1 1 160px; margin: 0; width: auto; }
 .login { margin: 40px auto 0; }
 [hidden] { display: none !important; }
+.auto-platform { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+.auto-platform .choice { flex: 0 0 140px; margin: 0; }
+.auto-platform input[type=text], .auto-platform input:not([type]) { margin: 0; }

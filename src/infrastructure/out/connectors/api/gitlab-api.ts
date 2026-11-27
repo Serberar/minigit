@@ -1,0 +1,58 @@
+import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
+import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions } from './rest.ts';
+
+interface Project {
+  http_url_to_repo: string;
+}
+interface Hook {
+  id: number;
+  url?: string;
+}
+
+// API REST de GitLab (v4): https://docs.gitlab.com/api/
+export class GitlabApi implements PlatformApiClient {
+  readonly #options: RestOptions;
+
+  constructor(options: { base: string; token: string }) {
+    this.#options = {
+      base: options.base.replace(/\/+$/, ''),
+      token: options.token,
+      label: 'GitLab',
+      headers: { 'PRIVATE-TOKEN': options.token, Accept: 'application/json' },
+    };
+  }
+
+  async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {
+    const owner = request.owner ?? (await rest<{ username: string }>(this.#options, 'GET', '/user')).username;
+    const namespace = request.owner ? (await rest<{ id: number }>(this.#options, 'GET', `/namespaces/${encode(request.owner)}`)).id : null;
+    try {
+      const project = await rest<Project>(this.#options, 'POST', '/projects', {
+        name: request.name,
+        path: request.name,
+        description: request.description,
+        visibility: request.private ? 'private' : 'public',
+        ...(namespace === null ? {} : { namespace_id: namespace }),
+      });
+      return { remote: project.http_url_to_repo, created: true };
+    } catch (error) {
+      // 400 "has already been taken": ya existe.
+      if (!(error instanceof ApiError) || error.status !== 400 || !/already been taken/i.test(error.message)) throw error;
+      const existing = await rest<Project>(this.#options, 'GET', `/projects/${encode(`${owner}/${request.name}`)}`);
+      return { remote: existing.http_url_to_repo, created: false };
+    }
+  }
+
+  async ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'> {
+    const project = encode(repositoryPath(request.remote));
+    const hooks = await rest<Hook[]>(this.#options, 'GET', `/projects/${project}/hooks?per_page=100`);
+    // El token viaja tal cual en X-Gitlab-Token, que es lo que verifica el conector de GitLab.
+    const hook = { url: request.url, token: request.secret, push_events: true, tag_push_events: true, enable_ssl_verification: true };
+    const existing = hooks.find((h) => h.url === request.url);
+    if (existing) {
+      await rest(this.#options, 'PUT', `/projects/${project}/hooks/${existing.id}`, hook);
+      return 'updated';
+    }
+    await rest(this.#options, 'POST', `/projects/${project}/hooks`, hook);
+    return 'created';
+  }
+}

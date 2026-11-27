@@ -1,0 +1,57 @@
+import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
+import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions } from './rest.ts';
+
+interface Repo {
+  clone_url: string;
+}
+interface Hook {
+  id: number;
+  config?: { url?: string };
+}
+
+// API REST de Forgejo (v1, compatible con Gitea): https://forgejo.org/docs/latest/user/api-usage/
+export class ForgejoApi implements PlatformApiClient {
+  readonly #options: RestOptions;
+
+  constructor(options: { base: string; token: string }) {
+    this.#options = {
+      base: options.base.replace(/\/+$/, ''),
+      token: options.token,
+      label: 'Forgejo',
+      headers: { Authorization: `token ${options.token}`, Accept: 'application/json' },
+    };
+  }
+
+  async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {
+    const login = (await rest<{ login: string }>(this.#options, 'GET', '/user')).login;
+    const owner = request.owner ?? login;
+    const path = owner.toLowerCase() === login.toLowerCase() ? '/user/repos' : `/orgs/${encode(owner)}/repos`;
+    try {
+      const repo = await rest<Repo>(this.#options, 'POST', path, {
+        name: request.name,
+        private: request.private,
+        description: request.description,
+        auto_init: false,
+      });
+      return { remote: repo.clone_url, created: true };
+    } catch (error) {
+      // 409: ya existe un repositorio con ese nombre.
+      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      const existing = await rest<Repo>(this.#options, 'GET', `/repos/${encode(owner)}/${encode(request.name)}`);
+      return { remote: existing.clone_url, created: false };
+    }
+  }
+
+  async ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'> {
+    const repo = repositoryPath(request.remote).split('/').map(encode).join('/');
+    const hooks = await rest<Hook[]>(this.#options, 'GET', `/repos/${repo}/hooks`);
+    const config = { url: request.url, content_type: 'json', secret: request.secret };
+    const existing = hooks.find((h) => h.config?.url === request.url);
+    if (existing) {
+      await rest(this.#options, 'PATCH', `/repos/${repo}/hooks/${existing.id}`, { active: true, events: ['push'], config });
+      return 'updated';
+    }
+    await rest(this.#options, 'POST', `/repos/${repo}/hooks`, { type: 'forgejo', active: true, events: ['push'], config });
+    return 'created';
+  }
+}

@@ -174,6 +174,39 @@ export interface GetWebhooks {
   execute(input: { mirror: string }): Promise<WebhookConfigView[]>;
 }
 
+export interface CreateMirrorInput {
+  readonly name: string;
+  readonly private: boolean;
+  readonly description?: string;
+  // Plataformas donde crear el repositorio; owner: cuenta u organización (vacío: la del token).
+  readonly platforms: readonly { readonly platform: string; readonly owner?: string }[];
+}
+
+export interface CreatedRepositoryView {
+  readonly platform: string;
+  readonly label: string;
+  readonly remote: string;
+  readonly created: boolean;
+}
+
+export interface CreateMirrorView {
+  readonly mirror: MirrorView;
+  readonly repositories: readonly CreatedRepositoryView[];
+  // Resultado de configurar los webhooks (vacío si Minigit no tiene dirección pública).
+  readonly webhooks: readonly OutcomeView[];
+  readonly notes: readonly string[];
+}
+
+// Crea los repositorios en cada plataforma por su API, registra el espejo y configura los webhooks.
+export interface CreateMirror {
+  execute(input: CreateMirrorInput): Promise<CreateMirrorView>;
+}
+
+// Crea o actualiza en cada plataforma el webhook que avisa a Minigit.
+export interface ConfigureWebhooks {
+  execute(input: { mirror: string }): Promise<OutcomeView[]>;
+}
+
 // Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
 export interface RecoverInterrupted {
   execute(): Promise<{ recovered: string[] }>;
@@ -192,4 +225,6 @@ export interface Minigit {
   readonly syncMirror: SyncMirror;
   readonly receiveWebhook: ReceiveWebhook;
   readonly getWebhooks: GetWebhooks;
+  readonly createMirror: CreateMirror;
+  readonly configureWebhooks: ConfigureWebhooks;
 }

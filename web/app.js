@@ -248,8 +248,11 @@ function webhooksCard(hooks) {
   return `
     <div class="card">
       <h3>Avisos de las plataformas</h3>
-      <p class="muted">Para que un push hecho directamente en una plataforma llegue a las demás, crea en ella un webhook de push con esta dirección y su secreto (tipo de contenido JSON).</p>
+      <p class="muted">Para que un push hecho directamente en una plataforma llegue a las demás, cada plataforma necesita un webhook de push con esta dirección y su secreto (tipo de contenido JSON). Minigit puede crearlos por ti.</p>
       ${rows}
+      <div class="acc-foot">
+        <button data-action="configure-webhooks">Configurarlos automáticamente</button>
+      </div>
     </div>`;
 }
 
@@ -330,7 +333,7 @@ async function openNewMirror() {
   } catch (err) {
     return toast(err.message, true);
   }
-  const fields = connectors
+  const manual = connectors
     .map(
       (c) => `
       <label>${esc(c.label)} ${c.configured ? '' : '<span class="badge neutral">sin credenciales</span>'}
@@ -338,15 +341,31 @@ async function openNewMirror() {
       </label>`,
     )
     .join('');
+  const automatic = connectors
+    .map(
+      (c) => `
+      <div class="auto-platform">
+        <label class="choice"><input type="checkbox" name="auto:${esc(c.id)}" ${c.configured ? 'checked' : 'disabled'}>
+          ${esc(c.label)} ${c.configured ? '' : '<span class="badge neutral">sin credenciales</span>'}</label>
+        <input name="owner:${esc(c.id)}" placeholder="Cuenta u organización (vacío: la del token)" autocomplete="off" ${c.configured ? '' : 'disabled'}>
+      </div>`,
+    )
+    .join('');
   modalBody.innerHTML = `
     <h2>Nuevo espejo</h2>
-    <p class="muted">Minigit creará un repositorio local al que harás push, y lo replicará en las plataformas que rellenes (al menos dos).</p>
+    <p class="muted">Minigit creará un repositorio local al que harás push, y lo replicará en al menos dos plataformas.</p>
     <form id="new-mirror">
       <label>Nombre
         <small>Letras, números, punto, guion o guion bajo.</small>
-        <input name="name" required maxlength="100" placeholder="mi-proyecto" autocomplete="off">
+        <input name="name" required maxlength="64" placeholder="mi-proyecto" autocomplete="off">
       </label>
-      ${fields}
+      <label class="choice"><input type="radio" name="mode" value="auto" checked> Crear los repositorios por mí</label>
+      <label class="choice"><input type="radio" name="mode" value="manual"> Usar repositorios que ya existen</label>
+      <div id="mode-auto">
+        ${automatic}
+        <label class="choice"><input type="checkbox" name="private" checked> Repositorios privados</label>
+      </div>
+      <div id="mode-manual" hidden>${manual}</div>
       <div class="modal-actions">
         <button type="button" data-action="close">Cancelar</button>
         <button type="submit" class="primary">Crear espejo</button>
@@ -356,17 +375,37 @@ async function openNewMirror() {
   modalBody.querySelector('input').focus();
 }
 
+modalBody.addEventListener('change', (e) => {
+  if (e.target.name !== 'mode') return;
+  const auto = e.target.value === 'auto';
+  modalBody.querySelector('#mode-auto').hidden = !auto;
+  modalBody.querySelector('#mode-manual').hidden = auto;
+});
+
 modalBody.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target;
   const data = new FormData(form);
-  const targets = connectors
-    .map((c) => ({ platform: c.id, remote: String(data.get(`remote:${c.id}`) ?? '').trim() }))
-    .filter((t) => t.remote);
+  const name = String(data.get('name') ?? '');
+  let body;
+  if (data.get('mode') === 'auto') {
+    const platforms = connectors
+      .filter((c) => data.get(`auto:${c.id}`))
+      .map((c) => ({ platform: c.id, owner: String(data.get(`owner:${c.id}`) ?? '').trim() }));
+    body = { name, create: { private: Boolean(data.get('private')), platforms } };
+  } else {
+    const targets = connectors
+      .map((c) => ({ platform: c.id, remote: String(data.get(`remote:${c.id}`) ?? '').trim() }))
+      .filter((t) => t.remote);
+    body = { name, targets };
+  }
   busy(form.querySelector('[type=submit]'), async () => {
-    const m = await api('POST', '/api/mirrors', { name: data.get('name'), targets });
+    const r = await api('POST', '/api/mirrors', body);
+    const m = r.mirror ?? r;
     modal.close();
-    toast(`Espejo ${m.name} creado`);
+    const failed = (r.webhooks ?? []).filter((w) => w.result !== 'ok');
+    const note = r.notes?.[0] ?? (failed.length ? `No se pudo configurar el webhook en ${failed.map((w) => w.label).join(', ')}.` : '');
+    toast(note ? `Espejo ${m.name} creado. ${note}` : `Espejo ${m.name} creado`, Boolean(note));
     await openMirror(m.name);
   });
 });
@@ -409,6 +448,15 @@ document.addEventListener('click', (e) => {
       btn.textContent = shown ? 'Mostrar' : 'Ocultar';
       return;
     }
+    case 'configure-webhooks':
+      return busy(btn, async () => {
+        const r = await api('POST', `/api/mirrors/${encodeURIComponent(current)}/webhooks`);
+        const failed = r.filter((o) => o.result !== 'ok');
+        toast(
+          failed.length === 0 ? 'Webhooks configurados en todas las plataformas' : `${failed.map((o) => `${o.label}: ${o.detail}`).join(' · ')}`,
+          failed.length > 0,
+        );
+      });
     case 'sync':
       return busy(btn, async () => {
         const r = await api('POST', `/api/mirrors/${encodeURIComponent(current)}/sync`);

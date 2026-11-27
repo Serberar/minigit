@@ -11,6 +11,7 @@ export class LocalConnector implements PlatformConnector {
   readonly urlExample = '/ruta/al/repo.git';
   readonly configured = true;
   readonly secrets: readonly string[] = [];
+  readonly api = null;
 
   constructor(id: string, label: string) {
     this.id = id;

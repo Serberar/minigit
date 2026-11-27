@@ -73,6 +73,20 @@ Si alguien hace push directamente a GitHub, GitLab o Forgejo, la plataforma avis
 
 Cuando Minigit replica, las plataformas avisan del commit que ya es la referencia común y se ignora: no hay bucles. La dirección y el secreto de cada webhook están en la página del espejo (y en `GET /api/mirrors/:name/webhooks`). Cada conector verifica la firma de su plataforma: HMAC en `X-Hub-Signature-256` (GitHub), token en `X-Gitlab-Token` (GitLab), HMAC en `X-Forgejo-Signature` (Forgejo). No hay bloqueo por dirección, porque las plataformas envían desde direcciones compartidas; en su lugar se limita la memoria de los avisos que se están leyendo a la vez.
 
+## Alta automática
+
+Con los tokens de las plataformas, Minigit puede crear el espejo desde cero: crea el repositorio en cada plataforma por su API (si ya existe, lo reutiliza), registra el espejo y configura los webhooks. Si una plataforma falla, no registra nada y dice qué se creó ya; al repetir se reutiliza. En un espejo existente, el botón **Configurarlos automáticamente** crea o actualiza los webhooks (sin duplicarlos).
+
+Permisos que necesita cada token para esto, además de escribir en los repositorios:
+
+| Plataforma | Permisos |
+| --- | --- |
+| GitHub | Crear repositorios y administrar sus webhooks ("Administration" y "Webhooks" en un token de grano fino, o `repo` y `admin:repo_hook` en uno clásico) |
+| GitLab | `api` |
+| Forgejo | `write:repository` (y `write:organization` para crear en una organización) |
+
+La raíz de cada API se puede cambiar con `GITHUB_API_URL`, `GITLAB_API_URL` y `FORGEJO_API_URL` (GitHub Enterprise, instancias propias). Los webhooks necesitan que Minigit tenga dirección pública (`MINIGIT_PUBLIC_URL`).
+
 ## Push por HTTPS
 
 Además del push a la carpeta local, Minigit sirve cada espejo con el protocolo HTTP de git en `/git/<espejo>.git`. Es lo que se usa desplegado (por ejemplo, en Render):
@@ -183,13 +197,14 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | GET, POST, DELETE | `/api/session` | Ver, iniciar (`{ token }`) o cerrar la sesión de la interfaz |
 | GET | `/api/connectors` | Conectores disponibles y si tienen credenciales |
 | GET | `/api/mirrors` | Lista los espejos con el estado de cada rama |
-| POST | `/api/mirrors` | Crea un espejo: `{ name, targets: [{ platform, remote }] }` |
+| POST | `/api/mirrors` | Crea un espejo: `{ name, targets: [{ platform, remote }] }`, o creando los repositorios: `{ name, create: { private, description?, platforms: [{ platform, owner? }] } }` |
 | GET | `/api/mirrors/:name` | Detalle de un espejo |
 | POST | `/api/mirrors/:name/migrate` | Primera migración: `{ source }` |
 | POST | `/api/mirrors/:name/push` | Replica una rama: `{ branch, commit }`. Se envía la punta actual de la rama en Minigit, así un aviso que llega tarde no hace retroceder nada |
 | POST | `/api/mirrors/:name/retry` | Reintenta el cambio pendiente de una rama: `{ branch }` |
 | POST | `/api/mirrors/:name/tags` | Reenvía todas las etiquetas a todas las plataformas |
 | GET | `/api/mirrors/:name/webhooks` | Dirección y secreto del webhook de cada plataforma |
+| POST | `/api/mirrors/:name/webhooks` | Crea o actualiza los webhooks en las plataformas por su API |
 | POST | `/webhooks/:name/:platform` | Aviso de una plataforma (sin token: lo autentica su firma) |
 | POST | `/api/mirrors/:name/sync` | Replica las ramas que tienen en Minigit commits sin replicar |
 | POST | `/api/mirrors/:name/receive` | Lo llama el hook `post-receive`, con el token del hook (texto plano) |
