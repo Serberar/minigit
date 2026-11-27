@@ -10,6 +10,8 @@ describe('configuración', () => {
     assert.equal(c.gitTimeoutMs, 600_000);
     assert.equal(c.trustProxy, false);
     assert.equal(c.apiToken, undefined);
+    assert.equal(c.reconcileMs, 60_000);
+    assert.equal(c.pollMs, 600_000);
     assert.deepEqual([...c.allowedHosts].sort(), ['127.0.0.1', '[::1]', 'localhost']);
   });
 
@@ -22,11 +24,21 @@ describe('configuración', () => {
       { MINIGIT_GIT_TIMEOUT: String(MAX_GIT_TIMEOUT_SECONDS + 1) },
       { MINIGIT_GIT_TIMEOUT: '3000000' },
       { MINIGIT_API_TOKEN: 'corto' },
+      { MINIGIT_RECONCILE_SECONDS: '5' },
+      { MINIGIT_RECONCILE_SECONDS: '1.5' },
+      { MINIGIT_POLL_MINUTES: '-1' },
+      { MINIGIT_POLL_MINUTES: '99999' },
       { MINIGIT_ALLOWED_HOSTS: 'http://[mal' },
     ]) {
       assert.throws(() => loadConfig(env, '/srv'), Error, JSON.stringify(env));
     }
     assert.equal(loadConfig({ MINIGIT_GIT_TIMEOUT: String(MAX_GIT_TIMEOUT_SECONDS) }, '/srv').gitTimeoutMs, MAX_GIT_TIMEOUT_SECONDS * 1000);
+  });
+
+  it('puesta al día: intervalos configurables y consulta desactivable', () => {
+    const c = loadConfig({ MINIGIT_RECONCILE_SECONDS: '30', MINIGIT_POLL_MINUTES: '0' }, '/srv');
+    assert.equal(c.reconcileMs, 30_000);
+    assert.equal(c.pollMs, 0);
   });
 
   it('avisos por correo: solo con SMTP_HOST, y entonces valida remitente y destinatarios', () => {

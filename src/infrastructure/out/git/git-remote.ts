@@ -75,6 +75,19 @@ export class GitRemote implements RemoteGit {
     return this.#outcome(target, run, () => 'Etiquetas traídas.');
   }
 
+  async listRemoteBranches(target: RemoteTarget): Promise<{ outcome: PushOutcome; branches: ReadonlyMap<string, string> }> {
+    const run = await this.#git(target, ['ls-remote', '--heads', target.remote]);
+    const outcome = this.#outcome(target, run, () => 'Consultado.');
+    const branches = new Map<string, string>();
+    if (outcome.result === 'ok') {
+      for (const line of run.stdout.split(/\r?\n/)) {
+        const [sha, ref] = line.trim().split(/\s+/);
+        if (sha && ref?.startsWith('refs/heads/')) branches.set(ref.slice('refs/heads/'.length), sha);
+      }
+    }
+    return { outcome, branches };
+  }
+
   // La rama por defecto del repositorio local pasa a ser la de la plataforma de origen.
   async #adoptDefaultBranch(target: RemoteTarget): Promise<void> {
     const run = await this.#git(target, ['ls-remote', '--symref', target.remote, 'HEAD']);

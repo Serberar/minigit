@@ -238,6 +238,18 @@ export interface TestNotifications {
   execute(): Promise<{ results: string[] }>;
 }
 
+export interface ReconcileReport {
+  readonly retried: number;
+  readonly synced: number;
+  readonly pulled: number;
+  readonly errors: readonly string[];
+}
+
+// Puesta al día periódica: reintentos, lo que no se replicó y, si se pide, cambios en las plataformas.
+export interface Reconcile {
+  execute(input: { pollPlatforms: boolean }): Promise<ReconcileReport>;
+}
+
 // Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
 export interface RecoverInterrupted {
   execute(): Promise<{ recovered: string[] }>;
@@ -262,4 +274,5 @@ export interface Minigit {
   readonly renameMirror: RenameMirror;
   readonly deleteMirror: DeleteMirror;
   readonly testNotifications: TestNotifications;
+  readonly reconcile: Reconcile;
 }

@@ -15,6 +15,8 @@ import { PushChangeUseCase } from './application/use-cases/push-change.ts';
 import { PushTagsUseCase } from './application/use-cases/push-tags.ts';
 import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.ts';
 import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
+import { ReconcileUseCase } from './application/use-cases/reconcile.ts';
+import { PlatformPuller } from './application/platform-puller.ts';
 import { RecoverInterruptedUseCase } from './application/use-cases/recover-interrupted.ts';
 import { RetryPendingUseCase } from './application/use-cases/retry-pending.ts';
 import { SyncMirrorUseCase } from './application/use-cases/sync-mirror.ts';
@@ -89,18 +91,21 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
   const pushChange = new PushChangeUseCase(sync);
   const manage = { catalog, records, repositories, connectors, secrets: webhookSecrets, api: connectors, lock, pushChange, baseUrl };
   const pushTags = new PushTagsUseCase(sync);
+  const puller = new PlatformPuller({ repositories, git, connectors, notifier, lock, pushChange, pushTags });
+  const retryPending = new RetryPendingUseCase(sync);
+  const syncMirror = new SyncMirrorUseCase({ catalog, records, repositories, pushChange });
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
     listMirrors: new ListMirrorsUseCase({ catalog, records, repositories, connectors }),
     getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
     pushChange,
-    retryPending: new RetryPendingUseCase(sync),
+    retryPending,
     migrateMirror: new MigrateMirrorUseCase(sync),
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
-    syncMirror: new SyncMirrorUseCase({ catalog, records, repositories, pushChange }),
-    receiveWebhook: new ReceiveWebhookUseCase({ ...sync, secrets: webhookSecrets, pushChange, pushTags }),
+    syncMirror,
+    receiveWebhook: new ReceiveWebhookUseCase({ catalog, records, connectors, notifier, secrets: webhookSecrets, puller }),
     getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets: webhookSecrets, baseUrl }),
     createMirror: new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror, configureWebhooks, baseUrl }),
     configureWebhooks,
@@ -108,6 +113,7 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
     testNotifications: new TestNotificationsUseCase({ tester: notifier }),
+    reconcile: new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

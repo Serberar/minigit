@@ -52,6 +52,9 @@ export interface SyncRecordSnapshot {
 
 export const HISTORY_LIMIT = 50;
 
+// Espera entre reintentos automáticos de un cambio pendiente: crece con cada intento y luego queda en una hora.
+export const RETRY_DELAYS_MS = [1, 2, 5, 15, 30, 60].map((minutes) => minutes * 60 * 1000);
+
 const RESULTS: readonly PushResult[] = ['ok', 'rejected', 'failed'];
 const STATUSES: readonly SyncStatus[] = ['new', 'in_sync', 'pending', 'diverged'];
 const KINDS: readonly SyncEventKind[] = ['push', 'retry', 'migration'];
@@ -134,6 +137,26 @@ export class SyncRecord {
       pending: status === 'in_sync' ? null : { commit, failed, outcomes: [...outcomes] },
       history: [event, ...this.history].slice(0, HISTORY_LIMIT),
     });
+  }
+
+  // Intentos seguidos que lleva el cambio pendiente sin lograrse (0 si no hay nada pendiente).
+  retryAttempts(): number {
+    if (this.status !== 'pending' || !this.pending) return 0;
+    let attempts = 0;
+    for (const event of this.history) {
+      if (event.status !== 'pending' || event.commit !== this.pending.commit) break;
+      attempts += 1;
+    }
+    return attempts;
+  }
+
+  // Si toca reintentar ya un cambio pendiente. Una divergencia no se reintenta sola: necesita una decisión.
+  retryDue(now: Date): boolean {
+    const attempts = this.retryAttempts();
+    const last = this.history[0]?.at;
+    if (attempts === 0 || !last) return false;
+    const delay = RETRY_DELAYS_MS[Math.min(attempts - 1, RETRY_DELAYS_MS.length - 1)]!;
+    return now.getTime() - last.getTime() >= delay;
   }
 
   // Si el último resultado registrado es justo de estas plataformas. Si no (se añadió, quitó o cambió una),

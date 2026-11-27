@@ -36,6 +36,18 @@ Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **comm
 - **Una sola instancia por carpeta de datos.** Un segundo Minigit sobre los mismos datos no arranca (bloqueo `data/minigit.lock` con latido: si el dueño se cae, otro puede tomar el relevo en unos 30 segundos).
 - **Entorno.** Al arrancar comprueba que hay git (y avisa si falta curl). Ignora las variables de git heredadas (`GIT_DIR`...) y nunca usa los gestores de credenciales del sistema: solo los tokens de los conectores.
 
+## Puesta al día automática
+
+Cada minuto (`MINIGIT_RECONCILE_SECONDS`), sin que haga falta pulsar nada, Minigit:
+
+1. **Reintenta los cambios pendientes** cuando les toca, con espera creciente: 1, 2, 5, 15 y 30 minutos, y después cada hora. Solo en las plataformas que fallaron. Las divergencias no se reintentan: necesitan una decisión.
+2. **Replica lo que llegó sin replicarse** (push con el servidor parado, aviso del hook perdido).
+3. Cada 10 minutos (`MINIGIT_POLL_MINUTES`; 0 lo desactiva) **consulta las plataformas** con `git ls-remote` por si alguna cambió sin avisar (webhook sin configurar o perdido). Lo que encuentra lo trata igual que un webhook: avance limpio, se adopta y replica; otra historia, divergencia.
+
+Si una plataforma rechaza un envío porque alguien hizo push en ella mientras Minigit replicaba, la rama queda en divergencia hasta la siguiente consulta, que ve que la plataforma solo iba por delante y lo adopta. Una divergencia de verdad se vuelve a mirar solo cuando esa plataforma cambia.
+
+Una vuelta nunca se solapa con la siguiente, y un fallo en un espejo o en una plataforma no impide los demás.
+
 ## Primera migración
 
 Sirve para empezar con un proyecto que ya vive en una plataforma. Desde la página del espejo eliges la plataforma de origen y Minigit:

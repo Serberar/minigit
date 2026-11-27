@@ -32,4 +32,6 @@ export interface RemoteGit {
   fetchBranch(target: RemoteTarget, branch: BranchName): Promise<FetchedBranch>;
   // Trae las etiquetas nuevas de la plataforma, sin cambiar ninguna que Minigit ya tenga.
   fetchTags(target: RemoteTarget): Promise<PushOutcome>;
+  // Ramas de la plataforma y su commit, sin traer nada (consulta ligera).
+  listRemoteBranches(target: RemoteTarget): Promise<{ readonly outcome: PushOutcome; readonly branches: ReadonlyMap<string, string> }>;
 }

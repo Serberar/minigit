@@ -16,6 +16,8 @@ import type { SyncRecordStore } from '../../src/application/ports/out/sync-recor
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
 import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
 import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-webhook.ts';
+import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
+import { PlatformPuller } from '../../src/application/platform-puller.ts';
 import { ListConnectorsUseCase } from '../../src/application/use-cases/list-connectors.ts';
 import { ListMirrorsUseCase } from '../../src/application/use-cases/list-mirrors.ts';
 import { MigrateMirrorUseCase } from '../../src/application/use-cases/migrate-mirror.ts';
@@ -204,7 +206,10 @@ export class ScriptedGit implements RemoteGit {
 
   async push(r: PushRequest): Promise<PushOutcome> {
     this.calls.push({ op: 'push', platform: r.platform, branch: r.branch, commit: r.commit, remote: r.remote });
-    return this.#answer(r, this.next[r.platform]);
+    const outcome = this.#answer(r, this.next[r.platform]);
+    // Un envío correcto mueve la rama en la plataforma, como haría git.
+    if (outcome.result === 'ok') this.platformHeads.set(`${r.platform}/${r.branch}`, r.commit);
+    return outcome;
   }
   async pushTags(t: RemoteTarget): Promise<PushOutcome> {
     this.calls.push({ op: 'tags', platform: t.platform, remote: t.remote });
@@ -221,6 +226,15 @@ export class ScriptedGit implements RemoteGit {
   async fetchTags(t: RemoteTarget): Promise<PushOutcome> {
     this.calls.push({ op: 'fetch', platform: t.platform, remote: t.remote });
     return this.#answer(t, this.nextFetch[t.platform]);
+  }
+  async listRemoteBranches(t: RemoteTarget) {
+    const outcome = this.#answer(t, this.nextFetch[t.platform]);
+    const branches = new Map<string, string>();
+    for (const [key, sha] of this.platformHeads) {
+      const [platform, ...rest] = key.split('/');
+      if (platform === t.platform) branches.set(rest.join('/'), sha);
+    }
+    return { outcome, branches: outcome.result === 'ok' ? branches : new Map<string, string>() };
   }
   async fetchAll(t: RemoteTarget): Promise<PushOutcome> {
     this.calls.push({ op: 'fetch', platform: t.platform, remote: t.remote });
@@ -284,7 +298,10 @@ export function createTestApp() {
   const pushChange = new PushChangeUseCase(sync);
   const pushTags = new PushTagsUseCase(sync);
   const secrets = new MemoryWebhookSecrets();
-  const receiveWebhook = new ReceiveWebhookUseCase({ ...sync, secrets, pushChange, pushTags });
+  const puller = new PlatformPuller({ repositories, git, connectors, notifier, lock, pushChange, pushTags });
+  const receiveWebhook = new ReceiveWebhookUseCase({ catalog, records, connectors, notifier, secrets, puller });
+  const retryPending = new RetryPendingUseCase(sync);
+  const syncMirror = new SyncMirrorUseCase({ catalog, records, repositories, pushChange });
   const api = new FakePlatformApi();
   const baseUrl = 'https://minigit.example';
   const registerMirror = new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock });
@@ -297,11 +314,11 @@ export function createTestApp() {
     listMirrors: new ListMirrorsUseCase({ catalog, records, repositories, connectors }),
     getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
     pushChange,
-    retryPending: new RetryPendingUseCase(sync),
+    retryPending,
     migrateMirror: new MigrateMirrorUseCase(sync),
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
-    syncMirror: new SyncMirrorUseCase({ catalog, records, repositories, pushChange }),
+    syncMirror,
     receiveWebhook,
     getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets, baseUrl }),
     createMirror: new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl }),
@@ -310,6 +327,7 @@ export function createTestApp() {
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
     testNotifications: new TestNotificationsUseCase({ tester }),
+    reconcile: new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller }),
   };
   return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester };
 }

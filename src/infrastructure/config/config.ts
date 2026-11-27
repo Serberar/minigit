@@ -17,6 +17,9 @@ export interface Config {
   readonly publicUrl: string | null;
   // Tamaño máximo de un push por HTTP.
   readonly maxPushBytes: number;
+  // Puesta al día periódica: cada cuánto, y cada cuánto se consultan las plataformas (0: nunca).
+  readonly reconcileMs: number;
+  readonly pollMs: number;
   // Avisos por correo; null si no están configurados.
   readonly email: EmailConfig | null;
   // Token de acceso de la instalación, si viene de MINIGIT_API_TOKEN. Si no, se genera y se guarda en los datos.
@@ -61,6 +64,13 @@ function loadEmail(env: NodeJS.ProcessEnv): EmailConfig | null {
     to,
     caFile: env['SMTP_CA_FILE']?.trim() || undefined,
   };
+}
+
+function whole(env: NodeJS.ProcessEnv, key: string, fallback: number, min: number, max: number): number {
+  const raw = env[key]?.trim();
+  const value = raw ? Number(raw) : fallback;
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${key} debe ser un número entero entre ${min} y ${max}: ${raw}`);
+  return value;
 }
 
 export const MIN_TOKEN_LENGTH = 32;
@@ -132,6 +142,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
     allowedHosts: [...allowed],
     gitTimeoutMs: Math.round(timeoutSeconds * 1000),
     publicUrl,
+    reconcileMs: whole(env, 'MINIGIT_RECONCILE_SECONDS', 60, 10, 86_400) * 1000,
+    pollMs: whole(env, 'MINIGIT_POLL_MINUTES', 10, 0, 1440) * 60 * 1000,
     email: loadEmail(env),
     maxPushBytes: Math.round(maxPushMb * 1024 * 1024),
     trustProxy: ['1', 'true', 'yes', 'si', 'sí'].includes((env['MINIGIT_TRUST_PROXY'] ?? '').trim().toLowerCase()),
