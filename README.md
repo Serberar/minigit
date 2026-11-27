@@ -46,6 +46,23 @@ Sirve para empezar con un proyecto que ya vive en una plataforma. Desde la pági
 
 Solo se puede hacer antes de sincronizar ninguna rama del espejo.
 
+## Despliegue en Render
+
+El repositorio trae un [Dockerfile](Dockerfile) y un Blueprint ([render.yaml](render.yaml)):
+
+1. Sube el repositorio a GitHub y, en Render, crea un **Blueprint** apuntando a él.
+2. Render pide las credenciales de las plataformas (`GITHUB_TOKEN`, `GITLAB_TOKEN`...) y genera solo `MINIGIT_API_TOKEN`: cópialo del panel, es la contraseña para la web y para hacer push.
+3. El servicio usa un plan de pago (los discos persistentes lo exigen) con un disco de 10 GB en `/var/data`. Render hace una instantánea diaria del disco y la guarda 7 días.
+
+La imagen ejecuta Minigit como usuario sin privilegios, escucha en el `PORT` que da Render y para de forma ordenada con el `SIGTERM` de cada despliegue. Con un disco, Render no puede tener dos instancias ni desplegar sin cortes: cada despliegue deja el servicio unos segundos sin responder. Lo que llegue en ese hueco se replica al volver (puesta al día al arrancar).
+
+Para probar la imagen en local:
+
+```bash
+docker build -t minigit .
+docker run -p 8080:10000 -v minigit-datos:/var/data -e MINIGIT_API_TOKEN=<32 caracteres o más> minigit
+```
+
 ## Push por HTTPS
 
 Además del push a la carpeta local, Minigit sirve cada espejo con el protocolo HTTP de git en `/git/<espejo>.git`. Es lo que se usa desplegado (por ejemplo, en Render):

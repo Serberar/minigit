@@ -1,0 +1,33 @@
+# Blueprint de Render para Minigit: https://render.com/docs/blueprint-spec
+# Los discos persistentes necesitan un plan de pago y admiten una sola instancia. Render para la instancia
+# anterior antes de arrancar la nueva en cada despliegue (unos segundos sin servicio) y hace una
+# instantánea diaria del disco que guarda 7 días.
+services:
+  - type: web
+    name: minigit
+    runtime: docker
+    plan: 0.5c-512mb
+    healthCheckPath: /healthz
+    disk:
+      name: minigit-data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      # Token de acceso a la API, la interfaz y el push por HTTPS. Render genera uno aleatorio de 256 bits.
+      - key: MINIGIT_API_TOKEN
+        generateValue: true
+      - key: MINIGIT_TRUST_PROXY
+        value: "1"
+      # Credenciales de las plataformas: se piden al crear el Blueprint. Deja vacías las que no uses.
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITLAB_TOKEN
+        sync: false
+      - key: GITLAB_URL
+        sync: false
+      - key: FORGEJO_USER
+        sync: false
+      - key: FORGEJO_TOKEN
+        sync: false
+      - key: FORGEJO_URL
+        sync: false
