@@ -154,6 +154,19 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       const body = await readJson(req);
       return sendJson(res, 200, await app.retryPending.execute({ mirror: name, branch: field(body, 'branch') }));
     }
+    // Vista previa: qué se perdería con cada forma de resolver una divergencia. No cambia nada.
+    case 'resolution': {
+      const body = await readJson(req);
+      return sendJson(res, 200, await app.previewResolution.execute({ mirror: name, branch: field(body, 'branch') }));
+    }
+    case 'resolve': {
+      const body = await readJson(req);
+      return sendJson(
+        res,
+        200,
+        await app.resolveDivergence.execute({ mirror: name, branch: field(body, 'branch'), keep: field(body, 'keep'), confirm: field(body, 'confirm') }),
+      );
+    }
     case 'migrate': {
       const body = await readJson(req);
       return sendJson(res, 200, await app.migrateMirror.execute({ mirror: name, source: field(body, 'source') }));

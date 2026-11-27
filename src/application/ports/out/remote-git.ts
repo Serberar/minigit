@@ -11,6 +11,9 @@ export interface RemoteTarget {
 export interface PushRequest extends RemoteTarget {
   readonly branch: BranchName;
   readonly commit: CommitSha;
+  // Solo al resolver una divergencia confirmada: sustituye la rama aunque no sea un avance, pero solo si en
+  // la plataforma sigue en este commit (null: si no existe). Si alguien la cambió, se rechaza.
+  readonly lease?: CommitSha | null;
 }
 
 export interface FetchedBranch {
@@ -19,7 +22,8 @@ export interface FetchedBranch {
   readonly commit: CommitSha | null;
 }
 
-// Operaciones git entre el repositorio local de un espejo y una plataforma. Nunca fuerza nada en la plataforma.
+// Operaciones git entre el repositorio local de un espejo y una plataforma. Nunca fuerza nada en la plataforma,
+// salvo un push con `lease` (resolución confirmada de una divergencia), y aun así solo si nadie la cambió.
 // No debe lanzar: cualquier problema se devuelve como resultado `failed` o `rejected`.
 export interface RemoteGit {
   // Envía un commit a una rama.

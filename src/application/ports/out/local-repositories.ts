@@ -1,5 +1,13 @@
 import type { BranchName, CommitSha, MirrorName } from '../../../domain/values.ts';
 
+export interface CommitSummary {
+  readonly sha: CommitSha;
+  readonly subject: string;
+  readonly author: string;
+  // ISO 8601.
+  readonly date: string;
+}
+
 export interface LocalBranch {
   readonly branch: BranchName;
   readonly commit: CommitSha;
@@ -20,6 +28,14 @@ export interface LocalRepositories {
   branchHead(name: MirrorName, branch: BranchName): Promise<CommitSha | null>;
   // Si `ancestor` está en la historia de `descendant` (o es el mismo commit).
   isAncestor(name: MirrorName, ancestor: CommitSha, descendant: CommitSha): Promise<boolean>;
+  // Commits de la historia de `commit` que no están en la de `exclude` (lo que se perdería al sustituir
+  // `commit` por `exclude`): el total y los `limit` más recientes.
+  commitsOnlyIn(
+    name: MirrorName,
+    commit: CommitSha,
+    exclude: CommitSha,
+    limit: number,
+  ): Promise<{ readonly total: number; readonly commits: readonly CommitSummary[] }>;
   // Mueve una rama de `from` (null: no existe) a `to`, solo si sigue en `from`. Devuelve false si otro
   // cambio se adelantó; así nunca se pisa un push que llegue a la vez.
   advanceBranch(name: MirrorName, branch: BranchName, to: CommitSha, from: CommitSha | null): Promise<boolean>;

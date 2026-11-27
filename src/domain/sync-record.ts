@@ -28,10 +28,14 @@ export interface PendingChange {
   readonly commit: CommitSha;
   readonly failed: readonly Platform[];
   readonly outcomes: readonly PushOutcome[];
+  // Solo tras una resolución: dónde estaba la rama en cada plataforma que falló cuando se confirmó (null: no
+  // existía). El reintento sustituye la rama solo si sigue ahí; si alguien la cambió, no se pierde nada nuevo.
+  readonly leases?: Readonly<Record<string, CommitSha | null>>;
 }
 
 // migration: la primera migración, que copia un repositorio existente al resto de plataformas.
-export type SyncEventKind = 'push' | 'retry' | 'migration';
+// resolution: una divergencia resuelta a mano, quedándose con una de las versiones.
+export type SyncEventKind = 'push' | 'retry' | 'migration' | 'resolution';
 
 export interface SyncEvent {
   readonly at: Date;
@@ -46,7 +50,7 @@ export interface SyncRecordSnapshot {
   readonly branch: string;
   readonly base: string | null;
   readonly status: SyncStatus;
-  readonly pending: { commit: string; failed: Platform[]; outcomes: PushOutcome[] } | null;
+  readonly pending: { commit: string; failed: Platform[]; outcomes: PushOutcome[]; leases?: Record<string, string | null> } | null;
   readonly history: { at: string; kind: SyncEventKind; commit: string; status: SyncStatus; outcomes: PushOutcome[] }[];
 }
 
@@ -57,7 +61,7 @@ export const RETRY_DELAYS_MS = [1, 2, 5, 15, 30, 60].map((minutes) => minutes * 
 
 const RESULTS: readonly PushResult[] = ['ok', 'rejected', 'failed'];
 const STATUSES: readonly SyncStatus[] = ['new', 'in_sync', 'pending', 'diverged'];
-const KINDS: readonly SyncEventKind[] = ['push', 'retry', 'migration'];
+const KINDS: readonly SyncEventKind[] = ['push', 'retry', 'migration', 'resolution'];
 
 interface SyncRecordProps {
   readonly mirror: MirrorName;
@@ -110,6 +114,19 @@ export class SyncRecord {
     return this.#settle(commit, outcomes, kind, at);
   }
 
+  // Una divergencia resuelta a mano: `leases` es dónde estaba la rama en cada plataforma al confirmarla.
+  registerResolution(
+    commit: CommitSha,
+    outcomes: readonly PushOutcome[],
+    expected: readonly Platform[],
+    at: Date,
+    leases: Readonly<Record<string, CommitSha | null>>,
+  ): SyncRecord {
+    if (expected.length === 0) throw DomainError.validation('No hay plataformas a las que replicar.');
+    assertCovers(outcomes, expected);
+    return this.#settle(commit, outcomes, 'resolution', at, leases);
+  }
+
   platformsToRetry(): readonly Platform[] {
     if (!this.pending) throw DomainError.conflict(`La rama ${this.branch} no tiene ningún cambio pendiente.`);
     return this.pending.failed;
@@ -121,10 +138,16 @@ export class SyncRecord {
     if (!pending) throw DomainError.conflict(`La rama ${this.branch} no tiene ningún cambio pendiente.`);
     assertCovers(outcomes, pending.failed);
     const merged = pending.outcomes.map((previous) => outcomes.find((o) => o.platform === previous.platform) ?? previous);
-    return this.#settle(pending.commit, merged, 'retry', at);
+    return this.#settle(pending.commit, merged, 'retry', at, pending.leases);
   }
 
-  #settle(commit: CommitSha, outcomes: readonly PushOutcome[], kind: SyncEventKind, at: Date): SyncRecord {
+  #settle(
+    commit: CommitSha,
+    outcomes: readonly PushOutcome[],
+    kind: SyncEventKind,
+    at: Date,
+    leases?: Readonly<Record<string, CommitSha | null>>,
+  ): SyncRecord {
     const failed = outcomes.filter((o) => o.result !== 'ok').map((o) => o.platform);
     const status: SyncStatus =
       failed.length === 0 ? 'in_sync' : outcomes.some((o) => o.result === 'rejected') ? 'diverged' : 'pending';
@@ -134,7 +157,7 @@ export class SyncRecord {
       branch: this.branch,
       base: status === 'in_sync' ? commit : this.base,
       status,
-      pending: status === 'in_sync' ? null : { commit, failed, outcomes: [...outcomes] },
+      pending: status === 'in_sync' ? null : { commit, failed, outcomes: [...outcomes], ...keptLeases(leases, failed) },
       history: [event, ...this.history].slice(0, HISTORY_LIMIT),
     });
   }
@@ -187,7 +210,12 @@ export class SyncRecord {
       base: this.base,
       status: this.status,
       pending: this.pending
-        ? { commit: this.pending.commit, failed: [...this.pending.failed], outcomes: this.pending.outcomes.map(copyOutcome) }
+        ? {
+            commit: this.pending.commit,
+            failed: [...this.pending.failed],
+            outcomes: this.pending.outcomes.map(copyOutcome),
+            ...(this.pending.leases ? { leases: { ...this.pending.leases } } : {}),
+          }
         : null,
       history: this.history.map((e) => ({
         at: e.at.toISOString(),
@@ -211,6 +239,7 @@ export class SyncRecord {
             commit: commitSha(s.pending.commit),
             failed: s.pending.failed.map(restorePlatform),
             outcomes: s.pending.outcomes.map(restoreOutcome),
+            ...keptLeases(restoreLeases(s.pending.leases), s.pending.failed.map(restorePlatform)),
           }
         : null,
       history: s.history.map((e) => ({
@@ -230,6 +259,24 @@ function assertCovers(outcomes: readonly PushOutcome[], expected: readonly Platf
   if (!complete) {
     throw DomainError.validation(`Se esperaban resultados de ${expected.join(', ')} y llegaron de ${got.join(', ') || 'ninguna'}.`);
   }
+}
+
+// Solo se guardan los de las plataformas que siguen pendientes.
+function keptLeases(
+  leases: Readonly<Record<string, CommitSha | null>> | undefined,
+  failed: readonly Platform[],
+): { leases?: Readonly<Record<string, CommitSha | null>> } {
+  if (!leases) return {};
+  const kept: Record<string, CommitSha | null> = {};
+  for (const p of failed) if (p in leases) kept[p] = leases[p] ?? null;
+  return Object.keys(kept).length > 0 ? { leases: Object.freeze(kept) } : {};
+}
+
+function restoreLeases(raw: unknown): Record<string, CommitSha | null> | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const out: Record<string, CommitSha | null> = {};
+  for (const [p, c] of Object.entries(raw)) out[restorePlatform(p)] = c === null ? null : commitSha(String(c));
+  return out;
 }
 
 function copyOutcome(o: PushOutcome): PushOutcome {

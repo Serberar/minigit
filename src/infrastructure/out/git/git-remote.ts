@@ -27,7 +27,8 @@ const SSH_COMMAND = 'ssh -o BatchMode=yes -o ConnectTimeout=30';
 
 const REJECTED = /\[rejected\]|non-fast-forward|fetch first|stale info|already exists/;
 
-// Operaciones git entre el repositorio bare de un espejo y una plataforma. Nunca usa --force en la plataforma.
+// Operaciones git entre el repositorio bare de un espejo y una plataforma. Nunca usa --force en la plataforma:
+// solo --force-with-lease con el commit esperado, al resolver una divergencia confirmada.
 // La cabecera de autenticación viaja en variables de entorno de git: no aparece en la línea de comandos ni en URLs.
 export class GitRemote implements RemoteGit {
   readonly #options: GitRemoteOptions;
@@ -37,7 +38,10 @@ export class GitRemote implements RemoteGit {
   }
 
   async push(request: PushRequest): Promise<PushOutcome> {
-    const run = await this.#git(request, ['push', '--porcelain', request.remote, `${request.commit}:refs/heads/${request.branch}`]);
+    const ref = `refs/heads/${request.branch}`;
+    // --force-with-lease con el valor esperado explícito: nunca depende de lo que git crea saber del remoto.
+    const lease = request.lease === undefined ? [] : [`--force-with-lease=${ref}:${request.lease ?? ''}`];
+    const run = await this.#git(request, ['push', '--porcelain', ...lease, request.remote, `${request.commit}:${ref}`]);
     return this.#outcome(request, run, (out) => (out.includes('[up to date]') ? 'Ya estaba al día.' : 'Replicado.'));
   }
 

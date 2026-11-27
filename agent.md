@@ -34,7 +34,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/http-security.test.ts](test/infrastructure/http-security.test.ts) | Revocación de sesión, bloqueo por fuerza bruta, el hook no se bloquea por errores de la web |
 | [test/infrastructure/auth.test.ts](test/infrastructure/auth.test.ts) | Tokens, cookies firmadas, revocación, dirección real del cliente tras un proxy, límite de intentos |
 | [test/infrastructure/connectors.test.ts](test/infrastructure/connectors.test.ts) | Qué remotos acepta cada conector y a qué host se envía el token |
-| [test/infrastructure/git-remote.test.ts](test/infrastructure/git-remote.test.ts) | Protocolos permitidos, gestores de credenciales anulados, variables de git heredadas ignoradas |
+| [test/infrastructure/git-remote.test.ts](test/infrastructure/git-remote.test.ts) | Protocolos permitidos, gestores de credenciales anulados, variables de git heredadas ignoradas, `--force-with-lease` solo con el commit esperado |
 | [test/infrastructure/hook.test.ts](test/infrastructure/hook.test.ts) | Hook con rutas con comillas, `$` y acentos; repositorio ocupado; ramas sueltas y empaquetadas; `GIT_DIR` heredado; reset |
 | [test/infrastructure/config.test.ts](test/infrastructure/config.test.ts) | Valores por defecto, valores imposibles, hosts de Render |
 | [test/infrastructure/git-http.test.ts](test/infrastructure/git-http.test.ts) | Push y clone por HTTP: credenciales, réplica, solo el protocolo de git, tamaño máximo, repositorio ocupado |
@@ -49,6 +49,8 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/email.test.ts](test/infrastructure/email.test.ts) | Cliente SMTP contra un servidor SMTP de pruebas: STARTTLS y TLS reales (certificado generado con openssl), AUTH PLAIN y LOGIN, certificado no confiable, nunca contraseña sin cifrar, inyección de cabeceras y órdenes; avisos sin repetir, límite por hora, en segundo plano |
 | [test/application/reconcile.test.ts](test/application/reconcile.test.ts) | Puesta al día con dobles: reintentos con espera creciente, divergencias sin reintento, ramas sin replicar, consulta de plataformas (avance, rama nueva, otra historia, nombres engañosos, plataforma caída), un espejo no frena a otro; planificador sin solapes, consulta cada `pollEveryMs`, parada ordenada |
 | [test/infrastructure/reconcile-e2e.test.ts](test/infrastructure/reconcile-e2e.test.ts) | Lo mismo con git real y sin servidor: replica lo que llegó sin aviso, trae cambios y ramas nuevas de una plataforma sin webhook, otra vuelta no hace nada, un remoto caído se informa |
+| [test/application/resolve.test.ts](test/application/resolve.test.ts) | Resolver divergencias con dobles: vista previa sin cambios, pérdidas de cada opción, quedarse con Minigit o con una plataforma, confirmación vieja, push en el último momento, lease rechazado, plataforma sin la rama, reintento con lo confirmado (y sin pisar lo nuevo) |
+| [test/infrastructure/resolve-e2e.test.ts](test/infrastructure/resolve-e2e.test.ts) | Lo mismo con git real y la API: mensajes de los commits que se pierden, 409 con confirmación vieja, las dos opciones, push normales después |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -77,6 +79,7 @@ Scripts que atacan un Minigit real en local (sin red: las plataformas son reposi
 | 20-webhooks | Firmas falsas, aviso de 30 MB, 30 avisos simultáneos, el mismo aviso repetido, rutas raras | 401 sin bloquear; 413; 30/30 sincronizadas; 0 distintas |
 | 21-gestion-concurrente | Renombrar con 6 push por HTTP a la vez, borrar mientras sincroniza, dos renombres al mismo nombre | 6/6 aceptados y 0 perdidos; borrado limpio; 200 y 409 |
 | 22-puesta-al-dia-concurrente | Puesta al día consultando las plataformas cada 50 ms mientras llegan push por el hook, ramas nuevas creadas en las plataformas y avances seguidos de `main` en una plataforma, sin webhooks (`ROUNDS`) | Todo igual en Minigit y en las tres plataformas, 0 divergencias, 0 errores. Puede quedar en el registro un aviso de divergencia pasajera: la plataforma iba por delante mientras Minigit replicaba, y se resuelve en la siguiente consulta |
+| 23-resolver-divergencias | Dos resoluciones a la vez con la misma confirmación, push a Minigit y a la plataforma durante la resolución, `keep` como `__proto__`, confirmaciones enormes (`ROUNDS`) | 0 resoluciones dobles, 0 commits aceptados perdidos, 0 respuestas 5xx |
 | 17-fuzzer | Peticiones aleatorias a toda la API con operaciones git reales (`N`, `SEED`) | 0 respuestas 5xx, 0 errores internos |
 | 18-concurrencia-e-invariantes | 8 trabajadores en paralelo con push reales, migraciones, reintentos, etiquetas y sincronizaciones (`OPS`, `SEED`) | 0 errores; ninguna rama "sincronizada" distinta en las plataformas; ninguna falsa alarma |
 

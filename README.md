@@ -26,7 +26,7 @@ Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **comm
 | --- | --- | --- |
 | Todas van bien | Sincronizado | El commit pasa a ser la referencia común. |
 | Alguna falla (red, permisos...) | Pendiente | No toca la referencia. Avisa en qué plataforma falló y permite reintentar solo en esa. |
-| Alguna rechaza el cambio porque tiene commits propios | Divergencia | No sobrescribe nada y espera tu decisión. |
+| Alguna rechaza el cambio porque tiene commits propios | Divergencia | No sobrescribe nada y espera tu decisión (ver [Resolver divergencias](#resolver-divergencias)). |
 
 ## Robustez
 
@@ -47,6 +47,17 @@ Cada minuto (`MINIGIT_RECONCILE_SECONDS`), sin que haga falta pulsar nada, Minig
 Si una plataforma rechaza un envío porque alguien hizo push en ella mientras Minigit replicaba, la rama queda en divergencia hasta la siguiente consulta, que ve que la plataforma solo iba por delante y lo adopta. Una divergencia de verdad se vuelve a mirar solo cuando esa plataforma cambia.
 
 Una vuelta nunca se solapa con la siguiente, y un fallo en un espejo o en una plataforma no impide los demás.
+
+## Resolver divergencias
+
+Una rama en divergencia tiene el botón **Resolver divergencia**. Minigit consulta en ese momento dónde está la rama en Minigit y en cada plataforma, y muestra las opciones: quedarse con la versión de Minigit o con la de una plataforma. De cada opción dice **qué commits se perderían y dónde** (mensaje, autor y commit; los 50 más recientes y el total). Hay que marcar que se entiende antes de resolver.
+
+Al resolver, la versión elegida pasa a estar en Minigit y en todas las plataformas:
+
+- La vista previa da un código de confirmación con la posición de la rama en cada sitio. Si algo cambió desde entonces (un push en Minigit o en una plataforma), no se toca nada y hay que volver a revisarlo.
+- En las plataformas la rama se sustituye con `--force-with-lease` y el commit esperado: si alguien hace push justo entonces, se rechaza y no se pierde.
+- Si una plataforma no responde, la rama queda pendiente y el reintento usa el mismo commit esperado.
+- Si se elige la versión de una plataforma, la rama de Minigit retrocede o cambia de historia. Quien tenga un clon con la versión descartada verá su push rechazado: `git fetch` y `git reset --hard minigit/<rama>` (o rehacer sus cambios encima).
 
 ## Primera migración
 
@@ -229,6 +240,8 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | POST | `/api/mirrors/:name/migrate` | Primera migración: `{ source }` |
 | POST | `/api/mirrors/:name/push` | Replica una rama: `{ branch, commit }`. Se envía la punta actual de la rama en Minigit, así un aviso que llega tarde no hace retroceder nada |
 | POST | `/api/mirrors/:name/retry` | Reintenta el cambio pendiente de una rama: `{ branch }` |
+| POST | `/api/mirrors/:name/resolution` | Vista previa de una divergencia: `{ branch }`. Devuelve dónde está la rama en cada sitio, las opciones con los commits que se perderían y `confirm`. No cambia nada |
+| POST | `/api/mirrors/:name/resolve` | Resuelve: `{ branch, keep: "minigit" | "<plataforma>", confirm }`. 409 si algo cambió desde la vista previa |
 | POST | `/api/mirrors/:name/tags` | Reenvía todas las etiquetas a todas las plataformas |
 | GET | `/api/mirrors/:name/webhooks` | Dirección y secreto del webhook de cada plataforma |
 | POST | `/api/mirrors/:name/webhooks` | Crea o actualiza los webhooks en las plataformas por su API |

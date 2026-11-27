@@ -16,6 +16,7 @@ import type { SyncRecordStore } from '../../src/application/ports/out/sync-recor
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
 import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
 import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-webhook.ts';
+import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/application/use-cases/resolve-divergence.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
 import { PlatformPuller } from '../../src/application/platform-puller.ts';
 import { ListConnectorsUseCase } from '../../src/application/use-cases/list-connectors.ts';
@@ -123,6 +124,15 @@ export class MemoryRepositories implements LocalRepositories {
     this.resets.push(name);
     this.branches = [];
   }
+  // Lo que hay en la historia de `commit` y no en la de `exclude` (según `parents`).
+  async commitsOnlyIn(_name: string, commit: string, exclude: string, limit: number) {
+    const excluded = new Set<string>();
+    for (let c: string | undefined = exclude; c !== undefined; c = this.parents.get(c)) excluded.add(c);
+    const only: string[] = [];
+    for (let c: string | undefined = commit; c !== undefined && !excluded.has(c); c = this.parents.get(c)) only.push(c);
+    const commits = only.slice(0, limit).map((sha) => ({ sha: commitSha(sha), subject: `commit ${sha.slice(0, 7)}`, author: 'x', date: '2026-01-01T00:00:00Z' }));
+    return { total: only.length, commits };
+  }
   // Ramas que tiene el origen de una migración.
   setRemoteBranches(list: Record<string, string>) {
     this.remoteBranches = Object.entries(list).map(([b, sha]) => ({ branch: branchName(b), commit: commitSha(sha) }));
@@ -198,14 +208,19 @@ type Scripted = PushResult | 'throw';
 
 // Responde con el resultado programado para cada plataforma (por defecto, ok).
 export class ScriptedGit implements RemoteGit {
-  readonly calls: { op: 'push' | 'tags' | 'fetch'; platform: string; branch?: string; commit?: string; remote: string }[] = [];
+  readonly calls: { op: 'push' | 'tags' | 'fetch'; platform: string; branch?: string; commit?: string; remote: string; lease?: string | null }[] = [];
   readonly next: Record<string, Scripted> = {};
   readonly nextFetch: Record<string, Scripted> = {};
   // Lo que hace un fetch correcto en el repositorio local.
   onFetch: () => void = () => undefined;
 
   async push(r: PushRequest): Promise<PushOutcome> {
-    this.calls.push({ op: 'push', platform: r.platform, branch: r.branch, commit: r.commit, remote: r.remote });
+    this.calls.push({ op: 'push', platform: r.platform, branch: r.branch, commit: r.commit, remote: r.remote, ...(r.lease !== undefined ? { lease: r.lease } : {}) });
+    // Con lease, la plataforma solo acepta si sigue donde se esperaba.
+    const current = this.platformHeads.get(`${r.platform}/${r.branch}`) ?? null;
+    if (r.lease !== undefined && this.platformHeads.size > 0 && current !== r.lease) {
+      return { platform: r.platform, result: 'rejected', detail: 'stale info' };
+    }
     const outcome = this.#answer(r, this.next[r.platform]);
     // Un envío correcto mueve la rama en la plataforma, como haría git.
     if (outcome.result === 'ok') this.platformHeads.set(`${r.platform}/${r.branch}`, r.commit);
@@ -315,6 +330,8 @@ export function createTestApp() {
     getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
     pushChange,
     retryPending,
+    previewResolution: new PreviewResolutionUseCase(sync),
+    resolveDivergence: new ResolveDivergenceUseCase(sync),
     migrateMirror: new MigrateMirrorUseCase(sync),
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),

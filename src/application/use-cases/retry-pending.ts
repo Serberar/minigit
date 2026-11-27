@@ -32,7 +32,9 @@ export class RetryPendingUseCase implements RetryPending {
       const platforms = full ? mirror.platforms : record.platformsToRetry();
       const outcomes = await Promise.all(
         platforms.map((platform) => {
-          const request = { mirror: name, platform, remote: mirror.remoteFor(platform), branch, commit };
+          // Tras una resolución, se sustituye la rama solo si sigue donde estaba al confirmarla.
+          const lease = record.pending?.leases?.[platform];
+          const request = { mirror: name, platform, remote: mirror.remoteFor(platform), branch, commit, ...(lease !== undefined ? { lease } : {}) };
           return safely(request, () => git.push(request));
         }),
       );

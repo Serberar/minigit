@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LocalBranch, LocalRepositories } from '../../../application/ports/out/local-repositories.ts';
-import { branchName, commitSha, type BranchName, type CommitSha, type MirrorName } from '../../../domain/values.ts';
+import { branchName, commitSha, plainText, type BranchName, type CommitSha, type MirrorName } from '../../../domain/values.ts';
 import { bareRepositoryPath } from './bare-path.ts';
 import { readBranchRefs } from './branch-refs.ts';
 import { runGit } from './run-git.ts';
@@ -84,6 +84,25 @@ export class BareRepositoryProvisioner implements LocalRepositories {
   async isAncestor(name: MirrorName, ancestor: CommitSha, descendant: CommitSha): Promise<boolean> {
     const run = await runGit(['merge-base', '--is-ancestor', ancestor, descendant], { cwd: bareRepositoryPath(this.#reposDir, name) });
     return run.code === 0;
+  }
+
+  async commitsOnlyIn(name: MirrorName, commit: CommitSha, exclude: CommitSha, limit: number) {
+    const cwd = bareRepositoryPath(this.#reposDir, name);
+    const range = [commit, `^${exclude}`, '--'];
+    const count = await runGit(['rev-list', '--count', ...range], { cwd });
+    if (count.code !== 0) throw new Error(`No se pudo comparar ${commit} con ${exclude}.`);
+    // Separadores de control: no pueden aparecer en el asunto ni en el autor tal como los da git.
+    const log = await runGit(['log', `-n${limit}`, '--format=%H%x1f%s%x1f%an%x1f%aI%x1e', ...range], { cwd });
+    if (log.code !== 0) throw new Error(`No se pudo leer la historia de ${commit}.`);
+    const commits = log.stdout
+      .split('\x1e')
+      .map((r) => r.trim())
+      .filter(Boolean)
+      .map((r) => {
+        const [sha = '', subject = '', author = '', date = ''] = r.split('\x1f');
+        return { sha: commitSha(sha), subject: plainText(subject, 200), author: plainText(author, 100), date };
+      });
+    return { total: Number(count.stdout.trim()) || 0, commits };
   }
 
   // update-ref con el valor anterior esperado: git solo cambia la rama si sigue ahí (40 ceros: si no existe).

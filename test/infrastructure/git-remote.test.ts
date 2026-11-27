@@ -96,4 +96,28 @@ describe('GitRemote', () => {
     const outcome = await git.push(request());
     assert.equal(outcome.result, 'ok', outcome.detail);
   });
+
+  it('con lease sustituye la rama solo si sigue en el commit esperado', async () => {
+    const git = new GitRemote({ reposDir: path.join(tmp, 'repos'), credentials: noCredentials, allowedProtocols: ['file'] });
+    // La plataforma tiene otra historia en "lease".
+    const other = path.join(tmp, 'otra');
+    await runGit(['init', '-q', other], { env: env() });
+    await writeFile(path.join(other, 'b.txt'), 'b');
+    await runGit(['add', '.'], { cwd: other, env: env() });
+    await runGit(['commit', '-q', '-m', 'b'], { cwd: other, env: env() });
+    const theirs = (await runGit(['rev-parse', 'HEAD'], { cwd: other, env: env() })).stdout.trim();
+    await runGit(['push', '-q', remote, 'HEAD:refs/heads/lease'], { cwd: other, env: env() });
+    const head = async () => (await runGit(['rev-parse', 'refs/heads/lease'], { cwd: remote, env: env() })).stdout.trim();
+    const req = { ...request(), branch: branchName('lease') };
+
+    assert.equal((await git.push(req)).result, 'rejected', 'sin lease no se fuerza');
+    assert.equal((await git.push({ ...req, lease: commitSha(sha) })).result, 'rejected', 'lease distinto: no');
+    assert.equal((await git.push({ ...req, lease: null })).result, 'rejected', 'lease "no existe": no');
+    assert.equal(await head(), theirs);
+    const ok = await git.push({ ...req, lease: commitSha(theirs) });
+    assert.equal(ok.result, 'ok', ok.detail);
+    assert.equal(await head(), sha);
+    const created = await git.push({ ...req, branch: branchName('nueva-lease'), lease: null });
+    assert.equal(created.result, 'ok', 'lease null crea la rama si no existe');
+  });
 });

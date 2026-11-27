@@ -17,6 +17,7 @@ import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.t
 import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
 import { ReconcileUseCase } from './application/use-cases/reconcile.ts';
 import { PlatformPuller } from './application/platform-puller.ts';
+import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from './application/use-cases/resolve-divergence.ts';
 import { RecoverInterruptedUseCase } from './application/use-cases/recover-interrupted.ts';
 import { RetryPendingUseCase } from './application/use-cases/retry-pending.ts';
 import { SyncMirrorUseCase } from './application/use-cases/sync-mirror.ts';
@@ -101,6 +102,8 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
     pushChange,
     retryPending,
+    previewResolution: new PreviewResolutionUseCase(sync),
+    resolveDivergence: new ResolveDivergenceUseCase(sync),
     migrateMirror: new MigrateMirrorUseCase(sync),
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),

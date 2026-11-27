@@ -623,3 +623,9 @@ details.more[open] summary { border-bottom: 1px solid var(--border); border-radi
 .auto-platform { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .auto-platform .choice { flex: 0 0 140px; margin: 0; }
 .auto-platform input[type=text], .auto-platform input:not([type]) { margin: 0; }
+
+/* Resolver una divergencia */
+#resolve-divergence .option { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-top: 14px; }
+#resolve-divergence .option-detail { margin: 4px 0 0 24px; font-size: 13px; }
+#resolve-divergence .option-detail .note { margin: 6px 0 0; }
+#resolve-divergence .option-detail .history { max-height: 180px; overflow: auto; }

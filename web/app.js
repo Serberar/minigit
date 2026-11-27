@@ -15,7 +15,7 @@ const STATUS = {
 };
 const RESULT = { ok: 'ok', rejected: 'rechazado', failed: 'falló' };
 const RESULT_CLS = { ok: 'ok', rejected: 'err', failed: 'warn' };
-const KIND = { push: 'Push', retry: 'Reintento', migration: 'Primera migración' };
+const KIND = { push: 'Push', retry: 'Reintento', migration: 'Primera migración', resolution: 'Resolución' };
 const SEVERITY = { diverged: 3, pending: 2, in_sync: 1, new: 0 };
 
 let current = null; // nombre del espejo abierto
@@ -301,13 +301,14 @@ function branchCard(b) {
       .join(', ');
     const note =
       b.status === 'diverged'
-        ? `${esc(failed)} tiene commits que Minigit no tiene. No se ha sobrescrito nada: resuelve la divergencia y vuelve a hacer push, o reintenta cuando esté resuelta.`
+        ? `${esc(failed)} tiene commits que Minigit no tiene. No se ha sobrescrito nada: elige con qué versión quedarte, o resuélvelo tú y reintenta.`
         : `No se pudo replicar en ${esc(failed)}. Reinténtalo, o vuelve al commit de referencia y rehaz el cambio.`;
     pending = `
       <p class="note">Cambio <code class="sha">${short(b.pending.commit)}</code> pendiente. ${note}</p>
       ${outcomeList(b.pending.outcomes)}
       <div class="actions spaced-top">
         <button class="primary" data-action="retry" data-branch="${esc(b.branch)}">Reintentar en ${esc(failed)}</button>
+        ${b.status === 'diverged' ? `<button data-action="resolve" data-branch="${esc(b.branch)}">Resolver divergencia</button>` : ''}
       </div>`;
   }
   const history = b.history.length
@@ -464,6 +465,45 @@ function openRenameMirror() {
   modal.showModal();
 }
 
+// Resolver una divergencia: qué versión conservar y, de cada opción, qué commits se perderían y dónde.
+function openResolve(p) {
+  const heads = p.heads
+    .map((h) => `<li>${esc(h.label)}: ${h.commit ? `<code class="sha">${short(h.commit)}</code>` : '<span class="muted">sin la rama</span>'}</li>`)
+    .join('');
+  const options = p.options
+    .map((o, i) => {
+      const losses = o.losses.length
+        ? o.losses
+            .map(
+              (l) => `
+          <p class="note">Se pierden ${l.total} commit${l.total === 1 ? '' : 's'} en ${esc(l.label)}:</p>
+          <ul class="history">${l.commits
+            .map((c) => `<li><code class="sha">${short(c.sha)}</code> ${esc(c.subject)} <span class="muted">${esc(c.author)}</span></li>`)
+            .join('')}${l.total > l.commits.length ? `<li class="muted">y ${l.total - l.commits.length} más</li>` : ''}</ul>`,
+            )
+            .join('')
+        : '<p class="muted">No se pierde ningún commit.</p>';
+      return `
+        <label class="option"><input type="radio" name="keep" value="${esc(o.keep)}" ${i === 0 ? 'checked' : ''}>
+          ${esc(o.label)} (<code class="sha">${short(o.commit)}</code>)</label>
+        <div class="option-detail">${losses}</div>`;
+    })
+    .join('');
+  modalBody.innerHTML = `
+    <h2>Resolver la divergencia de ${esc(p.branch)}</h2>
+    <p class="muted">La versión elegida pasa a estar en Minigit y en todas las plataformas. Si alguien cambia la rama mientras tanto, no se toca nada.</p>
+    <ul>${heads}</ul>
+    <form id="resolve-divergence" data-branch="${esc(p.branch)}" data-confirm="${esc(p.confirm)}">
+      ${options}
+      <label><input type="checkbox" name="sure" required> Entiendo que los commits indicados se pierden</label>
+      <div class="modal-actions">
+        <button type="button" data-action="close">Cancelar</button>
+        <button type="submit" class="danger">Resolver</button>
+      </div>
+    </form>`;
+  modal.showModal();
+}
+
 function openDeleteMirror() {
   const [m] = openMirrorData;
   modalBody.innerHTML = `
@@ -481,7 +521,7 @@ function openDeleteMirror() {
 
 modalBody.addEventListener('submit', (e) => {
   const form = e.target;
-  if (!['edit-mirror', 'rename-mirror', 'delete-mirror'].includes(form.id)) return;
+  if (!['edit-mirror', 'rename-mirror', 'delete-mirror', 'resolve-divergence'].includes(form.id)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   const data = new FormData(form);
@@ -495,6 +535,13 @@ modalBody.addEventListener('submit', (e) => {
       modal.close();
       const note = summary(r);
       toast(note ? `Plataformas guardadas. ${note}` : 'Plataformas guardadas', Boolean(note));
+      return loadMirror();
+    }
+    if (form.id === 'resolve-divergence') {
+      const r = await api('POST', `${path}/resolve`, { branch: form.dataset.branch, keep: data.get('keep'), confirm: form.dataset.confirm });
+      modal.close();
+      const failed = r.outcomes.filter((o) => o.result !== 'ok').map((o) => `${o.label}: ${o.detail}`);
+      toast(failed.length === 0 ? 'Divergencia resuelta: todas las plataformas tienen la misma versión' : `No se pudo resolver del todo. ${failed.join(' · ')}`, failed.length > 0);
       return loadMirror();
     }
     if (form.id === 'rename-mirror') {
@@ -586,6 +633,8 @@ document.addEventListener('click', (e) => {
           failed.length > 0,
         );
       });
+    case 'resolve':
+      return busy(btn, async () => openResolve(await api('POST', `/api/mirrors/${encodeURIComponent(current)}/resolution`, { branch: btn.dataset.branch })));
     case 'retry':
       return busy(btn, async () => {
         const r = await api('POST', `/api/mirrors/${encodeURIComponent(current)}/retry`, { branch: btn.dataset.branch });

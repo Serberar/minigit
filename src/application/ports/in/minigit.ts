@@ -255,6 +255,55 @@ export interface RecoverInterrupted {
   execute(): Promise<{ recovered: string[] }>;
 }
 
+export interface CommitView {
+  readonly sha: string;
+  readonly subject: string;
+  readonly author: string;
+  readonly date: string;
+}
+
+// Commits que desaparecerían de un sitio (Minigit o una plataforma) con una opción de resolución.
+export interface LossView {
+  // "minigit" o el identificador de la plataforma.
+  readonly where: string;
+  readonly label: string;
+  readonly total: number;
+  // Los más recientes (como mucho 50).
+  readonly commits: readonly CommitView[];
+}
+
+export interface ResolutionOptionView {
+  // "minigit" o la plataforma cuya versión se conserva.
+  readonly keep: string;
+  readonly label: string;
+  readonly commit: string;
+  // Vacío si no se pierde nada en ningún sitio.
+  readonly losses: readonly LossView[];
+}
+
+export interface ResolutionPreviewView {
+  readonly mirror: string;
+  readonly branch: string;
+  // Dónde está la rama ahora en Minigit y en cada plataforma (null: no existe allí).
+  readonly heads: readonly { readonly where: string; readonly label: string; readonly commit: string | null }[];
+  readonly options: readonly ResolutionOptionView[];
+  // Se devuelve tal cual al resolver: si algo cambió desde esta vista, la resolución se rechaza.
+  readonly confirm: string;
+}
+
+// Qué se perdería con cada forma de resolver una divergencia. Trae lo que haga falta de las plataformas,
+// pero no cambia ninguna rama.
+export interface PreviewResolution {
+  execute(input: { mirror: string; branch: string }): Promise<ResolutionPreviewView>;
+}
+
+// Resuelve una divergencia quedándose con la versión de Minigit o con la de una plataforma: esa pasa a
+// estar en Minigit y en todas las plataformas, aunque haya que sustituir historia. Exige el `confirm` de
+// la vista previa: si algo cambió desde entonces, no hace nada.
+export interface ResolveDivergence {
+  execute(input: { mirror: string; branch: string; keep: string; confirm: string }): Promise<SyncResultView>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -262,6 +311,8 @@ export interface Minigit {
   readonly getMirror: GetMirror;
   readonly pushChange: PushChange;
   readonly retryPending: RetryPending;
+  readonly previewResolution: PreviewResolution;
+  readonly resolveDivergence: ResolveDivergence;
   readonly migrateMirror: MigrateMirror;
   readonly pushTags: PushTags;
   readonly recoverInterrupted: RecoverInterrupted;
