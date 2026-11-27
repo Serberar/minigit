@@ -17,7 +17,8 @@
     "ataques": "node scripts/ataques/todos.ts",
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
     "restore": "node --env-file-if-exists=.env scripts/restore.ts",
-    "smoke": "bash scripts/smoke-docker.sh"
+    "smoke": "bash scripts/smoke-docker.sh",
+    "test:real": "node --env-file-if-exists=.env --test test/real/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

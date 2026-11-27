@@ -19,7 +19,7 @@ npm run ataques   # todos los scripts de ataque (unos 5 min); lee la salida
 npm run smoke     # imagen de Docker arrancada como en Render: push por HTTP, hook, usuario sin privilegios
 ```
 
-El runner de ataques falla si un script termina con error o imprime una línea `FALLO`. Los scripts nuevos deben comprobar sus invariantes y terminar con `OK` o `FALLO` (como 22 a 25). La CI ejecuta los tests en Linux y Windows, la prueba de humo, y cada semana los ataques 22 a 25.
+El runner de ataques falla si un script termina con error o imprime una línea `FALLO`. Los scripts nuevos deben comprobar sus invariantes y terminar con `OK` o `FALLO` (como 22 a 25). La CI ejecuta los tests en Linux y Windows, la prueba de humo, y cada semana los ataques 22 a 25 y las pruebas contra plataformas reales (si el repositorio tiene los secretos `MINIGIT_REAL_*`).
 
 Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta como mínimo los ataques de esa zona (ver la tabla) y compara con el resultado esperado. Si un arreglo nace de un ataque nuevo, añade su script aquí y un test en `test/`.
 
@@ -57,6 +57,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/application/delete-ref.test.ts](test/application/delete-ref.test.ts) | Borrar ramas y etiquetas con dobles: vista previa sin cambios, borrado en todas partes y del estado, rama por defecto protegida, confirmación vieja, plataforma que falla (Minigit la conserva y se repite), push en el último momento, ref solo en una plataforma, nombres no válidos |
 | [test/infrastructure/delete-ref-e2e.test.ts](test/infrastructure/delete-ref-e2e.test.ts) | Lo mismo con git real y la API: rama y etiqueta anotada, limpieza de `refs/minigit/incoming`, el push de un borrado sigue rechazado, 409 si una plataforma cambió |
 | [test/infrastructure/lfs-e2e.test.ts](test/infrastructure/lfs-e2e.test.ts) | Git LFS con git-lfs real (se salta si no está): push y clon por HTTP, réplica en las plataformas, archivos traídos de una plataforma y en la primera migración, credenciales del conector por cabecera, sin git-lfs no se replica a medias; servidor LFS: token, API batch, hash falso, tamaño máximo, objetos no válidos |
+| [test/real/plataformas-reales.test.ts](test/real/plataformas-reales.test.ts) | Opcional (`npm run test:real`): contra GitHub, GitLab o Forgejo de verdad con `MINIGIT_REAL_<CONECTOR>_REPO`. Token, rama nueva, divergencia detectada como `rejected`, lease, fetch, etiquetas, Git LFS, API (repositorio existente, webhook creado, actualizado y quitado), borrado con lease, token oculto. Sin variables se salta |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)

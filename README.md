@@ -227,9 +227,12 @@ npm test           # dominio, casos de uso, reglas de arquitectura y prueba comp
 npm run check      # las dos cosas
 npm run ataques    # pruebas de ataque contra un Minigit real (ver agent.md)
 npm run smoke      # construye la imagen de Docker y la prueba como en Render (necesita Docker)
+npm run test:real  # contra las plataformas de verdad (opcional, ver abajo)
 ```
 
 Los tests, las pruebas de ataque y sus resultados esperados están en [agent.md](agent.md).
+
+Las pruebas contra las plataformas de verdad usan un repositorio de pruebas de cada una, que debe existir y no usarse para nada más: `MINIGIT_REAL_GITHUB_REPO=https://github.com/<tú>/minigit-pruebas.git` (o `MINIGIT_REAL_<CONECTOR>_REPO` para otras cuentas) junto con las credenciales de siempre. Comprueban con la plataforma real el token, crear ramas, que un envío que no es un avance cuente como divergencia, `--force-with-lease`, traer ramas, etiquetas, Git LFS, la API (repositorio existente y webhooks) y borrar con lease. Crean todo con nombres `minigit-prueba-...` y lo borran al terminar.
 
 La integración continua ([.github/workflows/ci.yml](.github/workflows/ci.yml)) ejecuta `npm run check` en Linux y Windows y la prueba de humo de la imagen en cada push a `main` y en cada pull request. Cada semana (y a mano) ejecuta además los scripts de ataque que comprueban sus propias invariantes.
 

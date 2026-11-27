@@ -55,3 +55,26 @@ jobs:
       - run: npm ci
       - name: Scripts de ataque con invariantes
         run: npm run ataques -- 22 23 24 25
+
+  # Contra las plataformas de verdad: solo con los secretos del repositorio definidos (si no, se saltan).
+  # Los secretos de Actions no pueden empezar por GITHUB_: el token de GitHub va en MINIGIT_REAL_GITHUB_TOKEN.
+  plataformas-reales:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GITHUB_TOKEN: ${{ secrets.MINIGIT_REAL_GITHUB_TOKEN }}
+      MINIGIT_REAL_GITHUB_REPO: ${{ secrets.MINIGIT_REAL_GITHUB_REPO }}
+      GITLAB_TOKEN: ${{ secrets.MINIGIT_REAL_GITLAB_TOKEN }}
+      MINIGIT_REAL_GITLAB_REPO: ${{ secrets.MINIGIT_REAL_GITLAB_REPO }}
+      FORGEJO_USER: ${{ secrets.MINIGIT_REAL_FORGEJO_USER }}
+      FORGEJO_TOKEN: ${{ secrets.MINIGIT_REAL_FORGEJO_TOKEN }}
+      MINIGIT_REAL_FORGEJO_REPO: ${{ secrets.MINIGIT_REAL_FORGEJO_REPO }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:real
