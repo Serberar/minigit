@@ -384,6 +384,19 @@ for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[ope
 await evaluate(`(() => { const f = document.querySelector('#modal form'); f.parent.value = ${JSON.stringify(path.join(tmp, 'equipo'))}; f.requestSubmit(); })()`);
 for (let i = 0; i < 50 && !existsSync(path.join(tmp, 'equipo', 'documentacion', '.git')); i++) await sleep(200);
 if (!existsSync(path.join(tmp, 'equipo', 'documentacion', '.git'))) problems.push('clonar desde la página del espejo no creó la carpeta');
+// Un proyecto: cambiar un archivo en el clon, verlo, guardarlo y subirlo a Minigit (que lo replica).
+const clonePath = path.join(tmp, 'equipo', 'web-principal');
+await writeFile(path.join(clonePath, 'README.md'), '# Web principal\n\nCambiado desde el navegador.\n');
+await writeFile(path.join(clonePath, 'notas.txt'), 'nuevo\n');
+await open(`#/equipo/proyecto?ruta=${encodeURIComponent(clonePath)}`);
+await shot('43-proyecto');
+const listed = await evaluate(`[...document.querySelectorAll('input[name="pick"]')].map((i) => i.value).sort()`);
+if (JSON.stringify(listed) !== JSON.stringify(['README.md', 'notas.txt'])) problems.push(`cambios del proyecto: ${JSON.stringify(listed)}`);
+await evaluate(`(() => { const f = document.querySelector('#publish-form'); f.message.value = 'Cambio desde Minigit'; f.requestSubmit(); })()`);
+for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('Todo guardado')`)); i++) await sleep(200);
+await settle();
+const pushedSubject = (await git(repo, 'log', '-1', '--format=%s', 'refs/heads/main')).stdout.trim();
+if (pushedSubject !== 'Cambio desde Minigit') problems.push(`el commit no llegó a Minigit (${pushedSubject})`);
 // Actividad: lo hecho en el navegador aparece, y el filtro por tipo funciona.
 await open('#/actividad?espejo=proyecto-antiguo');
 await shot('40-actividad');

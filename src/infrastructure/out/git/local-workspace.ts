@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { LocalProject, LocalWorkspace, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
+import type { FileChange, LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
 import { runGit } from './run-git.ts';
 
 // Carpetas que nunca tienen proyectos del usuario y harían la búsqueda eterna.
@@ -98,6 +98,99 @@ export class GitLocalWorkspace implements LocalWorkspace {
   async renameRemote(dir: string, from: string, to: string): Promise<void> {
     const run = await runGit(['-C', dir, 'remote', 'rename', '--', from, to]);
     if (run.code !== 0) throw new Error(run.stderr.trim() || 'No se pudo renombrar el remoto.');
+  }
+
+  async status(dir: string, fetch: boolean): Promise<ProjectStatus> {
+    let offline = false;
+    if (fetch) offline = (await runGit(['-C', dir, 'fetch', '--quiet', 'origin'], { timeoutMs: 30_000 })).code !== 0;
+    const out = await this.#git(dir, ['status', '--porcelain=v1', '-b', '-z', '--untracked-files=all']);
+    const parts = out.split('\0');
+    const head = parts.shift() ?? '';
+    const changes: FileChange[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      if (!part) continue;
+      const code = part.slice(0, 2);
+      // Con -z, el nombre anterior de un renombrado va a continuación.
+      const from = code[0] === 'R' || code[0] === 'C' ? (parts[++i] ?? null) : null;
+      changes.push({ code: code.trim(), file: part.slice(3), from });
+    }
+    const upstream = /\.\.\.(\S+)/.exec(head)?.[1] ?? null;
+    const ahead = Number(/ahead (\d+)/.exec(head)?.[1] ?? 0);
+    const behind = Number(/behind (\d+)/.exec(head)?.[1] ?? 0);
+    const lines = (s: string) => s.split(/\r?\n/).filter(Boolean).slice(0, 50);
+    const subjects = async (range: string) => lines(await this.#git(dir, ['log', '--format=%s', range]).catch(() => ''));
+    return {
+      // "## rama...origin/rama [ahead 1]", "## rama" o "## No commits yet on rama"; sin rama, "## HEAD (no branch)".
+      branch: ((name) => (name && !name.startsWith('HEAD (') ? name : null))(head.replace(/^## (No commits yet on )?/, '').split('...')[0]!.replace(/ \[.*\]$/, '').trim()),
+      upstream,
+      ahead,
+      behind,
+      changes,
+      incoming: behind ? await subjects('HEAD..@{u}') : [],
+      outgoing: ahead ? await subjects('@{u}..HEAD') : [],
+      offline,
+    };
+  }
+
+  async discardFile(dir: string, file: string): Promise<void> {
+    const change = (await this.status(dir, false)).changes.find((c) => c.file === file);
+    if (!change) throw new Error(`${file} no tiene cambios.`);
+    const removeNew = () => rm(path.join(dir, file), { force: true });
+    if (change.code === '??') await this.#git(dir, ['clean', '-f', '--', file]);
+    else if (change.code.startsWith('A')) {
+      await this.#git(dir, ['rm', '-f', '--cached', '--', file]);
+      await removeNew();
+    } else if (change.code.startsWith('R') && change.from) {
+      await this.#git(dir, ['rm', '-f', '--cached', '--', file]);
+      await this.#git(dir, ['restore', '--source=HEAD', '--staged', '--worktree', '--', change.from]);
+      await removeNew();
+    } else await this.#git(dir, ['restore', '--source=HEAD', '--staged', '--worktree', '--', file]);
+  }
+
+  async discardAll(dir: string): Promise<void> {
+    await this.#git(dir, ['reset', '--hard', 'HEAD']);
+    await this.#git(dir, ['clean', '-fd']);
+  }
+
+  async ignoreLocally(dir: string, files: readonly string[]): Promise<void> {
+    const known = new Set((await this.status(dir, false)).changes.map((c) => c.file));
+    const unknown = files.filter((f) => !known.has(f));
+    if (unknown.length) throw new Error(`Sin cambios: ${unknown.join(', ')}`);
+    const exclude = path.join(dir, '.git', 'info', 'exclude');
+    await mkdir(path.dirname(exclude), { recursive: true });
+    const current = await readFile(exclude, 'utf8').catch(() => '');
+    // Cada archivo, con sus caracteres especiales escapados para que el patrón sea solo ese archivo.
+    const patterns = files.map((f) => `/${f.replace(/\\/g, '/').replace(/([*?[\]!#\\])/g, '\\$1')}`);
+    await appendFile(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}# Minigit: no subir nunca\n${patterns.join('\n')}\n`);
+  }
+
+  async pull(dir: string): Promise<void> {
+    const run = await runGit(['-C', dir, 'pull', '--rebase', '--autostash'], { timeoutMs: 120_000 });
+    if (run.code !== 0) {
+      await runGit(['-C', dir, 'rebase', '--abort']);
+      throw new Error('Tus cambios y los del remoto tocan las mismas líneas y no se pueden juntar solos. Ábrelo en tu editor para resolverlo.');
+    }
+  }
+
+  async commitAndPush(dir: string, message: string): Promise<void> {
+    if ((await this.status(dir, false)).changes.length) {
+      await this.#git(dir, ['add', '-A']);
+      await this.#git(dir, ['commit', '-q', '-m', message]);
+    }
+    const push = () => runGit(['-C', dir, 'push', '-u', 'origin', 'HEAD'], { timeoutMs: 120_000 });
+    let run = await push();
+    if (run.code !== 0 && /rejected|fetch first|non-fast-forward/i.test(run.stderr)) {
+      await this.pull(dir);
+      run = await push();
+    }
+    if (run.code !== 0) throw new Error(run.stderr.trim().split(/\r?\n/).slice(-4).join(' ') || 'git push falló.');
+  }
+
+  async #git(dir: string, args: readonly string[]): Promise<string> {
+    const run = await runGit(['-C', dir, ...args], { timeoutMs: 60_000 });
+    if (run.code !== 0) throw new Error((run.stderr || run.stdout).trim() || `git ${args[0]} falló.`);
+    return run.stdout;
   }
 
   async inspect(dir: string): Promise<LocalProject | null> {

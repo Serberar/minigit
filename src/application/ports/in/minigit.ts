@@ -679,6 +679,18 @@ export interface LocalProjectView {
   readonly suggestedMirror: string | null;
 }
 
+export interface ProjectStatusView {
+  readonly path: string;
+  readonly branch: string | null;
+  readonly upstream: string | null;
+  readonly ahead: number;
+  readonly behind: number;
+  readonly changes: readonly { readonly code: string; readonly file: string; readonly from: string | null }[];
+  readonly incoming: readonly string[];
+  readonly outgoing: readonly string[];
+  readonly offline: boolean;
+}
+
 export interface LocalProjectsView {
   readonly status: 'idle' | 'scanning' | 'done' | 'failed';
   readonly scanned: number;
@@ -703,6 +715,15 @@ export interface LocalProjects {
   // Hace que un proyecto ya encontrado haga push a Minigit: "origin" pasa a ser Minigit (el anterior se
   // guarda como "plataforma"), o se añade un remoto "minigit".
   connect(input: { path: string; mirror: string; mode: string }): Promise<LocalProjectView>;
+  // Estado de un proyecto encontrado: cambios sin guardar, commits por subir y por traer.
+  status(input: { path: string }): Promise<ProjectStatusView>;
+  // Descarta los cambios de un archivo, o de todos si no se indica.
+  discard(input: { path: string; file?: string | undefined }): Promise<ProjectStatusView>;
+  // Que git ignore esos archivos solo en este ordenador.
+  ignore(input: { path: string; files: readonly string[] }): Promise<ProjectStatusView>;
+  pull(input: { path: string }): Promise<ProjectStatusView>;
+  // Guarda los cambios en un commit (con ese mensaje) y los sube a origin.
+  publish(input: { path: string; message: string }): Promise<ProjectStatusView>;
 }
 
 export interface Minigit {

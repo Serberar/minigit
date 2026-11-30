@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { mirrorName, plainText } from '../../domain/values.ts';
-import type { LocalProjects, LocalProjectsView, LocalProjectView } from '../ports/in/minigit.ts';
+import type { LocalProjects, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { LocalRepositories } from '../ports/out/local-repositories.ts';
@@ -105,6 +105,74 @@ export class LocalProjectsUseCase implements LocalProjects {
       throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
     }
     return this.#remember(input.path);
+  }
+
+  async status(input: { path: string }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    return this.#status(input.path, true);
+  }
+
+  async discard(input: { path: string; file?: string | undefined }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    await this.#act(() => (input.file ? this.#deps.workspace.discardFile(input.path, input.file) : this.#deps.workspace.discardAll(input.path)));
+    return this.#status(input.path, false);
+  }
+
+  async ignore(input: { path: string; files: readonly string[] }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    if (input.files.length === 0 || input.files.length > 500) throw DomainError.validation('Indica qué archivos ignorar.');
+    await this.#act(() => this.#deps.workspace.ignoreLocally(input.path, input.files));
+    return this.#status(input.path, false);
+  }
+
+  async pull(input: { path: string }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    await this.#act(() => this.#deps.workspace.pull(input.path));
+    return this.#status(input.path, false);
+  }
+
+  async publish(input: { path: string; message: string }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    const message = input.message.trim();
+    const current = await this.#deps.workspace.status(input.path, false);
+    if (current.changes.length && !message) throw DomainError.validation('Escribe qué has cambiado (el mensaje del commit).');
+    if (message.length > 5000) throw DomainError.validation('El mensaje es demasiado largo.');
+    await this.#act(() => this.#deps.workspace.commitAndPush(input.path, message));
+    await this.refresh(input.path);
+    return this.#status(input.path, false);
+  }
+
+  #project(dir: string): void {
+    this.#check();
+    if (!this.known(dir)) throw DomainError.validation('Ese proyecto no está entre los encontrados en este equipo: búscalo primero.');
+  }
+
+  async #act(work: () => Promise<void>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 500));
+    }
+  }
+
+  async #status(dir: string, fetch: boolean): Promise<ProjectStatusView> {
+    let s;
+    try {
+      s = await this.#deps.workspace.status(dir, fetch);
+    } catch (error) {
+      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 500));
+    }
+    return {
+      path: dir,
+      branch: s.branch,
+      upstream: s.upstream,
+      ahead: s.ahead,
+      behind: s.behind,
+      changes: s.changes.map((c) => ({ code: c.code, file: plainText(c.file, 4096), from: c.from === null ? null : plainText(c.from, 4096) })),
+      incoming: s.incoming.map((x) => plainText(x, 300)),
+      outgoing: s.outgoing.map((x) => plainText(x, 300)),
+      offline: s.offline,
+    };
   }
 
   async #remember(dir: string): Promise<LocalProjectView> {

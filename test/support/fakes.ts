@@ -1,4 +1,4 @@
-import type { LocalProject, LocalWorkspace, ScanProgress } from '../../src/application/ports/out/local-workspace.ts';
+import type { LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../src/application/ports/out/local-workspace.ts';
 import type { ActivityEntry, ActivityLog } from '../../src/application/ports/out/activity-log.ts';
 import { ListActivityUseCase, withActivity } from '../../src/application/activity.ts';
 import type { RepositoryBrowser } from '../../src/application/ports/out/repository-browser.ts';
@@ -510,6 +510,34 @@ export class MemoryWorkspace implements LocalWorkspace {
   async renameRemote(dir: string, from: string, to: string) {
     const p = this.projects.get(dir)!;
     this.projects.set(dir, { ...p, remotes: p.remotes.map((r) => (r.name === from ? { ...r, name: to } : r)) });
+  }
+  readonly statuses = new Map<string, ProjectStatus>();
+  readonly actions: string[] = [];
+  async status(dir: string) {
+    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], offline: false };
+  }
+  async discardFile(dir: string, file: string) {
+    const s = await this.status(dir);
+    if (!s.changes.some((c) => c.file === file)) throw new Error(`${file} no tiene cambios.`);
+    this.actions.push(`discard:${file}`);
+    this.statuses.set(dir, { ...s, changes: s.changes.filter((c) => c.file !== file) });
+  }
+  async discardAll(dir: string) {
+    this.actions.push('discard-all');
+    this.statuses.set(dir, { ...(await this.status(dir)), changes: [] });
+  }
+  async ignoreLocally(dir: string, files: readonly string[]) {
+    this.actions.push(`ignore:${files.join(',')}`);
+    const s = await this.status(dir);
+    this.statuses.set(dir, { ...s, changes: s.changes.filter((c) => !files.includes(c.file)) });
+  }
+  async pull(dir: string) {
+    this.actions.push('pull');
+    this.statuses.set(dir, { ...(await this.status(dir)), behind: 0, incoming: [] });
+  }
+  async commitAndPush(dir: string, message: string) {
+    this.actions.push(`push:${message}`);
+    this.statuses.set(dir, { ...(await this.status(dir)), changes: [], ahead: 0, outgoing: [] });
   }
   add(dir: string, remotes: Record<string, string>, branch: string | null = 'main') {
     this.projects.set(dir, { path: dir, name: dir.split('/').pop()!, remotes: Object.entries(remotes).map(([name, url]) => ({ name, url })), branch, userName: 'Ana', userEmail: 'ana@x' });

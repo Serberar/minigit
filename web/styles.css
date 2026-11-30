@@ -901,3 +901,4 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--r
 .remote-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .remote-badges a.badge { text-decoration: none; }
 .path { overflow-wrap: anywhere; }
+h2 code { font-size: .55em; vertical-align: middle; }

@@ -178,6 +178,27 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       const body = await readJson(req);
       return sendJson(res, 201, await app.localProjects.clone({ mirror: field(body, 'mirror'), parent: field(body, 'parent'), folder: typeof body['folder'] === 'string' ? body['folder'] : '' }));
     }
+    // Acciones sobre un proyecto encontrado: POST /api/local/project/{status|discard|ignore|pull|publish} { path, ... }.
+    if (name === 'project' && action !== undefined && method === 'POST') {
+      const body = await readJson(req);
+      const path = field(body, 'path');
+      const p = app.localProjects;
+      switch (action) {
+        case 'status':
+          return sendJson(res, 200, await p.status({ path }));
+        case 'discard':
+          return sendJson(res, 200, await p.discard({ path, file: typeof body['file'] === 'string' ? body['file'] : undefined }));
+        case 'ignore': {
+          const files = body['files'];
+          if (!Array.isArray(files) || files.some((f) => typeof f !== 'string')) throw new HttpError(400, 'Falta el campo "files" (lista de archivos).');
+          return sendJson(res, 200, await p.ignore({ path, files: files as string[] }));
+        }
+        case 'pull':
+          return sendJson(res, 200, await p.pull({ path }));
+        case 'publish':
+          return sendJson(res, 200, await p.publish({ path, message: typeof body['message'] === 'string' ? body['message'] : '' }));
+      }
+    }
     if (name === 'connect' && action === undefined && method === 'POST') {
       const body = await readJson(req);
       return sendJson(res, 200, await app.localProjects.connect({ path: field(body, 'path'), mirror: field(body, 'mirror'), mode: field(body, 'mode') }));

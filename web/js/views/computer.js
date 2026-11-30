@@ -86,7 +86,7 @@ function projectRow(p) {
   return `
     <li>
       <div class="grow">
-        <strong>${esc(p.name)}</strong> ${p.branch ? `<code>${esc(p.branch)}</code>` : ''}
+        <a class="commit-subject" href="#/equipo/proyecto?ruta=${encodeURIComponent(p.path)}">${esc(p.name)}</a> ${p.branch ? `<code>${esc(p.branch)}</code>` : ''}
         <div class="muted small path">${esc(p.path)}</div>
         <div class="remote-badges">${remotes || '<span class="muted small">Sin remotos</span>'}</div>
       </div>
