@@ -24,6 +24,8 @@ export class HttpAuth {
   readonly #now: () => number;
   // Sesiones abiertas: identificador -> caducidad.
   readonly #sessions = new Map<string, number>();
+  // Códigos de entrada de un solo uso (app de escritorio): código -> caducidad.
+  readonly #codes = new Map<string, number>();
 
   constructor(options: AuthOptions) {
     this.#apiToken = options.apiToken;
@@ -72,6 +74,24 @@ export class HttpAuth {
     const exp = now + this.#ttlMs;
     this.#sessions.set(id, exp);
     return cookie(`${id}.${exp}.${this.#sign(id, exp)}`, Math.floor(this.#ttlMs / 1000), secure);
+  }
+
+  // Un código para entrar sin escribir el token (la app de escritorio abre el navegador con él). Sirve una vez
+  // y caduca en pocos minutos.
+  loginCode(ttlMs = 2 * 60 * 1000): string {
+    const now = this.#now();
+    for (const [code, exp] of this.#codes) if (exp <= now) this.#codes.delete(code);
+    if (this.#codes.size > 100) this.#codes.clear();
+    const code = randomBytes(24).toString('base64url');
+    this.#codes.set(code, now + ttlMs);
+    return code;
+  }
+
+  // Gasta el código: true si valía.
+  redeemLoginCode(code: string): boolean {
+    const exp = this.#codes.get(code);
+    this.#codes.delete(code);
+    return exp !== undefined && exp > this.#now();
   }
 
   // Cierra la sesión de la petición: su cookie deja de valer aunque alguien la haya copiado.

@@ -1,15 +1,28 @@
 // Cuentas: cada plataforma conectada, sus repositorios y convertir uno en espejo.
 import { $, ago, anyFailed, api, emptyState, esc, failures, openModal, plural, toast } from '../core.js';
 import { go } from '../router.js';
+import { accountOf, editAccount, loadSetup, removeAccount, setupIntro } from './account-setup.js';
 
 export async function accountsPage(_params, view) {
-  const accounts = await api('GET', '/api/accounts');
+  const [accounts, setup] = await Promise.all([api('GET', '/api/accounts'), loadSetup()]);
+  const reload = () => accountsPage(_params, view);
   view.innerHTML = `
-    <div class="intro"><div><h2>Cuentas</h2><p>Las plataformas con las que trabaja Minigit. Las credenciales se configuran en el servidor (variables de entorno).</p></div></div>
-    <div class="cards">${accounts.map(accountCard).join('')}</div>`;
+    <div class="intro">
+      <div><h2>Cuentas</h2>${setup ? setupIntro(setup) : '<p>Las plataformas con las que trabaja Minigit. Las credenciales se configuran en el servidor (variables de entorno).</p>'}</div>
+      ${setup ? '<button class="primary" data-act="add-account">Añadir cuenta</button>' : ''}
+    </div>
+    <div class="cards">${accounts.map((a) => accountCard(a, setup ? accountOf(setup, a.platform) : null)).join('')}</div>`;
+  view.onclick = (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || !setup) return;
+    const existing = btn.dataset.connector ? accountOf(setup, btn.dataset.connector) : null;
+    if (btn.dataset.act === 'add-account') return editAccount(setup, null, reload);
+    if (btn.dataset.act === 'edit-account' && existing) return editAccount(setup, existing, reload);
+    if (btn.dataset.act === 'remove-account' && existing) return void removeAccount(existing, reload).catch((err) => toast(err.message, true));
+  };
 }
 
-function accountCard(a) {
+function accountCard(a, saved = null) {
   const state = a.error
     ? `<span class="badge err">El token falla</span>`
     : a.account
@@ -30,7 +43,11 @@ function accountCard(a) {
       <div class="card-head"><div class="grow"><h3>${esc(a.label)} ${state}</h3><div class="muted small">${esc(a.platform)}</div></div></div>
       ${who ? `<div class="acc-row"><div class="grow">${who}</div></div>` : ''}
       ${note}
-      ${a.automate && !a.error ? `<div class="acc-foot"><a class="button" href="#/cuentas/${encodeURIComponent(a.platform)}">Ver repositorios</a></div>` : ''}
+      <div class="acc-foot">
+        ${a.automate && !a.error ? `<a class="button" href="#/cuentas/${encodeURIComponent(a.platform)}">Ver repositorios</a>` : ''}
+        ${saved ? `<button data-act="edit-account" data-connector="${esc(a.platform)}">${saved.unsaved ? 'Configurar' : 'Credenciales'}</button>` : ''}
+        ${saved && !saved.unsaved ? `<button class="danger subtle" data-act="remove-account" data-connector="${esc(a.platform)}">Quitar</button>` : ''}
+      </div>
     </div>`;
 }
 

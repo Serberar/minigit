@@ -8,6 +8,7 @@ const SECURE = { tls: 'TLS', starttls: 'STARTTLS', none: 'sin cifrar' };
 
 export async function settingsPage(_params, view) {
   let [s, connectors] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/connectors')]);
+  const desktop = s.desktop ? await api('GET', '/api/desktop') : null;
   const theme = getTheme();
 
   const reconcileFacts = (r) => `
@@ -19,7 +20,7 @@ export async function settingsPage(_params, view) {
     ${r.last?.errors.length ? `<p class="note">Problemas en la última vuelta:</p><ul class="history">${r.last.errors.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
 
   view.innerHTML = `
-    <div class="intro"><div><h2>Ajustes</h2><p>Cómo está configurada esta instalación de Minigit (se cambia con variables de entorno, ver el README) y las preferencias de esta interfaz.</p></div></div>
+    <div class="intro"><div><h2>Ajustes</h2><p>${s.desktop ? 'Cómo funciona Minigit en este equipo. Las cuentas de las plataformas se configuran en <a href="#/cuentas">Cuentas</a>.' : 'Cómo está configurada esta instalación de Minigit (se cambia con variables de entorno, ver el README) y las preferencias de esta interfaz.'}</p></div></div>
     <div class="repo-layout">
       <div class="col">
         <div class="card" id="server-card">
@@ -29,7 +30,7 @@ export async function settingsPage(_params, view) {
             <dt>En marcha</dt><dd title="${esc(when(s.startedAt))}">desde ${ago(s.startedAt)}</dd>
             <dt>Dónde se ejecuta</dt><dd>${s.local ? 'En este equipo: «Este equipo» está disponible.' : 'En un servidor: «Este equipo» está desactivado.'}</dd>
             <dt>Dirección</dt><dd><code>${esc(s.serverUrl)}</code></dd>
-            <dt>Dirección pública</dt><dd>${s.publicUrl ? `<code>${esc(s.publicUrl)}</code>` : '<span class="muted">sin definir (MINIGIT_PUBLIC_URL): sin webhooks automáticos</span>'}</dd>
+            <dt>Dirección pública</dt><dd>${s.publicUrl ? `<code>${esc(s.publicUrl)}</code>` : `<span class="muted">${s.desktop ? 'no hace falta: la app consulta las plataformas cada pocos minutos' : 'sin definir (MINIGIT_PUBLIC_URL): sin webhooks automáticos'}</span>`}</dd>
             <dt>Datos</dt><dd><code class="path">${esc(s.dataDir)}</code></dd>
             <dt>Disco</dt><dd>${s.diskHealthy ? '<span class="badge ok">Se puede escribir</span>' : '<span class="badge err">No se puede escribir</span>'}</dd>
             <dt>Almacenamiento</dt><dd>${s.storage === 'sqlite' ? 'SQLite (minigit.db)' : 'Archivos JSON'}</dd>
@@ -55,6 +56,16 @@ export async function settingsPage(_params, view) {
         </div>
       </div>
       <div class="col">
+        ${
+          desktop
+            ? `<div class="card" id="desktop-card">
+                <h3>App de escritorio</h3>
+                <p class="muted">Minigit funciona en este equipo en segundo plano: replica tus push y cada ${s.reconcile.pollMinutes || '?'} min mira si algo ha cambiado en las plataformas. Mientras está cerrado no replica; al volver a abrirlo se pone al día solo.</p>
+                <label class="choice"><input type="checkbox" id="autostart" ${desktop.autostart ? 'checked' : ''}> Arrancar Minigit al iniciar sesión</label>
+                <div class="actions spaced-top"><button class="danger subtle" data-action="quit">Salir de Minigit</button></div>
+              </div>`
+            : ''
+        }
         <div class="card">
           <h3>Avisos</h3>
           ${
@@ -106,6 +117,20 @@ export async function settingsPage(_params, view) {
     </div>`;
   view.onchange = (e) => {
     if (e.target.name === 'theme') setTheme(e.target.value);
+    if (e.target.id === 'autostart') {
+      const box = e.target;
+      box.disabled = true;
+      api('POST', '/api/desktop/autostart', { enabled: box.checked })
+        .then((r) => {
+          box.checked = r.autostart;
+          toast(r.autostart ? 'Minigit arrancará al iniciar sesión' : 'Minigit ya no arrancará solo');
+        })
+        .catch((err) => {
+          box.checked = !box.checked;
+          toast(err.message, true);
+        })
+        .finally(() => (box.disabled = false));
+    }
   };
   view.onclick = (e) => {
     const btn = e.target.closest('[data-action]');
@@ -114,6 +139,13 @@ export async function settingsPage(_params, view) {
       void busy(btn, async () => {
         const r = await api('POST', '/api/notifications/test');
         toast(r.results.join(' '));
+      });
+    }
+    if (btn.dataset.action === 'quit') {
+      if (!confirm('¿Salir de Minigit? Mientras esté cerrado no replicará tus push (lo hará al volver a abrirlo).')) return;
+      void busy(btn, async () => {
+        await api('POST', '/api/desktop/quit');
+        document.body.innerHTML = '<main class="closed"><h2>Minigit se ha cerrado</h2><p>Vuelve a abrirlo desde el menú Inicio cuando quieras.</p></main>';
       });
     }
     if (btn.dataset.action === 'reconcile') {

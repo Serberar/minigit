@@ -1,0 +1,62 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { appendFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+export type TrayCommand = 'open' | 'sync' | 'quit';
+
+export interface Tray {
+  // Muestra un aviso junto al icono (si lo hay).
+  notify(title: string, text: string): Promise<void>;
+  close(): void;
+}
+
+const SCRIPT = fileURLToPath(new URL('./windows-tray.ps1', import.meta.url));
+
+// Una línea de aviso: sin saltos de línea ni tabuladores (separan los campos) y no muy larga.
+export function trayLine(title: string, text: string): string {
+  const clean = (s: string, max: number) => s.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+  return `${clean(title, 60)}\t${clean(text, 250)}\n`;
+}
+
+// Icono en la bandeja de Windows (un PowerShell aparte con el icono y su menú). En otros sistemas no hay
+// icono: la app se maneja desde su página. Si el icono no puede arrancar, la app sigue funcionando igual.
+export function startTray(options: { messages: string; onCommand: (command: TrayCommand) => void; onError: (error: unknown) => void; platform?: NodeJS.Platform }): Tray {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'win32') return { notify: async () => undefined, close: () => undefined };
+  let child: ChildProcess | null = null;
+  try {
+    child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT, '-ParentPid', String(process.pid), '-Messages', options.messages],
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+    );
+  } catch (error) {
+    options.onError(error);
+    return { notify: async () => undefined, close: () => undefined };
+  }
+  let buffer = '';
+  let errors = '';
+  child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+    buffer += chunk;
+    let nl: number;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line === 'open' || line === 'sync' || line === 'quit') options.onCommand(line);
+    }
+  });
+  child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+    errors = (errors + chunk).slice(-2000);
+  });
+  child.once('error', options.onError);
+  child.once('exit', (code) => {
+    if (code) options.onError(new Error(`El icono de la bandeja se cerró (código ${code}): ${errors.trim()}`));
+  });
+  return {
+    notify: (title, text) => appendFile(options.messages, trayLine(title, text), 'utf8').catch(options.onError),
+    close: () => {
+      child?.kill();
+      child = null;
+    },
+  };
+}

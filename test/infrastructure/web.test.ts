@@ -82,7 +82,7 @@ describe('interfaz web', () => {
     assert.equal((await fetch(`${base}/api/info`)).status, 401);
     const info = (await (await fetch(`${base}/api/info`, { headers: { Authorization: `Bearer ${secrets.apiToken}` } })).json()) as Record<string, unknown>;
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-    assert.deepEqual(info, { version: pkg.version, local: true, publicUrl: null, storage: 'sqlite' });
+    assert.deepEqual(info, { version: pkg.version, local: true, publicUrl: null, storage: 'sqlite', desktop: false });
   });
 
   it('/api/settings da los detalles de la instalación sin ningún secreto; /api/reconcile pone al día', async () => {

@@ -59,7 +59,7 @@ export async function api(method, url, body) {
     onUnauthorized();
     throw new Error('Inicia sesión con el token de acceso.');
   }
-  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status });
   return data;
 }
 

@@ -23,6 +23,9 @@ import { IssuesUseCase } from './application/use-cases/issues.ts';
 import { LocalProjectsUseCase } from './application/use-cases/local-projects.ts';
 import { GitLocalWorkspace } from './infrastructure/out/git/local-workspace.ts';
 import { LocalIdentityUseCase } from './application/use-cases/local-identity.ts';
+import { AccountSetupUseCase } from './application/use-cases/account-setup.ts';
+import type { ConnectorSetup } from './application/ports/out/connector-setup.ts';
+import { EnvironmentConnectorSetup } from './infrastructure/out/connectors/setup.ts';
 import { GitLocalIdentity, type GitLocalIdentityOptions } from './infrastructure/out/git/local-identity.ts';
 import { hostname } from 'node:os';
 import { runGit } from './infrastructure/out/git/run-git.ts';
@@ -40,7 +43,7 @@ import type { Secrets } from './infrastructure/config/secrets.ts';
 import { diskHealth } from './infrastructure/config/health.ts';
 import { createLogger, type Logger } from './infrastructure/config/logger.ts';
 import { HttpAuth } from './infrastructure/in/http/auth.ts';
-import { createHttpServer } from './infrastructure/in/http/http-server.ts';
+import { createHttpServer, type DesktopControls } from './infrastructure/in/http/http-server.ts';
 import { SystemClock } from './infrastructure/out/clock/system-clock.ts';
 import { ConnectorRegistry } from './infrastructure/out/connectors/connector-registry.ts';
 import type { PlatformConnector } from './infrastructure/out/connectors/platform-connector.ts';
@@ -77,6 +80,12 @@ export interface MinigitParts {
   readonly logger?: Logger;
   // Dónde están la carpeta del usuario, ~/.ssh y la configuración global de git. Por defecto, los del sistema.
   readonly localIdentity?: GitLocalIdentityOptions;
+  // Cuentas configurables desde la interfaz (app de escritorio). Por defecto, solo las del entorno.
+  readonly connectorSetup?: (registry: ConnectorRegistry) => ConnectorSetup;
+  // Avisos además de los de siempre (en la app de escritorio, junto al icono de la bandeja).
+  readonly notifiers?: readonly Notifier[];
+  // Solo en la app de escritorio.
+  readonly desktop?: DesktopControls;
 }
 
 // Raíz de composición: el único sitio que conoce a la vez casos de uso, conectores y adaptadores.
@@ -85,6 +94,8 @@ export interface MinigitInstance {
   readonly server: Server;
   readonly connectors: ConnectorRegistry;
   readonly logger: Logger;
+  // Autenticación de la interfaz (la app de escritorio la usa para abrir el navegador con la sesión iniciada).
+  readonly auth: HttpAuth;
   // Cierra la base de datos. También se cierra sola cuando el servidor se cierra.
   close(): void;
 }
@@ -142,7 +153,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     );
   }
   const clock = new SystemClock();
-  channels.push(new ActivityNotifier(activity, clock));
+  channels.push(new ActivityNotifier(activity, clock), ...(parts.notifiers ?? []));
   const notifier = new CompositeNotifier(channels);
   const lock = new KeyedLock();
   const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
@@ -199,6 +210,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
+    accountSetup: new AccountSetupUseCase({ setup: parts.connectorSetup?.(connectors) ?? new EnvironmentConnectorSetup(), catalog, api: connectors }),
     localIdentity: new LocalIdentityUseCase({ enabled: local, store: new GitLocalIdentity(parts.localIdentity), workspace, projects: localProjects, connectors, api: connectors, machine: hostname() }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
@@ -216,6 +228,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
   const settings = async () => ({
     version: VERSION,
     local,
+    desktop: Boolean(parts.desktop),
     startedAt,
     node: process.version,
     git: await (gitVersion ??= runGit(['--version']).then((r) => r.stdout.trim().replace(/^git version /, ''))),
@@ -241,11 +254,12 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes, baseUrl },
     health,
     settings,
-    info: { version: VERSION, local: isLoopback(config.host), publicUrl: config.publicUrl, storage: config.storage },
+    info: { version: VERSION, local: isLoopback(config.host), publicUrl: config.publicUrl, storage: config.storage, desktop: Boolean(parts.desktop) },
+    ...(parts.desktop ? { desktop: parts.desktop } : {}),
     logError: (error: unknown) => logger.error('Error interno', { event: 'internal_error', error }),
     // Las comprobaciones de salud de la plataforma llegan cada pocos segundos: solo en el nivel debug.
     logRequest: (r) => (r.path === '/healthz' ? logger.debug : logger.info)('Petición', { event: 'http', ...r }),
   });
   server.once('close', close);
-  return { app, server, connectors, logger, close };
+  return { app, server, connectors, logger, auth, close };
 }

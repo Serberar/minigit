@@ -22,15 +22,16 @@ import type { PlatformConnector } from './platform-connector.ts';
 
 // Registro de conectores. Expone a la aplicación qué plataformas hay, y a git las credenciales de cada una.
 export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
-  readonly #connectors: ReadonlyMap<string, PlatformConnector>;
+  #connectors: ReadonlyMap<string, PlatformConnector>;
 
   constructor(connectors: readonly PlatformConnector[]) {
-    const map = new Map<string, PlatformConnector>();
-    for (const c of connectors) {
-      if (map.has(c.id)) throw new Error(`Conector duplicado: ${c.id}`);
-      map.set(c.id, c);
-    }
-    this.#connectors = map;
+    this.#connectors = mapOf(connectors);
+  }
+
+  // Cambia todos los conectores de golpe (al cambiar las credenciales en la app de escritorio). Lo que ya
+  // está en marcha termina con los de antes; lo siguiente usa los nuevos.
+  replace(connectors: readonly PlatformConnector[]): void {
+    this.#connectors = mapOf(connectors);
   }
 
   list(): readonly ConnectorInfo[] {
@@ -135,6 +136,15 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 }
 
 // Conectores incluidos. Para añadir una plataforma: un archivo nuevo en esta carpeta y una línea aquí.
+function mapOf(connectors: readonly PlatformConnector[]): ReadonlyMap<string, PlatformConnector> {
+  const map = new Map<string, PlatformConnector>();
+  for (const c of connectors) {
+    if (map.has(c.id)) throw new Error(`Conector duplicado: ${c.id}`);
+    map.set(c.id, c);
+  }
+  return map;
+}
+
 export function builtInConnectors(env: NodeJS.ProcessEnv): PlatformConnector[] {
   // Cada plataforma con su cuenta principal y las extra que se definan.
   return [...githubConnectors(env), ...gitlabConnectors(env), ...forgejoConnectors(env)];

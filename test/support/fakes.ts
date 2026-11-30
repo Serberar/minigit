@@ -28,6 +28,8 @@ import { CollaboratorsUseCase } from '../../src/application/use-cases/collaborat
 import { IssuesUseCase } from '../../src/application/use-cases/issues.ts';
 import { LocalProjectsUseCase } from '../../src/application/use-cases/local-projects.ts';
 import { LocalIdentityUseCase } from '../../src/application/use-cases/local-identity.ts';
+import { AccountSetupUseCase } from '../../src/application/use-cases/account-setup.ts';
+import type { ConnectorSetup } from '../../src/application/ports/out/connector-setup.ts';
 import type { GitIdentity, LocalIdentityStore, SshKey } from '../../src/application/ports/out/local-identity.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
@@ -599,6 +601,66 @@ export class MemoryIdentityStore implements LocalIdentityStore {
   }
 }
 
+// Cuentas configurables en memoria: cada cuenta guardada es un conector "<familia>[-<cuenta>]".
+export class MemoryConnectorSetup implements ConnectorSetup {
+  on = true;
+  readonly saved = new Map<string, Record<string, string>>();
+  failNext: string | null = null;
+  enabled() {
+    return this.on;
+  }
+  async protection() {
+    return this.saved.size ? 'memoria' : null;
+  }
+  problem() {
+    return null;
+  }
+  families() {
+    return [
+      {
+        id: 'uno',
+        label: 'UNO',
+        help: '',
+        fields: [
+          { key: 'TOKEN', label: 'Token', kind: 'secret' as const, required: true, placeholder: '', help: '' },
+          { key: 'URL', label: 'Servidor', kind: 'url' as const, required: false, placeholder: '', help: '' },
+          { key: 'USER', label: 'Usuario', kind: 'text' as const, required: false, placeholder: '', help: '' },
+        ],
+      },
+    ];
+  }
+  async accounts() {
+    return [...this.saved].map(([id, values]) => {
+      const [family, account = null] = id.split('/');
+      return {
+        family: family!,
+        account: account || null,
+        connector: account ? `${family}-${account}` : family!,
+        values: Object.fromEntries(Object.entries(values).filter(([k]) => k !== 'TOKEN')),
+        secretsSet: 'TOKEN' in values ? ['TOKEN'] : [],
+      };
+    });
+  }
+  async save(family: string, account: string | null, values: Readonly<Record<string, string>>) {
+    if (this.failNext) {
+      const m = this.failNext;
+      this.failNext = null;
+      throw new Error(m);
+    }
+    const id = `${family}/${account ?? ''}`;
+    const next = { ...(this.saved.get(id) ?? {}) };
+    for (const [k, v] of Object.entries(values)) {
+      if (v === '') delete next[k];
+      else next[k] = v;
+    }
+    this.saved.set(id, next);
+    return account ? `${family}-${account}` : family;
+  }
+  async remove(family: string, account: string | null) {
+    this.saved.delete(`${family}/${account ?? ''}`);
+  }
+}
+
 export class FixedClock implements Clock {
   current = new Date('2026-01-01T10:00:00Z');
   now() {
@@ -646,6 +708,7 @@ export function createTestApp() {
   const activity = new MemoryActivityLog();
   const workspace = new MemoryWorkspace();
   const identity = new MemoryIdentityStore();
+  const setup = new MemoryConnectorSetup();
   const localProjects = new LocalProjectsUseCase({ enabled: true, workspace, catalog, repositories, connectors, clock, roots: ['/disco'] });
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
@@ -674,6 +737,7 @@ export function createTestApp() {
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
+    accountSetup: new AccountSetupUseCase({ setup, catalog, api }),
     localIdentity: new LocalIdentityUseCase({ enabled: true, store: identity, workspace, projects: localProjects, connectors, api, machine: 'portátil' }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
@@ -684,5 +748,5 @@ export function createTestApp() {
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   const app = withActivity(raw, activity, clock, connectors);
-  return { app, activity, workspace, identity, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
+  return { app, activity, workspace, identity, setup, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }

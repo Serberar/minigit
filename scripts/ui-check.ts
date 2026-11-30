@@ -4,7 +4,7 @@
 //   node scripts/ui-check.ts [carpeta de capturas]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -466,6 +466,55 @@ await sleep(200);
 const shown = await evaluate(`document.querySelectorAll('#mirror-list .card').length`);
 if (shown !== 1) problems.push(`la búsqueda "docu" muestra ${shown} espejos, no 1`);
 
+// App de escritorio: otro Minigit en modo escritorio, con las cuentas guardadas cifradas en su carpeta.
+{
+  const { StoredConnectorSetup } = await import(root + 'src/infrastructure/out/connectors/setup.ts');
+  const { CredentialVault, FileKeyStore } = await import(root + 'src/infrastructure/out/vault/vault.ts');
+  const deskConfig = loadConfig({ MINIGIT_PORT: '4991', MINIGIT_DATA_DIR: 'escritorio' }, tmp);
+  const deskSecrets = await loadSecrets(deskConfig);
+  const vaultDir = path.join(tmp, 'escritorio', 'secrets');
+  const opened = await StoredConnectorSetup.open({ store: new CredentialVault(vaultDir, [new FileKeyStore(vaultDir)]), env: {} });
+  const desk = createMinigit({
+    config: deskConfig,
+    secrets: deskSecrets,
+    connectors: opened.connectors,
+    connectorSetup: opened.setup,
+    logger: createLogger({ format: 'text', level: 'error', write: () => undefined }),
+    desktop: { autostart: async () => true, setAutostart: async () => undefined, openWindow: async () => undefined, quit: () => undefined },
+  });
+  await new Promise<void>((r) => desk.server.listen(4991, '127.0.0.1', r));
+  // Entrar como lo hace la app al abrir el navegador: con un código de un solo uso.
+  await send('Page.navigate', { url: `http://127.0.0.1:4991/entrar?codigo=${desk.auth.loginCode()}` });
+  await settle();
+  for (let i = 0; i < 30 && !(await evaluate(`!document.querySelector('#app').hidden`)); i++) await sleep(100);
+  if (!(await evaluate(`!document.querySelector('#app').hidden && document.querySelector('#login').hidden`))) problems.push('escritorio: el código de entrada no abrió la sesión');
+  await open('#/cuentas');
+  await shot('50-escritorio-cuentas');
+  if ((await evaluate(`document.querySelectorAll('[data-act="edit-account"]').length`)) !== 3) problems.push('escritorio: no se puede configurar cada plataforma desde Cuentas');
+  await evaluate(`document.querySelector('[data-act="add-account"]').click()`);
+  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.family.value = 'gitlab'; f.family.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(100);
+  await shot('51-escritorio-nueva-cuenta');
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.account.value = 'trabajo'; f['f:TOKEN'].value = 'glpat-de-prueba'; f['f:URL'].value = 'https://127.0.0.1:1'; f.requestSubmit(); })()`);
+  for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('GitLab (trabajo)')`)); i++) await sleep(200);
+  if (!(await evaluate(`document.body.textContent.includes('GitLab (trabajo)')`))) problems.push('escritorio: la cuenta nueva no aparece en Cuentas');
+  await settle();
+  await shot('52-escritorio-cuenta-guardada');
+  const stored = await readFile(path.join(vaultDir, 'credentials.enc'), 'utf8').catch(() => '');
+  if (!stored || stored.includes('glpat-de-prueba')) problems.push('escritorio: la cuenta no se guardó cifrada');
+  await open('#/ajustes');
+  if (!(await evaluate(`!!document.querySelector('#desktop-card #autostart')?.checked`))) problems.push('escritorio: Ajustes no muestra el arranque automático');
+  await shot('53-escritorio-ajustes');
+  await new Promise((r) => desk.server.close(r));
+  desk.close();
+  // De vuelta al Minigit de antes (la cookie de sesión es por equipo, no por puerto: se entra otra vez).
+  await send('Page.navigate', { url: base + '/' });
+  await settle();
+  await evaluate(`fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: ${JSON.stringify(secrets.apiToken)} }) })`);
+  await send('Page.navigate', { url: base + '/' });
+  await settle();
+}
 // Tema oscuro y móvil.
 await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
 for (const [name, hash] of [['10-oscuro-espejos', '#/espejos'], ['11-oscuro-espejo', '#/espejos/web-principal']] as const) {

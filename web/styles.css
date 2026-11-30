@@ -907,3 +907,4 @@ h2 code { font-size: .55em; vertical-align: middle; }
 .people-list .grow { min-width: 0; overflow-wrap: anywhere; }
 .share-list li { align-items: flex-start; }
 .share-list p { margin: 4px 0 0; overflow-wrap: anywhere; }
+main.closed { max-width: 480px; margin: 20vh auto; text-align: center; color: var(--muted); }

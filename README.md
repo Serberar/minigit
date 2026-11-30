@@ -100,6 +100,27 @@ Sirve para empezar con un proyecto que ya vive en una plataforma. Desde la pági
 
 Solo se puede hacer antes de sincronizar ninguna rama del espejo.
 
+## App de escritorio
+
+Minigit también funciona como app de escritorio, sin servidor en internet: cada equipo tiene su Minigit en segundo plano y las plataformas son lo que comparten. Haces push a tu Minigit local y él lo replica en todas; los demás equipos ven el cambio al consultar las plataformas (cada 2 minutos; `MINIGIT_POLL_MINUTES` lo cambia).
+
+```bash
+npm run desktop:install   # acceso directo en el menú Inicio y arranque al iniciar sesión (y la abre)
+npm run desktop           # la abre (si ya está en marcha, abre su ventana)
+npm run desktop:uninstall # quita el acceso directo y el arranque, y la para (los datos se quedan)
+```
+
+- **En segundo plano**: arranca al iniciar sesión sin ventana. En Windows, con un icono en la bandeja: clic para abrir, y en su menú "Poner al día ahora" y "Salir". Los problemas (un push que no se pudo replicar, una divergencia) salen como aviso junto al icono, una sola vez aunque el reintento siga fallando. En macOS y Linux no hay icono: se maneja desde su página (Ajustes → App de escritorio).
+- **Se abre ya con la sesión iniciada**: la app abre el navegador con un código de un solo uso que caduca en 2 minutos; no hace falta pegar el token.
+- **Una sola por equipo**: abrirla otra vez solo abre la ventana de la que ya está en marcha. Busca un puerto libre desde el 7171; los hooks se reescriben al arrancar con el puerto de ese momento.
+- **Cuentas desde la interfaz** (Cuentas → Añadir cuenta, Configurar, Credenciales): usuario, token y servidor de cada plataforma, también varias cuentas de la misma. Al guardar se comprueba la cuenta con la plataforma y se aplica al momento, sin reiniciar. Los tokens nunca vuelven a la interfaz (un campo de token vacío deja el que había) ni aparecen en el registro. No se puede quitar una cuenta que usa algún espejo.
+- **Credenciales cifradas en el equipo** (AES-256-GCM en `secrets/credentials.enc`). La clave la guarda el sistema: en Windows con DPAPI (solo tu usuario de Windows la puede descifrar), en macOS en el Llavero y en Linux en el llavero del escritorio (Secret Service, con `secret-tool`). Si no hay ninguno, en un archivo legible solo por tu usuario, y Cuentas lo dice. Si lo guardado no se puede leer (otra clave, archivo dañado), Minigit arranca igual con lo que haya en el entorno y Cuentas pide volver a introducirlas. Las claves SSH siguen en tu `~/.ssh`.
+- **Mientras está cerrada no replica**: un push a su repositorio local entra igual y, al volver a abrirla, se replica solo (igual que tras una parada del servidor).
+- **Datos** en `%LOCALAPPDATA%\Minigit` (Windows), `~/Library/Application Support/Minigit` (macOS) o `~/.local/share/minigit` (Linux); `MINIGIT_DATA_DIR` la cambia. El registro está en `minigit.log` dentro de esa carpeta (como mucho 2 archivos de 5 MB). Si no puede arrancar sin consola, lo dice en una ventana.
+- Necesita Node 24 y git instalados.
+
+El mismo código sigue sirviendo para un servidor (Render): las cuentas salen entonces de las variables de entorno y no se configuran desde la interfaz.
+
 ## Despliegue en Render
 
 El repositorio trae un [Dockerfile](Dockerfile) y un Blueprint ([render.yaml](render.yaml)):
@@ -312,6 +333,8 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | GET | `/healthz` | Comprobación de salud, sin autenticación |
 | GET, POST, DELETE | `/api/session` | Ver, iniciar (`{ token }`) o cerrar la sesión de la interfaz |
 | GET | `/api/info` | Versión, si Minigit se ejecuta en este equipo, dirección pública y almacenamiento |
+| GET, POST | `/api/setup/accounts` (POST `/remove` para quitar) | Solo en la app de escritorio: las cuentas de cada plataforma (`{ family, account, values }`; los tokens nunca se devuelven) |
+| GET, POST | `/api/desktop`, `/api/desktop/{autostart|open|quit}` | Solo en la app de escritorio: arranque al iniciar sesión (`{ enabled }`), abrir la ventana y salir |
 | GET | `/api/settings` | Detalles de la instalación para Ajustes (sin contraseñas ni tokens) |
 | POST | `/api/reconcile` | Pone al día ahora, consultando también las plataformas (si ya hay una vuelta en marcha, espera a esa); devuelve la vuelta |
 | GET | `/api/overview` | Resumen para el panel: estados, lo que necesita atención, últimos movimientos, última puesta al día |

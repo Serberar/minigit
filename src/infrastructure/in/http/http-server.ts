@@ -26,6 +26,16 @@ export interface HttpServerOptions {
   readonly info?: ServerInfo;
   // Detalles de la instalación para la página de Ajustes (GET /api/settings).
   readonly settings?: () => Promise<unknown>;
+  // Solo en la app de escritorio: arranque automático, salir y abrir la ventana.
+  readonly desktop?: DesktopControls;
+}
+
+export interface DesktopControls {
+  autostart(): Promise<boolean>;
+  setAutostart(enabled: boolean): Promise<void>;
+  // Abre la interfaz en el navegador, con la sesión ya iniciada.
+  openWindow(): Promise<void>;
+  quit(): void;
 }
 
 export interface ServerInfo {
@@ -34,6 +44,8 @@ export interface ServerInfo {
   readonly local: boolean;
   readonly publicUrl: string | null;
   readonly storage: string;
+  // La app de escritorio (sus cuentas, arranque y salida se manejan desde la interfaz).
+  readonly desktop?: boolean;
 }
 
 export interface RequestLog {
@@ -149,6 +161,16 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
 
   const parts = url.pathname.split('/').filter(Boolean).map(decodeSegment);
   if (parts[0] === 'webhooks') return webhook(ctx, req, res, method, parts);
+  // Entrada con un código de un solo uso (la app de escritorio abre así el navegador). Valga o no, se vuelve a
+  // la interfaz: sin código válido, pide el token como siempre.
+  if (parts[0] === 'entrar' && parts.length === 1 && ctx.options.desktop) {
+    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+    const code = url.searchParams.get('codigo') ?? '';
+    if (code && auth.redeemLoginCode(code)) res.setHeader('Set-Cookie', auth.sessionCookie(isHttps(req)));
+    res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    res.end();
+    return;
+  }
   if (parts[0] !== 'api') return serveStatic(ctx.options.webDir, url.pathname, method, res);
 
   const [, resource, name, action, ...rest] = parts;
@@ -167,6 +189,43 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   if (resource === 'notifications' && name === 'test' && action === undefined) {
     if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.testNotifications.execute());
+  }
+  // Cuentas de las plataformas configuradas desde la interfaz (app de escritorio).
+  if (resource === 'setup' && name === 'accounts') {
+    if (action === undefined && method === 'GET') return sendJson(res, 200, await app.accountSetup.get());
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    const body = await readJson(req);
+    const account = typeof body['account'] === 'string' ? body['account'] : '';
+    if (action === undefined) {
+      const values = body['values'];
+      if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'Falta el campo "values".');
+      return sendJson(res, 200, await app.accountSetup.save({ family: field(body, 'family'), account, values: values as Record<string, unknown> }));
+    }
+    if (action === 'remove') return sendJson(res, 200, await app.accountSetup.remove({ family: field(body, 'family'), account }));
+    throw new HttpError(404, 'Ruta no encontrada.');
+  }
+  if (resource === 'desktop') {
+    const desktop = ctx.options.desktop;
+    if (!desktop) throw new HttpError(404, 'Solo en la app de escritorio.');
+    if (name === undefined && method === 'GET') return sendJson(res, 200, { autostart: await desktop.autostart() });
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    if (name === 'autostart' && action === undefined) {
+      const enabled = (await readJson(req))['enabled'];
+      if (typeof enabled !== 'boolean') throw new HttpError(400, 'Falta el campo "enabled" (true o false).');
+      await desktop.setAutostart(enabled);
+      return sendJson(res, 200, { autostart: await desktop.autostart() });
+    }
+    if (name === 'open' && action === undefined) {
+      await desktop.openWindow();
+      return send(res, 204, 'text/plain; charset=utf-8', '');
+    }
+    if (name === 'quit' && action === undefined) {
+      send(res, 202, 'text/plain; charset=utf-8', '');
+      // Después de responder: la página puede mostrar que se ha cerrado.
+      setTimeout(() => desktop.quit(), 100);
+      return;
+    }
+    throw new HttpError(404, 'Ruta no encontrada.');
   }
   if (resource === 'settings' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');

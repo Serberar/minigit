@@ -11,6 +11,9 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/main.ts",
+    "desktop": "node src/desktop.ts",
+    "desktop:install": "node src/desktop.ts --install",
+    "desktop:uninstall": "node src/desktop.ts --uninstall",
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",

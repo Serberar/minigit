@@ -1,10 +1,10 @@
 import { createMinigit } from './bootstrap.ts';
+import { reconcileScheduler } from './runtime.ts';
 import { isLoopback, loadConfig } from './infrastructure/config/config.ts';
 import { acquireDataLock } from './infrastructure/config/data-lock.ts';
 import { createLogger } from './infrastructure/config/logger.ts';
 import { loadSecrets } from './infrastructure/config/secrets.ts';
 import { checkTools } from './infrastructure/config/tools.ts';
-import { ReconcileScheduler } from './infrastructure/in/scheduler/reconcile-scheduler.ts';
 import { builtInConnectors } from './infrastructure/out/connectors/connector-registry.ts';
 
 // Un error de configuración se muestra como un mensaje, sin la traza de Node.
@@ -41,21 +41,7 @@ try {
   }
 
   // Puesta al día periódica: reintentos, lo que llegó sin replicarse y cambios en las plataformas.
-  const scheduler = new ReconcileScheduler({
-    reconcile: app.reconcile,
-    intervalMs: config.reconcileMs,
-    pollEveryMs: config.pollMs,
-    onReport: (r) => {
-      const fields = { event: 'reconcile', retried: r.retried, synced: r.synced, pulled: r.pulled, errors: r.errors.length };
-      if (r.retried || r.synced || r.pulled) {
-        logger.info(`Puesta al día: ${r.retried} reintentos, ${r.synced} ramas replicadas, ${r.pulled} cambios traídos de las plataformas.`, fields);
-      } else {
-        logger.debug('Puesta al día sin cambios', fields);
-      }
-      for (const e of r.errors) logger.warn(`Aviso: ${e}`, { event: 'reconcile_error' });
-    },
-    onError: (error) => logger.error('La puesta al día falló', { event: 'reconcile_failed', error }),
-  });
+  const scheduler = reconcileScheduler(app, config, logger);
 
   server.on('error', (error: NodeJS.ErrnoException) =>
     abort(error.code === 'EADDRINUSE' ? `el puerto ${config.port} ya está en uso.` : error.message),
