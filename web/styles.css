@@ -897,3 +897,7 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--r
 .activity-icon.warn { background: var(--warn-bg); color: var(--warn); }
 .activity-icon.err { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 .nowrap { white-space: nowrap; }
+.group-title { margin: 18px 0 2px; display: flex; gap: 8px; align-items: baseline; }
+.remote-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.remote-badges a.badge { text-decoration: none; }
+.path { overflow-wrap: anywhere; }

@@ -20,6 +20,8 @@ import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUs
 import { RepositorySettingsUseCase } from './application/use-cases/repository-settings.ts';
 import { CollaboratorsUseCase } from './application/use-cases/collaborators.ts';
 import { IssuesUseCase } from './application/use-cases/issues.ts';
+import { LocalProjectsUseCase } from './application/use-cases/local-projects.ts';
+import { GitLocalWorkspace } from './infrastructure/out/git/local-workspace.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
@@ -179,6 +181,15 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
+    localProjects: new LocalProjectsUseCase({
+      enabled: isLoopback(config.host),
+      workspace: new GitLocalWorkspace(),
+      catalog,
+      repositories,
+      connectors,
+      clock,
+      roots: config.localRoots.length ? config.localRoots : null,
+    }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),

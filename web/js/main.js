@@ -5,6 +5,7 @@ import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
 import { accountRepositoriesPage, accountsPage } from './views/accounts.js';
 import { activityPage } from './views/activity.js';
+import { computerPage } from './views/computer.js';
 import { mirrorPage } from './views/mirror.js';
 import { panelPage } from './views/panel.js';
 import { mirrorsPage, newMirror } from './views/mirrors.js';
@@ -20,6 +21,7 @@ route('/espejos/:name/:tab/:arg', 'espejos', mirrorPage);
 route('/cuentas', 'cuentas', accountsPage);
 route('/cuentas/:platform', 'cuentas', accountRepositoriesPage);
 route('/actividad', 'actividad', activityPage);
+route('/equipo', 'equipo', computerPage);
 route('/ajustes', 'ajustes', settingsPage);
 
 /* ---------- Sesión ---------- */
@@ -40,6 +42,8 @@ async function showApp() {
   if (info) {
     $('#version').textContent = `Minigit ${info.version}`;
     $('#where').textContent = info.local ? 'En este equipo' : 'En el servidor';
+    // Lo que trabaja con este ordenador solo aparece con Minigit en local.
+    $('#sidebar a[data-section="equipo"]').hidden = !info.local;
   }
   if (!location.hash || location.hash === '#/') location.hash = afterLogin;
   await render();

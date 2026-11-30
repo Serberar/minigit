@@ -37,7 +37,7 @@ if (!browserPath) {
 const tmp = await mkdtemp(path.join(tmpdir(), 'minigit-ui-'));
 await writeFile(path.join(tmp, 'gitconfig'), '[user]\n\tname = Ana\n\temail = ana@example.invalid\n');
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(tmp, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' });
-const config = loadConfig({ MINIGIT_PORT: '4990', MINIGIT_DATA_DIR: 'data' }, tmp);
+const config = loadConfig({ MINIGIT_PORT: '4990', MINIGIT_DATA_DIR: 'data', MINIGIT_LOCAL_ROOTS: 'equipo' }, tmp);
 const secrets = await loadSecrets(config);
 // Conectores de prueba con una API simulada: sus repositorios son carpetas locales y crearlos crea una de verdad.
 const repoDir = (platform: string, owner: string, name: string) => path.join(tmp, 'r', platform, owner, `${name}.git`);
@@ -196,6 +196,9 @@ await app.pushChange.execute({ mirror: 'documentacion', branch: 'main', commit: 
 // Repositorios que ya existen en la cuenta de GitHub de prueba (uno con commits).
 for (const name of ['proyecto-antiguo', 'notas']) await git(tmp, 'init', '-q', '--bare', '--initial-branch=main', repoDir('github', 'ana', name));
 await git(work, 'push', '-q', repoDir('github', 'ana', 'proyecto-antiguo'), 'main');
+// Proyectos en "este equipo": un clon que hace push a Minigit y otro que va directo a una plataforma.
+await git(tmp, 'clone', '-q', repo, path.join(tmp, 'equipo', 'web-principal'));
+await git(tmp, 'clone', '-q', repoDir('github', 'ana', 'proyecto-antiguo'), path.join(tmp, 'equipo', 'trabajo', 'proyecto-antiguo'));
 
 /* ---------- Navegador ---------- */
 
@@ -354,6 +357,15 @@ if (await evaluate(`document.body.textContent.includes('El menú no se abre')`))
 await open('#/espejos/proyecto-antiguo/pull-requests');
 await shot('39-pull-requests');
 if (!(await evaluate(`document.body.textContent.includes('Nuevo diseño') && document.body.textContent.includes('Borrador')`))) problems.push('las pull requests no se muestran');
+// Este equipo: buscar proyectos y verlos agrupados.
+await open('#/equipo');
+if (await evaluate(`document.querySelector('#sidebar a[data-section="equipo"]').hidden`)) problems.push('el menú no muestra "Este equipo" en local');
+await evaluate(`document.querySelector('#scan').click()`);
+for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('proyectos encontrados ')`)); i++) await sleep(200);
+await settle();
+await shot('41-este-equipo');
+const groups = await evaluate(`[...document.querySelectorAll('.group-title')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
+if (JSON.stringify(groups) !== JSON.stringify(['Con Minigit 1', 'Sin Minigit 1'])) problems.push(`grupos de este equipo: ${JSON.stringify(groups)}`);
 // Actividad: lo hecho en el navegador aparece, y el filtro por tipo funciona.
 await open('#/actividad?espejo=proyecto-antiguo');
 await shot('40-actividad');

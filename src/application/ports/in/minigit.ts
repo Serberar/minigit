@@ -659,6 +659,43 @@ export interface ListActivity {
   execute(input: { mirror?: string | undefined; kind?: string | undefined; before?: string | undefined; limit?: number | undefined }): Promise<ActivityView>;
 }
 
+export interface LocalProjectView {
+  readonly path: string;
+  readonly name: string;
+  readonly branch: string | null;
+  readonly userName: string;
+  readonly userEmail: string;
+  readonly remotes: readonly {
+    readonly name: string;
+    readonly url: string;
+    // El espejo de Minigit al que apunta, si alguno.
+    readonly mirror: string | null;
+    // Las plataformas (cuentas) cuyo conector reconoce la dirección.
+    readonly platforms: readonly { readonly platform: string; readonly label: string }[];
+  }[];
+  // El primer espejo de Minigit al que apunta alguno de sus remotos.
+  readonly mirror: string | null;
+}
+
+export interface LocalProjectsView {
+  readonly status: 'idle' | 'scanning' | 'done' | 'failed';
+  readonly scanned: number;
+  readonly found: number;
+  readonly current: string;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly error: string | null;
+  readonly roots: readonly string[];
+  readonly projects: readonly LocalProjectView[];
+}
+
+// Los proyectos git de este ordenador (solo con Minigit en local).
+export interface LocalProjects {
+  get(): Promise<LocalProjectsView>;
+  // Empieza a buscar en el disco (si no estaba ya buscando) y devuelve el estado.
+  scan(): Promise<LocalProjectsView>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -675,6 +712,7 @@ export interface Minigit {
   readonly collaborators: Collaborators;
   readonly issues: Issues;
   readonly listActivity: ListActivity;
+  readonly localProjects: LocalProjects;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
   readonly previewRefDeletion: PreviewRefDeletion;

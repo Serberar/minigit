@@ -38,7 +38,7 @@ Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **comm
 
 ## Interfaz
 
-La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel, Espejos, Cuentas, Actividad y Ajustes, y cada espejo su página con pestañas (Ramas, Código, Commits, Etiquetas, Issues, Pull requests, Personas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
+La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel, Espejos, Cuentas, Este equipo (solo en local), Actividad y Ajustes, y cada espejo su página con pestañas (Ramas, Código, Commits, Etiquetas, Issues, Pull requests, Personas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
 
 - **Panel:** cuántas ramas hay sincronizadas, pendientes, en divergencia o sin replicar; lo que necesita atención con su acción a mano (reintentar, resolver, replicar); los últimos movimientos de todos los espejos y la última puesta al día. Se actualiza solo cada 30 segundos.
 - **Explorador del repositorio** (lo que hay en Minigit): carpetas y archivos de cualquier rama, etiqueta o commit, con números de línea y su README con formato (los enlaces a otros archivos funcionan; el HTML del README nunca se ejecuta); la historia por páginas, también la de una ruta; el detalle de cada commit con sus archivos y sus diferencias; las etiquetas. Los archivos binarios y los de Git LFS se descargan; los muy grandes se muestran solo al principio.
@@ -47,9 +47,10 @@ La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel
 - **Personas** (pestaña de cada espejo): quién tiene acceso en cada plataforma y con qué permiso, e invitaciones pendientes. Invitar a una persona en todas las plataformas a la vez, con su usuario de cada una (el primero se copia en las demás), y quitar acceso o cancelar invitaciones. Tres permisos comunes: lectura, escritura y administración (en GitLab, Reporter, Developer y Maintainer).
 - **Issues y pull requests** (pestañas de cada espejo): las de cada plataforma, abiertas o cerradas (las pull requests cerradas incluyen las fusionadas; en GitLab son las merge requests). Las issues se crean en la plataforma elegida y se cierran o reabren desde aquí; las pull requests se muestran (se crean y revisan en cada plataforma). No se sincronizan entre plataformas.
 - **Actividad:** todo lo que ha pasado, del más reciente al más antiguo: réplicas de cada rama (push, reintentos, migraciones, resoluciones), cambios en los espejos (altas, renombres, plataformas, ajustes), borrados, personas, issues e incidencias (avisos de plataformas que no se pudieron procesar...). Se filtra por espejo y por tipo, y cada entrada dice si salió bien, a medias o mal, con sus detalles. Se guardan las últimas 20.000 entradas (2.000 con almacenamiento JSON).
+- **Este equipo** (solo con Minigit funcionando en el propio ordenador; desplegado en un servidor no existe): busca los proyectos git del disco (los discos en Windows o la carpeta del usuario, o las carpetas de `MINIGIT_LOCAL_ROOTS`), sin entrar en las del sistema, ocultas o `node_modules`, y dice a qué apunta cada remoto: a un espejo de Minigit (por su dirección local o por HTTPS) o a una plataforma (y con qué cuenta puede ser). La búsqueda va en segundo plano con su progreso.
 - Búsqueda de espejos por nombre o repositorio y filtro por estado (divergencias, pendientes, sincronizados).
 - Tema claro, oscuro o el del sistema (en Ajustes, o con la tecla `t`).
-- Atajos de teclado: `/` buscar, `g p` panel, `g e` espejos, `g c` cuentas, `g v` actividad, `g a` ajustes, `n` nuevo espejo, `r` actualizar, `Esc` cerrar. La lista está en Ajustes.
+- Atajos de teclado: `/` buscar, `g p` panel, `g e` espejos, `g c` cuentas, `g q` este equipo, `g v` actividad, `g a` ajustes, `n` nuevo espejo, `r` actualizar, `Esc` cerrar. La lista está en Ajustes.
 - Se adapta al móvil (el menú se abre con el botón de arriba).
 - Sin dependencias ni compilación: módulos de JavaScript servidos tal cual, con una política de seguridad de contenido que solo permite código propio.
 
@@ -323,6 +324,8 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | POST | `/api/mirrors/:name/issue-state` | Cierra o reabre: `{ platform, number, state: "open" \| "closed" }` |
 | GET | `/api/mirrors/:name/pulls?state=open\|closed` | Pull requests (merge requests) de cada plataforma |
 | GET | `/api/activity?mirror=&kind=&before=&limit=` | Actividad (50 por página; `kind`: replication, mirror, sync, ref, people, issue o incident; `before`: el `next` de la página anterior) |
+| GET | `/api/local/projects` | Solo en local: estado de la búsqueda y proyectos de este equipo con lo que apunta cada remoto |
+| POST | `/api/local/scan` | Solo en local: empieza a buscar proyectos en el disco |
 | GET | `/api/accounts` | Cada conector con su cuenta (o el error de su token) |
 | GET | `/api/accounts/:plataforma/repositories` | Repositorios de la cuenta y el espejo que ya usa cada uno |
 | POST | `/api/accounts/:plataforma/adopt` | Convierte en espejo un repositorio que ya existe: `{ remote, name, private, description?, targets: [{ platform, owner? }] }` |

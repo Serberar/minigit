@@ -24,6 +24,8 @@ export interface Config {
   readonly email: EmailConfig | null;
   // Dónde se guardan los espejos y el estado: SQLite (por defecto) o los archivos JSON de antes.
   readonly storage: 'sqlite' | 'json';
+  // Dónde buscar proyectos en este equipo (solo en local); vacío: los discos o la carpeta del usuario.
+  readonly localRoots: readonly string[];
   // Registro: formato (json para la plataforma de despliegue, text para una terminal) y nivel mínimo.
   readonly logFormat: 'json' | 'text';
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -153,6 +155,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
     maxPushBytes: Math.round(maxPushMb * 1024 * 1024),
     trustProxy: ['1', 'true', 'yes', 'si', 'sí'].includes((env['MINIGIT_TRUST_PROXY'] ?? '').trim().toLowerCase()),
     storage: oneOf(env, 'MINIGIT_STORAGE', ['sqlite', 'json'], 'sqlite'),
+    localRoots: (env['MINIGIT_LOCAL_ROOTS'] ?? '').split(/[;,]/).map((r) => r.trim()).filter(Boolean).map((r) => path.resolve(cwd, r)),
     logFormat: oneOf(env, 'MINIGIT_LOG_FORMAT', ['json', 'text'], env['NODE_ENV'] === 'production' ? 'json' : 'text'),
     logLevel: oneOf(env, 'MINIGIT_LOG_LEVEL', ['debug', 'info', 'warn', 'error'], 'info'),
     apiToken,

@@ -170,6 +170,12 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, ctx.options.info ?? { version: '', local: false, publicUrl: null, storage: '' });
   }
+  // Este equipo (solo con Minigit en local): GET el estado y los proyectos encontrados; POST /scan busca.
+  if (resource === 'local') {
+    if (name === 'projects' && action === undefined && method === 'GET') return sendJson(res, 200, await app.localProjects.get());
+    if (name === 'scan' && action === undefined && method === 'POST') return sendJson(res, 202, await app.localProjects.scan());
+    throw new HttpError(404, 'Ruta no encontrada.');
+  }
   if (resource === 'activity' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     const q = url.searchParams;

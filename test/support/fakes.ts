@@ -1,3 +1,4 @@
+import type { LocalProject, LocalWorkspace, ScanProgress } from '../../src/application/ports/out/local-workspace.ts';
 import type { ActivityEntry, ActivityLog } from '../../src/application/ports/out/activity-log.ts';
 import { ListActivityUseCase, withActivity } from '../../src/application/activity.ts';
 import type { RepositoryBrowser } from '../../src/application/ports/out/repository-browser.ts';
@@ -25,6 +26,7 @@ import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUs
 import { RepositorySettingsUseCase } from '../../src/application/use-cases/repository-settings.ts';
 import { CollaboratorsUseCase } from '../../src/application/use-cases/collaborators.ts';
 import { IssuesUseCase } from '../../src/application/use-cases/issues.ts';
+import { LocalProjectsUseCase } from '../../src/application/use-cases/local-projects.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
@@ -475,6 +477,26 @@ export class MemoryActivityLog implements ActivityLog {
   }
 }
 
+// Disco de prueba: carpetas con proyectos y lo que tiene cada uno.
+export class MemoryWorkspace implements LocalWorkspace {
+  readonly projects = new Map<string, LocalProject>();
+  readonly scans: string[][] = [];
+  defaultRoots() {
+    return ['/'];
+  }
+  async scan(roots: readonly string[], _maxDepth: number, onProgress?: (p: ScanProgress) => void) {
+    this.scans.push([...roots]);
+    onProgress?.({ scanned: this.projects.size, found: this.projects.size, current: '/' });
+    return [...this.projects.keys()];
+  }
+  async inspect(dir: string) {
+    return this.projects.get(dir) ?? null;
+  }
+  add(dir: string, remotes: Record<string, string>, branch: string | null = 'main') {
+    this.projects.set(dir, { path: dir, name: dir.split('/').pop()!, remotes: Object.entries(remotes).map(([name, url]) => ({ name, url })), branch, userName: 'Ana', userEmail: 'ana@x' });
+  }
+}
+
 export class FixedClock implements Clock {
   current = new Date('2026-01-01T10:00:00Z');
   now() {
@@ -520,6 +542,7 @@ export function createTestApp() {
   const createMirror = new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl });
   const migrateMirror = new MigrateMirrorUseCase(sync);
   const activity = new MemoryActivityLog();
+  const workspace = new MemoryWorkspace();
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -546,6 +569,7 @@ export function createTestApp() {
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
+    localProjects: new LocalProjectsUseCase({ enabled: true, workspace, catalog, repositories, connectors, clock, roots: ['/disco'] }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
@@ -555,5 +579,5 @@ export function createTestApp() {
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   const app = withActivity(raw, activity, clock, connectors);
-  return { app, activity, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
+  return { app, activity, workspace, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }
