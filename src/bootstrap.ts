@@ -25,6 +25,7 @@ import { GitLocalWorkspace } from './infrastructure/out/git/local-workspace.ts';
 import { LocalIdentityUseCase } from './application/use-cases/local-identity.ts';
 import { GitLocalIdentity, type GitLocalIdentityOptions } from './infrastructure/out/git/local-identity.ts';
 import { hostname } from 'node:os';
+import { runGit } from './infrastructure/out/git/run-git.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
@@ -208,6 +209,28 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: connectors, repositories, lock }),
   };
   const app = withActivity(raw, activity, clock, connectors);
+  const startedAt = new Date().toISOString();
+  const health = diskHealth(config.dataDir);
+  let gitVersion: Promise<string> | null = null;
+  // Lo que la página de Ajustes muestra de la instalación. Nunca contraseñas ni tokens.
+  const settings = async () => ({
+    version: VERSION,
+    local,
+    startedAt,
+    node: process.version,
+    git: await (gitVersion ??= runGit(['--version']).then((r) => r.stdout.trim().replace(/^git version /, ''))),
+    serverUrl: config.serverUrl,
+    publicUrl: config.publicUrl,
+    dataDir: config.dataDir,
+    storage: config.storage,
+    diskHealthy: await health(),
+    reconcile: { everySeconds: config.reconcileMs / 1000, pollMinutes: config.pollMs / 60_000, last: app.reconcile.lastRun() },
+    email: config.email ? { host: config.email.host, port: config.email.port, secure: config.email.secure, from: config.email.from, to: config.email.to } : null,
+    token: { source: secrets.apiTokenFile ? 'file' : 'env', file: secrets.apiTokenFile },
+    limits: { maxPushBytes: config.maxPushBytes, gitTimeoutSeconds: config.gitTimeoutMs / 1000 },
+    log: { format: config.logFormat, level: config.logLevel },
+    localRoots: config.localRoots,
+  });
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({
     app,
@@ -216,7 +239,8 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     allowedHosts: config.allowedHosts,
     trustProxy: config.trustProxy,
     git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes, baseUrl },
-    health: diskHealth(config.dataDir),
+    health,
+    settings,
     info: { version: VERSION, local: isLoopback(config.host), publicUrl: config.publicUrl, storage: config.storage },
     logError: (error: unknown) => logger.error('Error interno', { event: 'internal_error', error }),
     // Las comprobaciones de salud de la plataforma llegan cada pocos segundos: solo en el nivel debug.

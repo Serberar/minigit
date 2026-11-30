@@ -85,6 +85,23 @@ describe('interfaz web', () => {
     assert.deepEqual(info, { version: pkg.version, local: true, publicUrl: null, storage: 'sqlite' });
   });
 
+  it('/api/settings da los detalles de la instalación sin ningún secreto; /api/reconcile pone al día', async () => {
+    const auth = { headers: { Authorization: `Bearer ${secrets.apiToken}` } };
+    assert.equal((await fetch(`${base}/api/settings`)).status, 401);
+    const res = await fetch(`${base}/api/settings`, auth);
+    const text = await res.text();
+    const s = JSON.parse(text) as Record<string, any>;
+    assert.equal(s['storage'], 'sqlite');
+    assert.equal(s['diskHealthy'], true);
+    assert.match(String(s['git']), /^\d+\.\d+/);
+    assert.deepEqual(s['token'], { source: 'file', file: secrets.apiTokenFile });
+    assert.deepEqual([s['reconcile'].everySeconds, s['reconcile'].pollMinutes, s['reconcile'].last], [60, 10, null]);
+    for (const secret of [secrets.apiToken, secrets.hookToken]) assert.ok(!text.includes(secret), 'sin tokens');
+    const run = (await (await fetch(`${base}/api/reconcile`, { method: 'POST', ...auth, headers: { ...auth.headers, Origin: base } })).json()) as Record<string, unknown>;
+    assert.equal(run['pollPlatforms'], true);
+    assert.equal((await (await fetch(`${base}/api/settings`, auth)).json() as any).reconcile.last.at, run['at']);
+  });
+
   it('la interfaz no nombra ninguna plataforma concreta: los nombres llegan de los conectores', () => {
     const files = ['index.html', ...readdirSync(path.join(WEB_DIR, 'js'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.js')).map((f) => `js/${f}`)];
     for (const f of files) assert.doesNotMatch(readFileSync(path.join(WEB_DIR, f), 'utf8'), /github|gitlab|forgejo|codeberg/i, f);

@@ -24,6 +24,8 @@ export interface HttpServerOptions {
   readonly health?: () => Promise<boolean>;
   // Datos de la instalación para la interfaz (GET /api/info).
   readonly info?: ServerInfo;
+  // Detalles de la instalación para la página de Ajustes (GET /api/settings).
+  readonly settings?: () => Promise<unknown>;
 }
 
 export interface ServerInfo {
@@ -165,6 +167,17 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   if (resource === 'notifications' && name === 'test' && action === undefined) {
     if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.testNotifications.execute());
+  }
+  if (resource === 'settings' && name === undefined) {
+    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+    if (!ctx.options.settings) throw new HttpError(404, 'No disponible.');
+    return sendJson(res, 200, await ctx.options.settings());
+  }
+  // Puesta al día ahora, consultando también las plataformas: devuelve la vuelta terminada.
+  if (resource === 'reconcile' && name === undefined) {
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    await app.reconcile.execute({ pollPlatforms: true });
+    return sendJson(res, 200, app.reconcile.lastRun());
   }
   if (resource === 'info' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');

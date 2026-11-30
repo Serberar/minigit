@@ -34,6 +34,12 @@ describe('puesta al día periódica', () => {
     assert.equal(t.git.calls.length, 0);
   });
 
+  it('una vuelta pedida mientras otra está en marcha espera a esa en lugar de empezar otra', async () => {
+    const [a, b] = await Promise.all([reconcile(true), reconcile(false)]);
+    assert.equal(a, b, 'el mismo informe');
+    assert.equal(t.app.reconcile.lastRun()!.pollPlatforms, true);
+  });
+
   it('reintenta un pendiente solo cuando le toca, con espera creciente', async () => {
     t.repositories.parents.set(SHA_B, SHA_A);
     t.repositories.heads.set('main', SHA_B);

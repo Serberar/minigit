@@ -36,7 +36,17 @@ export class ReconcileUseCase implements Reconcile {
     this.#deps = deps;
   }
 
-  async execute(input: { pollPlatforms: boolean }): Promise<ReconcileReport> {
+  #running: Promise<ReconcileReport> | null = null;
+
+  // Si ya hay una vuelta en marcha (la periódica o una pedida a mano), se espera a esa en lugar de empezar otra.
+  execute(input: { pollPlatforms: boolean }): Promise<ReconcileReport> {
+    this.#running ??= this.#run(input).finally(() => {
+      this.#running = null;
+    });
+    return this.#running;
+  }
+
+  async #run(input: { pollPlatforms: boolean }): Promise<ReconcileReport> {
     const report = { retried: 0, synced: 0, pulled: 0, errors: [] as string[] };
     for (const mirror of await this.#deps.catalog.list()) {
       try {

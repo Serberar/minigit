@@ -427,6 +427,14 @@ for (let i = 0; i < 30 && !uploadedKeys.length; i++) await sleep(200);
 if (!uploadedKeys.some((k) => k.startsWith('github:Minigit trabajo') && k.endsWith(':ssh-ed25519'))) problems.push(`la clave no se subió: ${JSON.stringify(uploadedKeys)}`);
 await settle();
 await shot('44-identidad');
+// Ajustes: conectores con su estado y poner al día a mano.
+await open('#/ajustes');
+if ((await evaluate(`document.querySelectorAll('.badge.ok').length`)) < 4) problems.push('ajustes: no se ven los conectores con credenciales y el disco');
+await evaluate(`document.querySelector('[data-action="reconcile"]').click()`);
+for (let i = 0; i < 50 && !(await evaluate(`document.querySelector('#reconcile-facts').textContent.includes('reintentos')`)); i++) await sleep(200);
+if (!(await evaluate(`document.querySelector('#reconcile-facts').textContent.includes('reintentos')`))) problems.push('ajustes: "Poner al día ahora" no muestra la vuelta');
+await settle();
+await shot('05b-ajustes-al-dia');
 // Actividad: lo hecho en el navegador aparece, y el filtro por tipo funciona.
 await open('#/actividad?espejo=proyecto-antiguo');
 await shot('40-actividad');
