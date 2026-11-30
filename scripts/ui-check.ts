@@ -39,12 +39,50 @@ await writeFile(path.join(tmp, 'gitconfig'), '[user]\n\tname = Ana\n\temail = an
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(tmp, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' });
 const config = loadConfig({ MINIGIT_PORT: '4990', MINIGIT_DATA_DIR: 'data' }, tmp);
 const secrets = await loadSecrets(config);
+// Conectores de prueba con una API simulada: sus repositorios son carpetas locales y crearlos crea una de verdad.
+const repoDir = (platform: string, owner: string, name: string) => path.join(tmp, 'r', platform, owner, `${name}.git`);
+const apiFor = (platform: string) => ({
+  account: async () => ({ login: 'ana', name: 'Ana García' }),
+  listRepositories: async () => {
+    const dir = path.join(tmp, 'r', platform, 'ana');
+    const { readdirSync } = await import('node:fs');
+    return (existsSync(dir) ? readdirSync(dir) : [])
+      .filter((n) => n.endsWith('.git'))
+      .map((n, i) => ({
+        fullName: `ana/${n.slice(0, -4)}`,
+        name: n.slice(0, -4),
+        owner: 'ana',
+        private: i % 2 === 0,
+        description: i === 0 ? 'Un repositorio que ya existía' : '',
+        remote: path.join(dir, n),
+        webUrl: '',
+        updatedAt: new Date(Date.now() - i * 86_400_000).toISOString(),
+        defaultBranch: 'main',
+        archived: false,
+      }));
+  },
+  createRepository: async (r: { owner: string | null; name: string }) => {
+    const p = repoDir(platform, r.owner ?? 'ana', r.name);
+    const created = !existsSync(p);
+    if (created) await runGit(['init', '-q', '--bare', '--initial-branch=main', p]);
+    return { remote: p, created };
+  },
+  ensureWebhook: async () => 'created' as const,
+  removeWebhook: async () => 'absent' as const,
+});
+class ApiConnector extends LocalConnector {
+  override readonly api;
+  constructor(id: string, label: string) {
+    super(id, label);
+    this.api = apiFor(id) as never;
+  }
+}
 const minigit = createMinigit({
   config,
   secrets,
   gitProtocols: ['file'],
   logger: createLogger({ format: 'text', level: 'error', write: () => undefined }),
-  connectors: [new LocalConnector('github', 'GitHub'), new LocalConnector('gitlab', 'GitLab'), new LocalConnector('forgejo', 'Forgejo')],
+  connectors: [new ApiConnector('github', 'GitHub'), new ApiConnector('gitlab', 'GitLab'), new LocalConnector('forgejo', 'Forgejo')],
 });
 await new Promise<void>((r) => minigit.server.listen(4990, '127.0.0.1', r));
 const base = 'http://127.0.0.1:4990';
@@ -120,6 +158,10 @@ await rm(path.join(tmp, 'r', 'documentacion-gl.git'), { recursive: true, force: 
 await git(work, 'push', '-q', repo2, 'main');
 await new Promise((r) => setTimeout(r, 1500));
 await app.pushChange.execute({ mirror: 'documentacion', branch: 'main', commit: (await git(repo2, 'rev-parse', 'refs/heads/main')).stdout.trim() });
+
+// Repositorios que ya existen en la cuenta de GitHub de prueba (uno con commits).
+for (const name of ['proyecto-antiguo', 'notas']) await git(tmp, 'init', '-q', '--bare', '--initial-branch=main', repoDir('github', 'ana', name));
+await git(work, 'push', '-q', repoDir('github', 'ana', 'proyecto-antiguo'), 'main');
 
 /* ---------- Navegador ---------- */
 
@@ -202,6 +244,7 @@ const pages: [string, string][] = [
   ['04-espejo-vacio', '#/espejos/herramientas'],
   ['04b-espejo-pendiente', '#/espejos/documentacion'],
   ['05-ajustes', '#/ajustes'],
+  ['06-cuentas', '#/cuentas'],
   ['30-codigo', '#/espejos/web-principal/codigo'],
   ['31-archivo', '#/espejos/web-principal/codigo?ref=main&path=src/app.ts&archivo=1'],
   ['32-commits', '#/espejos/web-principal/commits'],
@@ -228,6 +271,24 @@ else {
   await open(firstCommit);
   await shot('33-commit');
   if (!(await evaluate(`document.querySelectorAll('.diff-file').length > 0`))) problems.push('el detalle del commit no muestra archivos');
+}
+// Cuentas: los repositorios de una y convertir uno en espejo.
+await open('#/cuentas/github');
+await shot('07-cuenta-repositorios');
+const adoptButton = await evaluate(`[...document.querySelectorAll('#repo-list li')].findIndex((li) => li.textContent.includes('proyecto-antiguo'))`);
+if (adoptButton < 0) problems.push('la cuenta no muestra el repositorio proyecto-antiguo');
+else {
+  await evaluate(`document.querySelectorAll('#repo-list li')[${adoptButton}].querySelector('[data-adopt]').click()`);
+  await sleep(500);
+  await shot('08-convertir-en-espejo');
+  await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+  for (let i = 0; i < 50 && !(await evaluate(`location.hash.startsWith('#/espejos/proyecto-antiguo')`)); i++) await sleep(200);
+  await settle();
+  await shot('09-espejo-convertido');
+  const status = await evaluate(`document.querySelector('.repo-head .badge')?.textContent`);
+  if (status !== 'Sincronizado') problems.push(`el espejo convertido no está sincronizado: ${status}`);
+  const copied = existsSync(repoDir('gitlab', 'ana', 'proyecto-antiguo')) && (await git(repoDir('gitlab', 'ana', 'proyecto-antiguo'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code === 0;
+  if (!copied) problems.push('la rama main no llegó al repositorio creado en GitLab');
 }
 // Ventana de nuevo espejo con el atajo "n".
 await open('#/espejos');

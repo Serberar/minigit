@@ -1,5 +1,6 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions } from './rest.ts';
+import type { AccountInfo, RemoteRepository } from '../../../../application/ports/out/platform-api.ts';
+import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Repo {
   clone_url: string;
@@ -20,6 +21,28 @@ export class ForgejoApi implements PlatformApiClient {
       label: 'Forgejo',
       headers: { Authorization: `token ${options.token}`, Accept: 'application/json' },
     };
+  }
+
+  async account(): Promise<AccountInfo> {
+    const user = await rest<{ login: string; full_name: string | null }>(this.#options, 'GET', '/user');
+    return { login: user.login, name: text(user.full_name) || user.login };
+  }
+
+  // GET /user/repos (páginas de 50, el máximo habitual de Forgejo).
+  async listRepositories(limit: number): Promise<RemoteRepository[]> {
+    const repos = await restList<Record<string, any>>(this.#options, '/user/repos?limit=50', limit);
+    return repos.map((r) => ({
+      fullName: text(r['full_name']),
+      name: text(r['name']),
+      owner: text(r['owner']?.login),
+      private: r['private'] === true,
+      description: text(r['description']),
+      remote: text(r['clone_url']),
+      webUrl: text(r['html_url']),
+      updatedAt: text(r['updated_at']),
+      defaultBranch: text(r['default_branch']) || null,
+      archived: r['archived'] === true,
+    }));
   }
 
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {

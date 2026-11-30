@@ -1,5 +1,6 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions } from './rest.ts';
+import type { AccountInfo, RemoteRepository } from '../../../../application/ports/out/platform-api.ts';
+import { ApiError, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
 
 interface Repo {
   clone_url: string;
@@ -24,6 +25,28 @@ export class GithubApi implements PlatformApiClient {
         'X-GitHub-Api-Version': '2026-03-10',
       },
     };
+  }
+
+  async account(): Promise<AccountInfo> {
+    const user = await rest<{ login: string; name: string | null }>(this.#options, 'GET', '/user');
+    return { login: user.login, name: text(user.name) || user.login };
+  }
+
+  // GET /user/repos: los propios, en los que colabora y los de sus organizaciones; los más recientes primero.
+  async listRepositories(limit: number): Promise<RemoteRepository[]> {
+    const repos = await restList<Record<string, any>>(this.#options, '/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member', limit);
+    return repos.map((r) => ({
+      fullName: text(r['full_name']),
+      name: text(r['name']),
+      owner: text(r['owner']?.login),
+      private: r['private'] === true,
+      description: text(r['description']),
+      remote: text(r['clone_url']),
+      webUrl: text(r['html_url']),
+      updatedAt: text(r['updated_at']),
+      defaultBranch: text(r['default_branch']) || null,
+      archived: r['archived'] === true,
+    }));
   }
 
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {

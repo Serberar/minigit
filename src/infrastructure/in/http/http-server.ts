@@ -174,6 +174,45 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.getOverview.execute());
   }
+  // Cuentas: GET /api/accounts, GET /api/accounts/:plataforma/repositories, POST /api/accounts/:plataforma/adopt.
+  if (resource === 'accounts') {
+    if (name === undefined) {
+      if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+      return sendJson(res, 200, await app.listAccounts.execute());
+    }
+    if (action === 'repositories' && rest.length === 0) {
+      if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+      return sendJson(res, 200, await app.listPlatformRepositories.execute({ platform: name }));
+    }
+    if (action === 'adopt' && rest.length === 0) {
+      if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+      const body = await readJson(req);
+      const list = body['targets'];
+      if (!Array.isArray(list)) throw new HttpError(400, 'Falta el campo "targets" (lista de plataformas).');
+      if (typeof body['private'] !== 'boolean') throw new HttpError(400, 'Falta el campo "private" (true o false).');
+      const description = body['description'];
+      if (description !== undefined && typeof description !== 'string') throw new HttpError(400, 'El campo "description" debe ser texto.');
+      return sendJson(
+        res,
+        201,
+        await app.adoptRepository.execute({
+          platform: name,
+          remote: field(body, 'remote'),
+          name: field(body, 'name'),
+          private: body['private'],
+          description,
+          targets: list.map((item: unknown) => {
+            if (typeof item !== 'object' || item === null) throw new HttpError(400, 'Cada plataforma debe ser un objeto.');
+            const t = item as Record<string, unknown>;
+            const owner = t['owner'];
+            if (owner !== undefined && typeof owner !== 'string') throw new HttpError(400, 'El campo "owner" debe ser texto.');
+            return { platform: field(t, 'platform'), owner };
+          }),
+        }),
+      );
+    }
+    throw new HttpError(404, 'Ruta no encontrada.');
+  }
   if (resource === 'connectors' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.listConnectors.execute());

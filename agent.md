@@ -46,7 +46,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/application/webhooks.test.ts](test/application/webhooks.test.ts) | Avisos de las plataformas con dobles: avance, sin bucles, divergencia, plataforma por detrás, rama nueva, push a la vez, borrados, firmas falsas, etiquetas |
 | [test/infrastructure/webhooks-e2e.test.ts](test/infrastructure/webhooks-e2e.test.ts) | Lo mismo con git real; ramas internas invisibles al clonar; las firmas falsas no bloquean los avisos legítimos |
 | [test/application/automation.test.ts](test/application/automation.test.ts) | Alta automática y webhooks por API con dobles: reutiliza lo existente, un fallo no registra nada, validaciones, sin dirección pública |
-| [test/infrastructure/platform-apis.test.ts](test/infrastructure/platform-apis.test.ts) | Clientes de las API de GitHub, GitLab y Forgejo contra servidores que las imitan: rutas, cabeceras, cuerpos, "ya existe", actualizar sin perder el secreto, subgrupos, token oculto, sin redirecciones |
+| [test/infrastructure/platform-apis.test.ts](test/infrastructure/platform-apis.test.ts) | Clientes de las API de GitHub, GitLab y Forgejo contra servidores que las imitan: rutas, cabeceras, cuerpos, "ya existe", actualizar sin perder el secreto, subgrupos, token oculto, sin redirecciones; cuenta y listados por páginas (Link y x-next-page), límite, una página siguiente de otro sitio no se sigue |
 | [test/infrastructure/automation-e2e.test.ts](test/infrastructure/automation-e2e.test.ts) | Alta automática de punta a punta con los conectores de producción y API imitadas |
 | [test/application/manage.test.ts](test/application/manage.test.ts) | Editar plataformas (añadir, quitar, cambiar), renombrar y borrar con dobles; reintento tras quitar una plataforma |
 | [test/infrastructure/manage-e2e.test.ts](test/infrastructure/manage-e2e.test.ts) | Lo mismo con git real: la plataforma nueva recibe las ramas, push tras renombrar, borrar deja las plataformas intactas |
@@ -66,6 +66,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/application/explore.test.ts](test/application/explore.test.ts) | Explorador con dobles: rama por defecto, README, páginas y ruta, rutas que salen del repositorio o con caracteres raros y ramas con forma de opción rechazadas sin llegar a git, lo que no existe |
 | [test/infrastructure/explore-e2e.test.ts](test/infrastructure/explore-e2e.test.ts) | Explorador con git real y la API: etiquetas anotadas, historia por rama, ruta y página, commits con renombrados, binarios, el primero y fusiones, carpetas con README (también LEEME), texto, binario, grande y Git LFS, descarga como adjunto, errores 400/404 |
 | [test/infrastructure/markdown.test.ts](test/infrastructure/markdown.test.ts) | Markdown de los README: formato, ningún HTML ni enlace peligroso (javascript:, data:, atributos), enlaces relativos |
+| [test/application/accounts.test.ts](test/application/accounts.test.ts) | Cuentas con dobles: cuenta de cada conector y token que falla, repositorios con el espejo que los usa (sin los que el conector no acepta), sin token o conector desconocido, convertir en espejo (no crea el existente, migra desde él) y sus rechazos |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -122,7 +123,7 @@ Objetivo: que Minigit haga todo lo que hace GitHub Swap y más. Decisiones: lo q
 1. Hecho. Interfaz nueva: navegación (Panel, Espejos, Cuentas, Este equipo, Actividad, Ajustes), estilo de GitHub Swap, modo oscuro, búsqueda y filtros, accesible con teclado.
 2. Hecho. Panel: resumen de todos los espejos (sincronizados, pendientes, divergencias), última puesta al día, avisos.
 3. Hecho. Explorador del repositorio de cada espejo: ramas, etiquetas, commits por rama, detalle de un commit con sus cambios, archivos y README.
-4. Cuentas: cada conector con su estado, sus repositorios por la API y "convertir en espejo" un repositorio que ya existe (crea los demás y hace la primera migración).
+4. Hecho. Cuentas: cada conector con su estado, sus repositorios por la API y "convertir en espejo" un repositorio que ya existe (crea los demás y hace la primera migración).
 5. Ajustes del repositorio en todas las plataformas: visibilidad, descripción, nombre, archivar, rama por defecto.
 6. Colaboradores por plataforma: ver, invitar, quitar, cancelar invitaciones.
 7. Issues por plataforma: ver, crear, cerrar y reabrir. Pull requests de cada plataforma (solo lectura).

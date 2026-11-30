@@ -13,6 +13,27 @@ export interface CreatedRepository {
   readonly created: boolean;
 }
 
+// Un repositorio de la cuenta, tal como lo da la API de la plataforma.
+export interface RemoteRepository {
+  // Ruta completa (propietario/nombre, con subgrupos si los hay).
+  readonly fullName: string;
+  readonly name: string;
+  readonly owner: string;
+  readonly private: boolean;
+  readonly description: string;
+  // Dirección HTTPS para git.
+  readonly remote: string;
+  readonly webUrl: string;
+  readonly updatedAt: string;
+  readonly defaultBranch: string | null;
+  readonly archived: boolean;
+}
+
+export interface AccountInfo {
+  readonly login: string;
+  readonly name: string;
+}
+
 export interface WebhookRequest {
   readonly remote: string;
   readonly url: string;
@@ -24,6 +45,10 @@ export interface WebhookRequest {
 export interface PlatformApi {
   // Si el conector de la plataforma puede usar su API (tiene credenciales).
   canAutomate(platform: string): boolean;
+  // La cuenta del token.
+  account(platform: string): Promise<AccountInfo>;
+  // Los repositorios a los que tiene acceso la cuenta (los más recientes primero, como mucho `limit`).
+  listRepositories(platform: string, limit: number): Promise<RemoteRepository[]>;
   // Crea el repositorio; si ya existe, devuelve el existente.
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository>;
   // Crea el webhook de push del repositorio, o actualiza el que ya apunta a esa dirección.

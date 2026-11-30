@@ -13,7 +13,7 @@ interface Seen {
   headers: IncomingMessage['headers'];
   body: any;
 }
-type Reply = [number, unknown] | ((seen: Seen) => [number, unknown]);
+type Reply = [number, unknown, Record<string, string>?] | ((seen: Seen) => [number, unknown, Record<string, string>?]);
 
 describe('clientes de las API de las plataformas', () => {
   let server: Server;
@@ -29,13 +29,13 @@ describe('clientes de las API de las plataformas', () => {
         const entry: Seen = { method: req.method ?? '', path: req.url ?? '', headers: req.headers, body: text ? JSON.parse(text) : null };
         seen.push(entry);
         const route = routes[`${entry.method} ${entry.path}`];
-        const [status, body] = typeof route === 'function' ? route(entry) : (route ?? [404, { message: 'Not Found' }]);
+        const [status, body, extra] = typeof route === 'function' ? route(entry) : (route ?? [404, { message: 'Not Found' }]);
         if (status === 302) {
           res.writeHead(302, { Location: 'http://atacante.example/' });
           res.end();
           return;
         }
-        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.writeHead(status, { 'Content-Type': 'application/json', ...(extra ?? {}) });
         res.end(JSON.stringify(body));
       });
     });
@@ -171,6 +171,78 @@ describe('clientes de las API de las plataformas', () => {
       seen.length = 0;
       routes = { 'GET /repos/yo/nuevo/hooks': [200, [{ id: 3, config: { url: hook.url } }]], 'PATCH /repos/yo/nuevo/hooks/3': [200, { id: 3 }] };
       assert.equal(await api().ensureWebhook({ ...hook, remote }), 'updated');
+    });
+  });
+
+  // Cuentas y listados de repositorios, con páginas.
+  describe('cuentas y repositorios', () => {
+    it('GitHub: la cuenta y todos los repositorios siguiendo la cabecera Link', async () => {
+      routes = {
+        'GET /user': [200, { login: 'yo', name: 'Yo Mismo' }],
+        'GET /user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member': [
+          200,
+          [{ full_name: 'yo/a', name: 'a', owner: { login: 'yo' }, private: true, description: null, clone_url: 'https://github.com/yo/a.git', html_url: 'https://github.com/yo/a', updated_at: '2026-01-02T00:00:00Z', default_branch: 'main', archived: false }],
+          { Link: `<${base}/user/repos?page=2>; rel="next", <${base}/user/repos?page=2>; rel="last"` },
+        ],
+        'GET /user/repos?page=2': [200, [{ full_name: 'org/b', name: 'b', owner: { login: 'org' }, private: false, description: 'B', clone_url: 'https://github.com/org/b.git', html_url: 'https://github.com/org/b', updated_at: '2026-01-01T00:00:00Z', default_branch: 'master', archived: true }]],
+      };
+      const gh = new GithubApi({ base, token: 'gh-token' });
+      assert.deepEqual(await gh.account(), { login: 'yo', name: 'Yo Mismo' });
+      const repos = await gh.listRepositories(100);
+      assert.deepEqual(repos.map((r) => [r.fullName, r.owner, r.private, r.remote, r.archived]), [
+        ['yo/a', 'yo', true, 'https://github.com/yo/a.git', false],
+        ['org/b', 'org', false, 'https://github.com/org/b.git', true],
+      ]);
+      assert.equal(seen.filter((x) => x.path.startsWith('/user/repos')).every((x) => x.headers.authorization === 'Bearer gh-token'), true);
+    });
+
+    it('no sigue una página siguiente de otro sitio (el token no sale de la API)', async () => {
+      routes = {
+        'GET /user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member': [200, [], { Link: '<http://atacante.example/robar?page=2>; rel="next"' }],
+      };
+      assert.deepEqual(await new GithubApi({ base, token: 'gh-token' }).listRepositories(100), []);
+      assert.equal(seen.length, 1);
+    });
+
+    it('respeta el límite aunque haya más páginas', async () => {
+      const page = Array.from({ length: 3 }, (_, i) => ({ full_name: `yo/r${i}`, name: `r${i}`, owner: { login: 'yo' }, clone_url: `https://github.com/yo/r${i}.git` }));
+      routes = {
+        'GET /user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member': [200, page, { Link: `<${base}/user/repos?page=2>; rel="next"` }],
+        'GET /user/repos?page=2': [200, page, { Link: `<${base}/user/repos?page=3>; rel="next"` }],
+      };
+      assert.equal((await new GithubApi({ base, token: 'gh-token' }).listRepositories(2)).length, 2);
+      assert.equal(seen.length, 1, 'no pide más páginas de las necesarias');
+    });
+
+    it('GitLab: la cuenta y los proyectos de los que es miembro, con x-next-page', async () => {
+      routes = {
+        'GET /user': [200, { username: 'yo', name: 'Yo' }],
+        'GET /projects?membership=true&order_by=last_activity_at&sort=desc&per_page=100': [
+          200,
+          [{ path_with_namespace: 'grupo/sub/p', path: 'p', namespace: { full_path: 'grupo/sub' }, visibility: 'internal', description: '', http_url_to_repo: 'https://gitlab.com/grupo/sub/p.git', web_url: 'https://gitlab.com/grupo/sub/p', last_activity_at: '2026-01-01T00:00:00Z', default_branch: 'main', archived: false }],
+          { 'x-next-page': '2' },
+        ],
+        'GET /projects?membership=true&order_by=last_activity_at&sort=desc&per_page=100&page=2': [200, [{ path_with_namespace: 'yo/q', path: 'q', namespace: { full_path: 'yo' }, visibility: 'public', http_url_to_repo: 'https://gitlab.com/yo/q.git' }], { 'x-next-page': '' }],
+      };
+      const gl = new GitlabApi({ base, token: 'gl-token' });
+      assert.deepEqual(await gl.account(), { login: 'yo', name: 'Yo' });
+      const repos = await gl.listRepositories(100);
+      assert.deepEqual(repos.map((r) => [r.fullName, r.owner, r.private]), [
+        ['grupo/sub/p', 'grupo/sub', true],
+        ['yo/q', 'yo', false],
+      ]);
+      assert.equal(seen[1]!.headers['private-token'], 'gl-token');
+    });
+
+    it('Forgejo: la cuenta y los repositorios en páginas de 50', async () => {
+      routes = {
+        'GET /user': [200, { login: 'yo', full_name: '' }],
+        'GET /user/repos?limit=50': [200, [{ full_name: 'yo/f', name: 'f', owner: { login: 'yo' }, private: true, clone_url: 'https://codeberg.org/yo/f.git', html_url: 'https://codeberg.org/yo/f' }]],
+      };
+      const fj = new ForgejoApi({ base, token: 'fj-token' });
+      assert.deepEqual(await fj.account(), { login: 'yo', name: 'yo' }, 'sin nombre, el usuario');
+      assert.deepEqual((await fj.listRepositories(100)).map((r) => r.remote), ['https://codeberg.org/yo/f.git']);
+      assert.equal(seen[1]!.headers.authorization, 'token fj-token');
     });
   });
 });

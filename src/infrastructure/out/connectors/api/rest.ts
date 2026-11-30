@@ -1,7 +1,9 @@
-import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, CreatedRepository, RemoteRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
 
 // Lo que sabe hacer con su API el conector de una plataforma.
 export interface PlatformApiClient {
+  account(): Promise<AccountInfo>;
+  listRepositories(limit: number): Promise<RemoteRepository[]>;
   createRepository(request: RepositoryRequest): Promise<CreatedRepository>;
   ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'>;
   removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'>;
@@ -30,9 +32,40 @@ export interface RestOptions {
 // Llamada JSON a la API de una plataforma. Sin seguir redirecciones (el token no debe acabar en otro sitio)
 // y con tiempo límite. Un error de la plataforma se convierte en un ApiError con su mensaje.
 export async function rest<T>(options: RestOptions, method: string, path: string, body?: unknown): Promise<T> {
+  return (await call<T>(options, method, `${options.base}${path}`, body)).data;
+}
+
+// Todas las páginas de un listado (como mucho `limit` elementos). La página siguiente llega en la cabecera
+// Link (rel="next") o en x-next-page; solo se sigue si es de la misma API, para que el token no salga de ahí.
+export async function restList<T>(options: RestOptions, path: string, limit: number): Promise<T[]> {
+  const items: T[] = [];
+  let url: string | null = `${options.base}${path}`;
+  for (let page = 0; url && items.length < limit && page < 100; page++) {
+    const { data, headers } = await call<T[]>(options, 'GET', url);
+    if (!Array.isArray(data)) break;
+    items.push(...data);
+    url = nextPage(options, url, headers);
+  }
+  return items.slice(0, limit);
+}
+
+function nextPage(options: RestOptions, current: string, headers: Headers): string | null {
+  const link = headers.get('link') ?? '';
+  const next = /<([^>]+)>\s*;\s*rel="next"/.exec(link)?.[1];
+  let url: string | null = null;
+  if (next) url = new URL(next, current).toString();
+  else if (headers.get('x-next-page')) {
+    const u = new URL(current);
+    u.searchParams.set('page', headers.get('x-next-page')!);
+    url = u.toString();
+  }
+  return url && url.startsWith(`${options.base}/`) ? url : null;
+}
+
+async function call<T>(options: RestOptions, method: string, url: string, body?: unknown): Promise<{ data: T; headers: Headers }> {
   let response: Response;
   try {
-    response = await fetch(`${options.base}${path}`, {
+    response = await fetch(url, {
       method,
       redirect: 'error',
       signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
@@ -56,8 +89,10 @@ export async function rest<T>(options: RestOptions, method: string, path: string
   if (!response.ok) {
     throw new ApiError(response.status, `${options.label} respondió ${response.status}: ${hide(messageOf(data), options.token)}`);
   }
-  return data as T;
+  return { data: data as T, headers: response.headers };
 }
+
+export const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 // Ruta del repositorio (propietario/nombre, con subgrupos si los hay) a partir de su dirección git.
 export function repositoryPath(remote: string): string {

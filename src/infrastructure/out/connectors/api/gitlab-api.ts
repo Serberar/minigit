@@ -1,5 +1,6 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions } from './rest.ts';
+import type { AccountInfo, RemoteRepository } from '../../../../application/ports/out/platform-api.ts';
+import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Project {
   http_url_to_repo: string;
@@ -20,6 +21,28 @@ export class GitlabApi implements PlatformApiClient {
       label: 'GitLab',
       headers: { 'PRIVATE-TOKEN': options.token, Accept: 'application/json' },
     };
+  }
+
+  async account(): Promise<AccountInfo> {
+    const user = await rest<{ username: string; name: string | null }>(this.#options, 'GET', '/user');
+    return { login: user.username, name: text(user.name) || user.username };
+  }
+
+  // GET /projects?membership=true: los proyectos de los que es miembro, por última actividad.
+  async listRepositories(limit: number): Promise<RemoteRepository[]> {
+    const projects = await restList<Record<string, any>>(this.#options, '/projects?membership=true&order_by=last_activity_at&sort=desc&per_page=100', limit);
+    return projects.map((p) => ({
+      fullName: text(p['path_with_namespace']),
+      name: text(p['path']),
+      owner: text(p['namespace']?.full_path),
+      private: p['visibility'] !== 'public',
+      description: text(p['description']),
+      remote: text(p['http_url_to_repo']),
+      webUrl: text(p['web_url']),
+      updatedAt: text(p['last_activity_at']),
+      defaultBranch: text(p['default_branch']) || null,
+      archived: p['archived'] === true,
+    }));
   }
 
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {

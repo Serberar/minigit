@@ -871,3 +871,4 @@ a.button.small, button.small { padding: 4px 10px; font-size: 13px; }
 .tabs { scrollbar-width: thin; }
 /* El texto de las diferencias va en el color normal: el fondo dice si se añadió o se quitó. */
 .diff tr.add, .diff tr.del { color: var(--text); font-weight: 400; }
+.toolbar .choice { margin: 0; white-space: nowrap; }

@@ -1,0 +1,112 @@
+import { DomainError } from '../../domain/errors.ts';
+import { platformId } from '../../domain/platform.ts';
+import { plainText } from '../../domain/values.ts';
+import type {
+  AccountView,
+  AdoptRepository,
+  AdoptRepositoryInput,
+  AdoptRepositoryView,
+  CreateMirror,
+  ListAccounts,
+  ListPlatformRepositories,
+  MigrateMirror,
+  PlatformRepositoryView,
+} from '../ports/in/minigit.ts';
+import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
+import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
+import type { PlatformApi } from '../ports/out/platform-api.ts';
+import { labelsFrom } from '../views.ts';
+
+// Cuántos repositorios de una cuenta se listan como mucho.
+export const REPOSITORY_LIMIT = 500;
+
+const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
+
+// Las cuentas: cada conector con sus credenciales y, si puede usar la API, a qué cuenta pertenece el token.
+export class ListAccountsUseCase implements ListAccounts {
+  readonly #deps: { readonly connectors: ConnectorCatalog; readonly api: PlatformApi };
+
+  constructor(deps: { connectors: ConnectorCatalog; api: PlatformApi }) {
+    this.#deps = deps;
+  }
+
+  async execute(): Promise<AccountView[]> {
+    const { connectors, api } = this.#deps;
+    return Promise.all(
+      connectors.list().map(async (c) => {
+        const automate = api.canAutomate(c.id);
+        let account: AccountView['account'] = null;
+        let error: string | null = null;
+        if (automate) {
+          try {
+            const a = await api.account(c.id);
+            account = { login: plainText(a.login, 100), name: plainText(a.name, 200) };
+          } catch (e) {
+            error = message(e);
+          }
+        }
+        return { platform: c.id, label: c.label, configured: c.configured, automate, account, error };
+      }),
+    );
+  }
+}
+
+// Los repositorios de una cuenta, y el espejo que ya usa cada uno (si alguno).
+export class ListPlatformRepositoriesUseCase implements ListPlatformRepositories {
+  readonly #deps: { readonly catalog: MirrorCatalog; readonly connectors: ConnectorCatalog; readonly api: PlatformApi };
+
+  constructor(deps: { catalog: MirrorCatalog; connectors: ConnectorCatalog; api: PlatformApi }) {
+    this.#deps = deps;
+  }
+
+  async execute(input: { platform: string }): Promise<PlatformRepositoryView[]> {
+    const { catalog, connectors, api } = this.#deps;
+    const platform = platformId(input.platform);
+    if (!connectors.list().some((c) => c.id === platform)) throw DomainError.notFound(`No hay un conector ${platform}.`);
+    if (!api.canAutomate(platform)) throw DomainError.validation(`Falta el token de ${labelsFrom(connectors)(platform)} para usar su API.`);
+    let repos;
+    try {
+      repos = await api.listRepositories(platform, REPOSITORY_LIMIT);
+    } catch (error) {
+      throw DomainError.conflict(message(error));
+    }
+    const mirrors = await catalog.list();
+    return repos
+      .filter((r) => r.remote && connectors.accepts(platform, r.remote))
+      .map((r) => ({
+        fullName: plainText(r.fullName, 300),
+        name: plainText(r.name, 200),
+        owner: plainText(r.owner, 200),
+        private: r.private,
+        description: plainText(r.description, 500),
+        remote: r.remote,
+        webUrl: /^https:\/\//.test(r.webUrl) ? r.webUrl : '',
+        updatedAt: r.updatedAt,
+        defaultBranch: r.defaultBranch,
+        archived: r.archived,
+        mirror: mirrors.find((m) => m.usesRepository(r.remote))?.name ?? null,
+      }));
+  }
+}
+
+// Convertir en espejo un repositorio que ya existe en una plataforma: se crean (o reutilizan) los repositorios
+// de las demás, se registra el espejo con todos y se hace la primera migración desde el que ya existía.
+export class AdoptRepositoryUseCase implements AdoptRepository {
+  readonly #deps: { readonly createMirror: CreateMirror; readonly migrateMirror: MigrateMirror };
+
+  constructor(deps: { createMirror: CreateMirror; migrateMirror: MigrateMirror }) {
+    this.#deps = deps;
+  }
+
+  async execute(input: AdoptRepositoryInput): Promise<AdoptRepositoryView> {
+    const created = await this.#deps.createMirror.execute({
+      name: input.name,
+      private: input.private,
+      description: input.description ?? '',
+      platforms: input.targets,
+      existing: { platform: input.platform, remote: input.remote },
+    });
+    const migration = await this.#deps.migrateMirror.execute({ mirror: created.mirror.name, source: input.platform });
+    return { ...created, migration };
+  }
+}

@@ -1,7 +1,7 @@
 import { DomainError } from '../../domain/errors.ts';
 import { MIN_TARGETS } from '../../domain/mirror.ts';
 import { platformId } from '../../domain/platform.ts';
-import { mirrorName, plainText } from '../../domain/values.ts';
+import { mirrorName, plainText, remoteUrl } from '../../domain/values.ts';
 import type {
   ConfigureWebhooks,
   CreatedRepositoryView,
@@ -46,8 +46,13 @@ export class CreateMirrorUseCase implements CreateMirror {
     const description = plainText(input.description ?? '', 300);
 
     const platforms = input.platforms.map((p) => ({ platform: platformId(p.platform), owner: p.owner?.trim() || null }));
-    if (platforms.length < MIN_TARGETS) throw DomainError.validation(`Un espejo necesita al menos ${MIN_TARGETS} plataformas.`);
-    if (new Set(platforms.map((p) => p.platform)).size !== platforms.length) {
+    const existing = input.existing ? { platform: platformId(input.existing.platform), remote: remoteUrl(input.existing.remote) } : null;
+    if (existing && !connectors.accepts(existing.platform, existing.remote)) {
+      throw DomainError.validation(`${existing.remote} no es un repositorio de ${labelOf(existing.platform)}.`);
+    }
+    const all = [...(existing ? [existing.platform] : []), ...platforms.map((p) => p.platform)];
+    if (all.length < MIN_TARGETS) throw DomainError.validation(`Un espejo necesita al menos ${MIN_TARGETS} plataformas.`);
+    if (new Set(all).size !== all.length) {
       throw DomainError.validation('Cada plataforma solo puede aparecer una vez en un espejo.');
     }
     for (const p of platforms) {
@@ -74,7 +79,8 @@ export class CreateMirrorUseCase implements CreateMirror {
       }
     }
 
-    const mirror = await registerMirror.execute({ name, targets: repositories.map((r) => ({ platform: r.platform, remote: r.remote })) });
+    const targets = [...(existing ? [existing] : []), ...repositories.map((r) => ({ platform: r.platform, remote: r.remote }))];
+    const mirror = await registerMirror.execute({ name, targets });
     const notes: string[] = [];
     let webhooks: OutcomeView[] = [];
     if (publicBaseUrl(baseUrl)) {

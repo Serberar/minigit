@@ -8,7 +8,7 @@ import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catal
 import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
 import type { WebhookSecrets } from '../../src/application/ports/out/webhook-secrets.ts';
-import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup } from '../../src/application/ports/out/platform-api.ts';
+import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository } from '../../src/application/ports/out/platform-api.ts';
 import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
@@ -19,6 +19,7 @@ import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks
 import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-webhook.ts';
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/application/use-cases/resolve-divergence.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/application/use-cases/delete-ref.ts';
+import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from '../../src/application/use-cases/accounts.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
@@ -195,6 +196,17 @@ export class FakePlatformApi implements PlatformApi {
   readonly withoutToken = new Set<string>();
   canAutomate(platform: string) {
     return !this.withoutToken.has(platform);
+  }
+  async account(platform: string) {
+    if (this.failing.has(platform)) throw new Error('token caducado');
+    return { login: `yo-${platform}`, name: `Yo en ${platform}` };
+  }
+  // Repositorios de cada plataforma: los que se crearon y los programados.
+  readonly repositories: Record<string, RemoteRepository[]> = {};
+  async listRepositories(platform: string, limit: number) {
+    this.calls.push(`list:${platform}:${limit}`);
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    return this.repositories[platform] ?? [];
   }
   async createRepository(platform: string, r: RepositoryRequest): Promise<CreatedRepository> {
     this.calls.push(`repo:${platform}:${r.owner ?? 'yo'}/${r.name}:${r.private ? 'privado' : 'público'}`);
@@ -416,6 +428,8 @@ export function createTestApp() {
   const reconcile = new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller });
   const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
   const browser = new MemoryBrowser();
+  const createMirror = new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl });
+  const migrateMirror = new MigrateMirrorUseCase(sync);
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -427,13 +441,13 @@ export function createTestApp() {
     resolveDivergence: new ResolveDivergenceUseCase(sync),
     previewRefDeletion: new PreviewRefDeletionUseCase(sync),
     deleteRef: new DeleteRefUseCase(sync),
-    migrateMirror: new MigrateMirrorUseCase(sync),
+    migrateMirror,
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
     syncMirror,
     receiveWebhook,
     getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets, baseUrl }),
-    createMirror: new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl }),
+    createMirror,
     configureWebhooks,
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
@@ -442,6 +456,9 @@ export function createTestApp() {
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
+    listAccounts: new ListAccountsUseCase({ connectors, api: api }),
+    listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
+    adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
   };
   return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }

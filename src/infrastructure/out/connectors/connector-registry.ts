@@ -1,6 +1,8 @@
 import type { ConnectorCatalog, ConnectorInfo, WebhookEvent, WebhookRequest } from '../../../application/ports/out/connector-catalog.ts';
 import type {
+  AccountInfo,
   CreatedRepository,
+  RemoteRepository,
   PlatformApi,
   RepositoryRequest,
   WebhookRequest as WebhookSetup,
@@ -44,6 +46,14 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
   canAutomate(platform: string): boolean {
     return (this.#connectors.get(platform)?.api ?? null) !== null;
+  }
+
+  account(platform: string): Promise<AccountInfo> {
+    return this.#api(platform).account();
+  }
+
+  listRepositories(platform: string, limit: number): Promise<RemoteRepository[]> {
+    return this.#api(platform).listRepositories(limit);
   }
 
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository> {

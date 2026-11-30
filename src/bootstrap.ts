@@ -16,6 +16,7 @@ import { PushTagsUseCase } from './application/use-cases/push-tags.ts';
 import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.ts';
 import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from './application/use-cases/delete-ref.ts';
+import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from './application/use-cases/accounts.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
@@ -139,6 +140,8 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
   const syncMirror = new SyncMirrorUseCase({ catalog, records, repositories, pushChange });
   const reconcile = new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller });
   const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
+  const createMirror = new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror, configureWebhooks, baseUrl });
+  const migrateMirror = new MigrateMirrorUseCase(sync);
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -150,13 +153,13 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     resolveDivergence: new ResolveDivergenceUseCase(sync),
     previewRefDeletion: new PreviewRefDeletionUseCase(sync),
     deleteRef: new DeleteRefUseCase(sync),
-    migrateMirror: new MigrateMirrorUseCase(sync),
+    migrateMirror,
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
     syncMirror,
     receiveWebhook: new ReceiveWebhookUseCase({ catalog, records, connectors, notifier, secrets: webhookSecrets, puller }),
     getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets: webhookSecrets, baseUrl }),
-    createMirror: new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror, configureWebhooks, baseUrl }),
+    createMirror,
     configureWebhooks,
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
@@ -165,6 +168,9 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
+    listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
+    listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),
+    adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

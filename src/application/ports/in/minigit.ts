@@ -179,7 +179,9 @@ export interface CreateMirrorInput {
   readonly private: boolean;
   readonly description?: string;
   // Plataformas donde crear el repositorio; owner: cuenta u organización (vacío: la del token).
-  readonly platforms: readonly { readonly platform: string; readonly owner?: string }[];
+  readonly platforms: readonly { readonly platform: string; readonly owner?: string | undefined }[];
+  // Un repositorio que ya existe en otra plataforma y forma parte del espejo tal cual (no se crea).
+  readonly existing?: { readonly platform: string; readonly remote: string } | undefined;
 }
 
 export interface CreatedRepositoryView {
@@ -463,6 +465,63 @@ export interface ExploreRepository {
   raw(input: { mirror: string; ref?: string | undefined; path: string }): Promise<RawFileView>;
 }
 
+export interface AccountView {
+  readonly platform: string;
+  readonly label: string;
+  // Tiene credenciales para git.
+  readonly configured: boolean;
+  // Puede usar la API de la plataforma (crear repositorios, listarlos, webhooks...).
+  readonly automate: boolean;
+  // La cuenta del token, si se pudo consultar.
+  readonly account: { readonly login: string; readonly name: string } | null;
+  // Por qué no se pudo consultar (token caducado, sin permisos...).
+  readonly error: string | null;
+}
+
+export interface PlatformRepositoryView {
+  readonly fullName: string;
+  readonly name: string;
+  readonly owner: string;
+  readonly private: boolean;
+  readonly description: string;
+  readonly remote: string;
+  readonly webUrl: string;
+  readonly updatedAt: string;
+  readonly defaultBranch: string | null;
+  readonly archived: boolean;
+  // El espejo que ya usa este repositorio, si alguno.
+  readonly mirror: string | null;
+}
+
+export interface AdoptRepositoryInput {
+  // La plataforma y el repositorio que ya existe.
+  readonly platform: string;
+  readonly remote: string;
+  // Nombre del espejo.
+  readonly name: string;
+  // Dónde crear (o reutilizar) los demás repositorios.
+  readonly targets: readonly { readonly platform: string; readonly owner?: string | undefined }[];
+  readonly private: boolean;
+  readonly description?: string | undefined;
+}
+
+export interface AdoptRepositoryView extends CreateMirrorView {
+  readonly migration: MigrationView;
+}
+
+export interface ListAccounts {
+  execute(): Promise<AccountView[]>;
+}
+
+export interface ListPlatformRepositories {
+  execute(input: { platform: string }): Promise<PlatformRepositoryView[]>;
+}
+
+// Convierte en espejo un repositorio que ya existe: crea los de las demás plataformas y hace la primera migración.
+export interface AdoptRepository {
+  execute(input: AdoptRepositoryInput): Promise<AdoptRepositoryView>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -472,6 +531,9 @@ export interface Minigit {
   readonly retryPending: RetryPending;
   readonly getOverview: GetOverview;
   readonly explore: ExploreRepository;
+  readonly listAccounts: ListAccounts;
+  readonly listPlatformRepositories: ListPlatformRepositories;
+  readonly adoptRepository: AdoptRepository;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
   readonly previewRefDeletion: PreviewRefDeletion;
