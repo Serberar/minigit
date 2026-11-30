@@ -174,6 +174,14 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   if (resource === 'local') {
     if (name === 'projects' && action === undefined && method === 'GET') return sendJson(res, 200, await app.localProjects.get());
     if (name === 'scan' && action === undefined && method === 'POST') return sendJson(res, 202, await app.localProjects.scan());
+    if (name === 'clone' && action === undefined && method === 'POST') {
+      const body = await readJson(req);
+      return sendJson(res, 201, await app.localProjects.clone({ mirror: field(body, 'mirror'), parent: field(body, 'parent'), folder: typeof body['folder'] === 'string' ? body['folder'] : '' }));
+    }
+    if (name === 'connect' && action === undefined && method === 'POST') {
+      const body = await readJson(req);
+      return sendJson(res, 200, await app.localProjects.connect({ path: field(body, 'path'), mirror: field(body, 'mirror'), mode: field(body, 'mode') }));
+    }
     throw new HttpError(404, 'Ruta no encontrada.');
   }
   if (resource === 'activity' && name === undefined) {

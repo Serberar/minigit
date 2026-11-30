@@ -675,6 +675,8 @@ export interface LocalProjectView {
   }[];
   // El primer espejo de Minigit al que apunta alguno de sus remotos.
   readonly mirror: string | null;
+  // Si no apunta a Minigit pero su repositorio de una plataforma ya está en un espejo: ese espejo.
+  readonly suggestedMirror: string | null;
 }
 
 export interface LocalProjectsView {
@@ -686,6 +688,8 @@ export interface LocalProjectsView {
   readonly finishedAt: string | null;
   readonly error: string | null;
   readonly roots: readonly string[];
+  // Donde se propone clonar.
+  readonly home: string;
   readonly projects: readonly LocalProjectView[];
 }
 
@@ -694,6 +698,11 @@ export interface LocalProjects {
   get(): Promise<LocalProjectsView>;
   // Empieza a buscar en el disco (si no estaba ya buscando) y devuelve el estado.
   scan(): Promise<LocalProjectsView>;
+  // Clona un espejo de Minigit en una carpeta del ordenador (su origin será Minigit).
+  clone(input: { mirror: string; parent: string; folder: string }): Promise<LocalProjectView>;
+  // Hace que un proyecto ya encontrado haga push a Minigit: "origin" pasa a ser Minigit (el anterior se
+  // guarda como "plataforma"), o se añade un remoto "minigit".
+  connect(input: { path: string; mirror: string; mode: string }): Promise<LocalProjectView>;
 }
 
 export interface Minigit {

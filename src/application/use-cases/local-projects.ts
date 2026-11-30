@@ -1,5 +1,5 @@
 import { DomainError } from '../../domain/errors.ts';
-import { plainText } from '../../domain/values.ts';
+import { mirrorName, plainText } from '../../domain/values.ts';
 import type { LocalProjects, LocalProjectsView, LocalProjectView } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
@@ -20,6 +20,8 @@ export interface LocalProjectsDeps {
   readonly maxDepth?: number;
 }
 
+// Nombre de una carpeta nueva: sin separadores ni caracteres que Windows no admite.
+const FOLDER = /^[^\\/:*?"<>|\u0000-\u001f]{1,200}$/;
 const normalize = (p: string) => p.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
 // Los proyectos git de este ordenador: dónde están y a qué apuntan sus remotos (a qué plataforma, o a qué
@@ -44,7 +46,7 @@ export class LocalProjectsUseCase implements LocalProjects {
 
   async get(): Promise<LocalProjectsView> {
     this.#check();
-    return { ...this.#state, roots: [...this.#roots()], projects: await this.#classify(this.#projects) };
+    return { ...this.#state, roots: [...this.#roots()], home: this.#deps.workspace.homeDir(), projects: await this.#classify(this.#projects) };
   }
 
   async scan(): Promise<LocalProjectsView> {
@@ -61,6 +63,55 @@ export class LocalProjectsUseCase implements LocalProjects {
   // Para pruebas y paradas ordenadas.
   async whenIdle(): Promise<void> {
     await this.#running;
+  }
+
+  async clone(input: { mirror: string; parent: string; folder: string }): Promise<LocalProjectView> {
+    this.#check();
+    const mirror = await this.#deps.catalog.get(mirrorName(input.mirror));
+    if (!mirror) throw DomainError.notFound(`No existe el espejo ${input.mirror}.`);
+    const folder = input.folder.trim() || mirror.name;
+    if (!FOLDER.test(folder) || folder === '.' || folder === '..') throw DomainError.validation(`Nombre de carpeta no válido: "${input.folder}".`);
+    let dest: string;
+    try {
+      dest = await this.#deps.workspace.clone(this.#deps.repositories.pushUrl(mirror.name), input.parent.trim(), folder);
+    } catch (error) {
+      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
+    }
+    return this.#remember(dest);
+  }
+
+  async connect(input: { path: string; mirror: string; mode: string }): Promise<LocalProjectView> {
+    this.#check();
+    if (!this.known(input.path)) throw DomainError.validation('Ese proyecto no está entre los encontrados en este equipo: búscalo primero.');
+    const mirror = await this.#deps.catalog.get(mirrorName(input.mirror));
+    if (!mirror) throw DomainError.notFound(`No existe el espejo ${input.mirror}.`);
+    if (input.mode !== 'origin' && input.mode !== 'add') throw DomainError.validation('El modo debe ser origin o add.');
+    const { workspace, repositories } = this.#deps;
+    const project = this.#projects.find((p) => p.path === input.path)!;
+    const url = repositories.pushUrl(mirror.name);
+    try {
+      if (input.mode === 'add') {
+        await workspace.setRemote(input.path, 'minigit', url);
+      } else {
+        // El origin de antes no se pierde: queda como "plataforma" (o "plataforma-2"... si ya existe ese nombre).
+        if (project.remotes.some((r) => r.name === 'origin')) {
+          let name = 'plataforma';
+          for (let i = 2; project.remotes.some((r) => r.name === name); i++) name = `plataforma-${i}`;
+          await workspace.renameRemote(input.path, 'origin', name);
+        }
+        await workspace.setRemote(input.path, 'origin', url);
+      }
+    } catch (error) {
+      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
+    }
+    return this.#remember(input.path);
+  }
+
+  async #remember(dir: string): Promise<LocalProjectView> {
+    const project = await this.#deps.workspace.inspect(dir);
+    if (!project) throw DomainError.conflict(`No se pudo leer ${dir}.`);
+    this.#projects = [...this.#projects.filter((p) => p.path !== dir), project].sort((a, b) => a.path.localeCompare(b.path));
+    return (await this.#classify([project]))[0]!;
   }
 
   // Vuelve a leer un proyecto (tras cambiar algo en él).
@@ -102,7 +153,8 @@ export class LocalProjectsUseCase implements LocalProjects {
   // A qué apunta cada remoto: un espejo de Minigit (por su dirección de push, local o por HTTP) o una plataforma.
   async #classify(projects: readonly LocalProject[]): Promise<LocalProjectView[]> {
     const { catalog, repositories, connectors } = this.#deps;
-    const mirrors = (await catalog.list()).map((m) => ({ name: m.name as string, push: normalize(repositories.pushUrl(m.name)) }));
+    const all = await catalog.list();
+    const mirrors = all.map((m) => ({ name: m.name as string, push: normalize(repositories.pushUrl(m.name)) }));
     const list = connectors.list();
     const mirrorOf = (url: string): string | null => {
       const n = normalize(url);
@@ -129,6 +181,7 @@ export class LocalProjectsUseCase implements LocalProjects {
         userEmail: plainText(p.userEmail, 200),
         remotes,
         mirror: remotes.find((r) => r.mirror)?.mirror ?? null,
+        suggestedMirror: remotes.some((r) => r.mirror) ? null : (all.find((m) => p.remotes.some((r) => m.usesRepository(r.url)))?.name ?? null),
       };
     });
   }

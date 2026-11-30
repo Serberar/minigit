@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { LocalProject, LocalWorkspace, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
@@ -72,6 +72,32 @@ export class GitLocalWorkspace implements LocalWorkspace {
     });
     onProgress?.({ scanned, found: found.length, current: '' });
     return found.sort((a, b) => a.localeCompare(b));
+  }
+
+  homeDir(): string {
+    return os.homedir();
+  }
+
+  async clone(url: string, parent: string, folder: string): Promise<string> {
+    if (!path.isAbsolute(parent)) throw new Error('La carpeta de destino tiene que ser una ruta completa.');
+    if (!(await stat(parent).catch(() => null))?.isDirectory()) throw new Error(`No existe la carpeta ${parent}.`);
+    const dest = path.join(parent, folder);
+    if (path.dirname(dest) !== path.resolve(parent)) throw new Error('Nombre de carpeta no válido.');
+    if (await stat(dest).catch(() => null)) throw new Error(`Ya existe ${dest}.`);
+    const run = await runGit(['clone', '--quiet', '--', url, dest], { timeoutMs: 30 * 60 * 1000 });
+    if (run.code !== 0) throw new Error(run.stderr.trim().split(/\r?\n/).slice(-3).join(' ') || 'git clone falló.');
+    return dest;
+  }
+
+  async setRemote(dir: string, name: string, url: string): Promise<void> {
+    const exists = (await runGit(['-C', dir, 'remote', 'get-url', '--', name])).code === 0;
+    const run = await runGit(['-C', dir, 'remote', exists ? 'set-url' : 'add', '--', name, url]);
+    if (run.code !== 0) throw new Error(run.stderr.trim() || 'No se pudo cambiar el remoto.');
+  }
+
+  async renameRemote(dir: string, from: string, to: string): Promise<void> {
+    const run = await runGit(['-C', dir, 'remote', 'rename', '--', from, to]);
+    if (run.code !== 0) throw new Error(run.stderr.trim() || 'No se pudo renombrar el remoto.');
   }
 
   async inspect(dir: string): Promise<LocalProject | null> {

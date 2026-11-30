@@ -1,5 +1,5 @@
 // Arranque de la interfaz: sesión, menú, páginas y atajos.
-import { $, api, busy, toast, whenUnauthorized } from './core.js';
+import { $, api, busy, serverInfo, toast, whenUnauthorized } from './core.js';
 import { currentPath, render, route } from './router.js';
 import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
@@ -38,7 +38,7 @@ function showLogin() {
 async function showApp() {
   $('#login').hidden = true;
   $('#app').hidden = false;
-  const info = await api('GET', '/api/info').catch(() => null);
+  const info = await serverInfo().catch(() => null);
   if (info) {
     $('#version').textContent = `Minigit ${info.version}`;
     $('#where').textContent = info.local ? 'En este equipo' : 'En el servidor';

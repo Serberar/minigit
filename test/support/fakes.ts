@@ -492,6 +492,25 @@ export class MemoryWorkspace implements LocalWorkspace {
   async inspect(dir: string) {
     return this.projects.get(dir) ?? null;
   }
+  homeDir() {
+    return '/casa';
+  }
+  readonly folders = new Set(['/casa', '/disco']);
+  async clone(url: string, parent: string, folder: string) {
+    if (!this.folders.has(parent)) throw new Error(`No existe la carpeta ${parent}.`);
+    const dest = `${parent}/${folder}`;
+    if (this.projects.has(dest)) throw new Error(`Ya existe ${dest}.`);
+    this.add(dest, { origin: url });
+    return dest;
+  }
+  async setRemote(dir: string, name: string, url: string) {
+    const p = this.projects.get(dir)!;
+    this.projects.set(dir, { ...p, remotes: [...p.remotes.filter((r) => r.name !== name), { name, url }] });
+  }
+  async renameRemote(dir: string, from: string, to: string) {
+    const p = this.projects.get(dir)!;
+    this.projects.set(dir, { ...p, remotes: p.remotes.map((r) => (r.name === from ? { ...r, name: to } : r)) });
+  }
   add(dir: string, remotes: Record<string, string>, branch: string | null = 'main') {
     this.projects.set(dir, { path: dir, name: dir.split('/').pop()!, remotes: Object.entries(remotes).map(([name, url]) => ({ name, url })), branch, userName: 'Ana', userEmail: 'ana@x' });
   }

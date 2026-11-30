@@ -52,3 +52,55 @@ describe('proyectos de este equipo', () => {
     assert.deepEqual(t.workspace.scans, []);
   });
 });
+
+describe('clonar y conectar proyectos de este equipo', () => {
+  let t: ReturnType<typeof createTestApp>;
+  const kind = (k: string) => (e: unknown) => (e as { kind?: string }).kind === k;
+  const scan = async () => {
+    await t.app.localProjects.scan();
+    await (t.app.localProjects as LocalProjectsUseCase).whenIdle();
+  };
+
+  beforeEach(async () => {
+    t = createTestApp();
+    await t.app.registerMirror.execute({ name: 'proyecto', targets: TARGETS });
+  });
+
+  it('clona un espejo: su origin es Minigit y aparece entre los proyectos', async () => {
+    const p = await t.app.localProjects.clone({ mirror: 'proyecto', parent: '/casa', folder: '' });
+    assert.equal(p.path, '/casa/proyecto', 'sin nombre, el del espejo');
+    assert.equal(p.mirror, 'proyecto');
+    assert.ok((await t.app.localProjects.get()).projects.some((x) => x.path === '/casa/proyecto'));
+    await assert.rejects(t.app.localProjects.clone({ mirror: 'proyecto', parent: '/casa', folder: '' }), kind('conflict'), 'ya existe');
+    await assert.rejects(t.app.localProjects.clone({ mirror: 'proyecto', parent: '/no-existe', folder: 'x' }), kind('conflict'));
+    for (const folder of ['a/b', '..', 'a:b', 'a\\b', 'x\u0000']) {
+      await assert.rejects(t.app.localProjects.clone({ mirror: 'proyecto', parent: '/casa', folder }), kind('validation'), folder);
+    }
+  });
+
+  it('sugiere el espejo de un proyecto cuyo repositorio ya está en él, y lo conecta guardando el origin anterior', async () => {
+    t.workspace.add('/disco/clon', { origin: TARGETS[0]!.remote });
+    await scan();
+    const before = (await t.app.localProjects.get()).projects[0]!;
+    assert.deepEqual([before.mirror, before.suggestedMirror], [null, 'proyecto']);
+    const p = await t.app.localProjects.connect({ path: '/disco/clon', mirror: 'proyecto', mode: 'origin' });
+    assert.deepEqual(p.remotes.map((r) => [r.name, r.mirror]).sort(), [['origin', 'proyecto'], ['plataforma', null]]);
+    assert.equal(p.mirror, 'proyecto');
+  });
+
+  it('o añade un remoto "minigit" sin tocar los demás', async () => {
+    t.workspace.add('/disco/clon', { origin: TARGETS[0]!.remote, plataforma: 'https://dos.example/u/x.git' });
+    await scan();
+    const p = await t.app.localProjects.connect({ path: '/disco/clon', mirror: 'proyecto', mode: 'add' });
+    assert.deepEqual(p.remotes.map((r) => r.name).sort(), ['minigit', 'origin', 'plataforma']);
+  });
+
+  it('solo actúa sobre proyectos encontrados y con datos válidos', async () => {
+    t.workspace.add('/disco/clon', { origin: TARGETS[0]!.remote });
+    await assert.rejects(t.app.localProjects.connect({ path: '/disco/clon', mirror: 'proyecto', mode: 'add' }), kind('validation'), 'sin buscar antes');
+    await scan();
+    await assert.rejects(t.app.localProjects.connect({ path: 'C:/Windows', mirror: 'proyecto', mode: 'add' }), kind('validation'));
+    await assert.rejects(t.app.localProjects.connect({ path: '/disco/clon', mirror: 'nada', mode: 'add' }), kind('not_found'));
+    await assert.rejects(t.app.localProjects.connect({ path: '/disco/clon', mirror: 'proyecto', mode: 'borrar' }), kind('validation'));
+  });
+});

@@ -11,6 +11,7 @@ import {
   mirrorPath,
   openModal,
   outcomeList,
+  serverInfo,
   outdatedBadge,
   overallStatus,
   plural,
@@ -84,14 +85,15 @@ export async function mirrorPage({ name, tab = 'ramas', arg, query = new URLSear
 
 /* ---------- Ramas ---------- */
 
-function branchesTab(m, body) {
+async function branchesTab(m, body) {
+  const local = (await serverInfo().catch(() => ({ local: false }))).local;
   body.innerHTML =
     m.branches.length === 0
-      ? `${migrationCard(m)}${pushHelp(m)}`
-      : `<div class="repo-layout"><div class="col">${m.branches.map((b) => branchCard(b, m.name)).join('')}</div><div class="col">${pushHelp(m)}</div></div>`;
+      ? `${migrationCard(m)}${pushHelp(m, local)}`
+      : `<div class="repo-layout"><div class="col">${m.branches.map((b) => branchCard(b, m.name)).join('')}</div><div class="col">${pushHelp(m, local)}</div></div>`;
 }
 
-function pushHelp(m) {
+function pushHelp(m, local) {
   const url = /\s/.test(m.pushUrl) ? `"${m.pushUrl}"` : m.pushUrl;
   return `
     <div class="card">
@@ -100,6 +102,7 @@ function pushHelp(m) {
       <div class="cmd">git remote add minigit ${esc(url)}
 git push minigit main</div>
       <button class="link" data-action="copy" data-text="git remote add minigit ${esc(url)}">Copiar</button>
+      ${local ? '<div class="acc-foot"><button data-action="clone-here">Clonar en este equipo</button></div>' : ''}
     </div>`;
 }
 
@@ -276,6 +279,28 @@ const actions = {
   },
   resolve(btn, m, reload) {
     void busy(btn, async () => openResolve(m, await api('POST', `${mirrorPath(m.name)}/resolution`, { branch: btn.dataset.branch }), reload));
+  },
+  async 'clone-here'(btn, m) {
+    const projects = await busy(btn, () => api('GET', '/api/local/projects'));
+    if (!projects) return;
+    openModal(
+      `<h2>Clonar ${esc(m.name)} en este equipo</h2>
+      <p class="muted">Se crea una carpeta con el proyecto. Su remoto <code>origin</code> será Minigit: cada push se replica en todas las plataformas.</p>
+      <form>
+        <label>Dentro de la carpeta <input name="parent" required value="${esc(projects.home)}" autocomplete="off"></label>
+        <label>Nombre de la carpeta nueva <input name="folder" value="${esc(m.name)}" maxlength="200" autocomplete="off"></label>
+        <div class="modal-actions">
+          <button type="button" data-action="close">Cancelar</button>
+          <button type="submit" class="primary">Clonar</button>
+        </div>
+      </form>`,
+      {
+        onSubmit: async (data) => {
+          const p = await api('POST', '/api/local/clone', { mirror: m.name, parent: String(data.get('parent') ?? ''), folder: String(data.get('folder') ?? '') });
+          toast(`Clonado en ${p.path}`);
+        },
+      },
+    );
   },
   'delete-tag-name'(btn, m, reload) {
     void busy(btn, async () => openDeleteRef(m, await api('POST', `${mirrorPath(m.name)}/delete-preview`, { kind: 'tag', name: btn.dataset.tag }), reload));

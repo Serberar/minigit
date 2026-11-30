@@ -1,5 +1,5 @@
 // Este equipo (solo con Minigit en local): los proyectos git del ordenador y a qué apuntan.
-import { ago, api, busy, esc } from '../core.js';
+import { ago, api, busy, esc, openModal, toast } from '../core.js';
 
 const state = { query: '' };
 
@@ -50,6 +50,11 @@ export async function computerPage(_params, view) {
   if (data.status === 'scanning') void poll();
 
   view.onclick = (e) => {
+    const connect = e.target.closest('[data-connect]');
+    if (connect) return void connectProject(data.projects.find((p) => p.path === connect.dataset.connect), async () => {
+      data = await api('GET', '/api/local/projects');
+      paint();
+    });
     const btn = e.target.closest('#scan');
     if (!btn) return;
     void busy(btn, async () => {
@@ -86,5 +91,36 @@ function projectRow(p) {
         <div class="remote-badges">${remotes || '<span class="muted small">Sin remotos</span>'}</div>
       </div>
       ${p.userEmail ? `<span class="muted small" title="Identidad de git en esta carpeta">${esc(p.userEmail)}</span>` : ''}
+      ${p.mirror ? '' : `<button class="small${p.suggestedMirror ? ' primary' : ''}" data-connect="${esc(p.path)}">Conectar a Minigit</button>`}
     </li>`;
+}
+
+async function connectProject(p, done) {
+  if (!p) return;
+  const mirrors = await api('GET', '/api/mirrors');
+  if (!mirrors.length) return toast('Primero crea un espejo (o convierte el repositorio en uno desde Cuentas).', true);
+  openModal(
+    `<h2>Conectar ${esc(p.name)} a Minigit</h2>
+    <p class="muted path">${esc(p.path)}</p>
+    ${p.suggestedMirror ? `<p class="note">Su repositorio ya forma parte del espejo <strong>${esc(p.suggestedMirror)}</strong>.</p>` : ''}
+    <form>
+      <label>Espejo
+        <select name="mirror">${mirrors.map((m) => `<option value="${esc(m.name)}" ${m.name === p.suggestedMirror ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <fieldset class="choices"><legend>Cómo</legend>
+        <label class="choice"><input type="radio" name="mode" value="origin" checked> <span>Minigit pasa a ser <code>origin</code> (el anterior se guarda como <code>plataforma</code>)</span></label>
+        <label class="choice"><input type="radio" name="mode" value="add"> <span>Añadir un remoto <code>minigit</code> sin cambiar los demás</span></label>
+      </fieldset>
+      <div class="modal-actions">
+        <button type="button" data-action="close">Cancelar</button>
+        <button type="submit" class="primary">Conectar</button>
+      </div>
+    </form>`,
+    {
+      onSubmit: async (data) => {
+        await api('POST', '/api/local/connect', { path: p.path, mirror: data.get('mirror'), mode: data.get('mode') });
+        toast(data.get('mode') === 'origin' ? 'Conectado: git push ya va a Minigit' : 'Remoto minigit añadido: usa git push minigit');
+        await done();
+      },
+    },
+  );
 }

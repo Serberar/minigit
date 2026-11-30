@@ -366,6 +366,24 @@ await settle();
 await shot('41-este-equipo');
 const groups = await evaluate(`[...document.querySelectorAll('.group-title')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
 if (JSON.stringify(groups) !== JSON.stringify(['Con Minigit 1', 'Sin Minigit 1'])) problems.push(`grupos de este equipo: ${JSON.stringify(groups)}`);
+// Conectar a Minigit el proyecto que iba directo a la plataforma (el espejo se sugiere solo).
+await evaluate(`document.querySelector('[data-connect]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await shot('42-conectar');
+if ((await evaluate(`document.querySelector('#modal select[name="mirror"]').value`)) !== 'proyecto-antiguo') problems.push('no se sugiere el espejo del repositorio');
+await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+for (let i = 0; i < 30 && !(await evaluate(`[...document.querySelectorAll('.group-title')].some((h) => h.textContent.includes('Con Minigit') && h.textContent.includes('2'))`)); i++) await sleep(200);
+const afterConnect = await evaluate(`[...document.querySelectorAll('.group-title')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
+if (JSON.stringify(afterConnect) !== JSON.stringify(['Con Minigit 2'])) problems.push(`tras conectar: ${JSON.stringify(afterConnect)}`);
+const remoteNow = (await git(path.join(tmp, 'equipo', 'trabajo', 'proyecto-antiguo'), 'remote', 'get-url', 'plataforma')).code === 0;
+if (!remoteNow) problems.push('el origin anterior no quedó guardado como "plataforma"');
+// Clonar un espejo en este equipo desde su página.
+await open('#/espejos/documentacion');
+await evaluate(`document.querySelector('[data-action="clone-here"]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await evaluate(`(() => { const f = document.querySelector('#modal form'); f.parent.value = ${JSON.stringify(path.join(tmp, 'equipo'))}; f.requestSubmit(); })()`);
+for (let i = 0; i < 50 && !existsSync(path.join(tmp, 'equipo', 'documentacion', '.git')); i++) await sleep(200);
+if (!existsSync(path.join(tmp, 'equipo', 'documentacion', '.git'))) problems.push('clonar desde la página del espejo no creó la carpeta');
 // Actividad: lo hecho en el navegador aparece, y el filtro por tipo funciona.
 await open('#/actividad?espejo=proyecto-antiguo');
 await shot('40-actividad');
