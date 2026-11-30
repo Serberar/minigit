@@ -107,3 +107,21 @@ Scripts que atacan un Minigit real en local (sin red: las plataformas son reposi
 - Cada script usa su propio puerto (49xx) y una carpeta temporal que borra al acabar.
 - Al terminar, Node en Windows puede imprimir `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`. Es de libuv al salir con `process.exit`, no de Minigit.
 - Los scripts no los comprueba `tsc`. Si cambias una firma de `src/`, ejecútalos.
+
+## Hoja de ruta: interfaz y programa completo
+
+Objetivo: que Minigit haga todo lo que hace GitHub Swap y más. Decisiones: lo que toca el ordenador solo existe con Minigit en local (escuchando en este equipo); las acciones sobre un espejo se aplican en todas sus plataformas a la vez, con el resultado de cada una; las issues se ven y gestionan por plataforma, sin sincronizarlas. Un commit por punto.
+
+1. Interfaz nueva: navegación (Panel, Espejos, Cuentas, Este equipo, Actividad, Ajustes), estilo de GitHub Swap, modo oscuro, búsqueda y filtros, accesible con teclado.
+2. Panel: resumen de todos los espejos (sincronizados, pendientes, divergencias), última puesta al día, avisos.
+3. Explorador del repositorio de cada espejo: ramas, etiquetas, commits por rama, detalle de un commit con sus cambios, archivos y README.
+4. Cuentas: cada conector con su estado, sus repositorios por la API y "convertir en espejo" un repositorio que ya existe (crea los demás y hace la primera migración).
+5. Ajustes del repositorio en todas las plataformas: visibilidad, descripción, nombre, archivar, rama por defecto.
+6. Colaboradores por plataforma: ver, invitar, quitar, cancelar invitaciones.
+7. Issues por plataforma: ver, crear, cerrar y reabrir. Pull requests de cada plataforma (solo lectura).
+8. Actividad: historial de todo (push, réplicas, avisos, resoluciones, borrados) con filtros.
+9. Este equipo (solo en local): buscar los repositorios del disco, con qué cuenta trabaja cada uno y si apuntan a Minigit.
+10. Este equipo: clonar un espejo en una carpeta y convertir un clon existente para que haga push a Minigit.
+11. Este equipo: estado de cada proyecto (cambios sin subir, por delante o por detrás), pull, commit y push, descartar cambios, ignorar archivos.
+12. Este equipo: claves SSH e identidad de git (nombre y email) por cuenta y por carpeta.
+13. Ajustes: conectores y su estado, avisos por correo, puesta al día, token de acceso, información del servidor.
