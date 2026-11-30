@@ -1,15 +1,16 @@
 // Arranque de la interfaz: sesión, menú, páginas y atajos.
 import { $, api, busy, toast, whenUnauthorized } from './core.js';
-import { currentPath, go, render, route } from './router.js';
+import { currentPath, render, route } from './router.js';
 import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
 import { mirrorPage } from './views/mirror.js';
+import { panelPage } from './views/panel.js';
 import { mirrorsPage, newMirror } from './views/mirrors.js';
 import { settingsPage } from './views/settings.js';
 
 applyTheme();
 
-route('/', 'espejos', () => go('/espejos'));
+route('/', 'panel', panelPage);
 route('/espejos', 'espejos', mirrorsPage);
 route('/espejos/:name', 'espejos', mirrorPage);
 route('/espejos/:name/:tab', 'espejos', mirrorPage);
@@ -17,7 +18,7 @@ route('/ajustes', 'ajustes', settingsPage);
 
 /* ---------- Sesión ---------- */
 
-let afterLogin = '/espejos';
+let afterLogin = '/';
 
 function showLogin() {
   if (!$('#app').hidden) afterLogin = currentPath();

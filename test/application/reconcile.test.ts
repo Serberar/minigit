@@ -195,6 +195,9 @@ describe('planificador de la puesta al día', () => {
     release: (() => void) | null = null;
     hold = false;
     fail = false;
+    lastRun() {
+      return null;
+    }
     async execute(input: { pollPlatforms: boolean }): Promise<ReconcileReport> {
       this.calls.push(input.pollPlatforms);
       if (this.hold) await new Promise<void>((resolve) => (this.release = resolve));

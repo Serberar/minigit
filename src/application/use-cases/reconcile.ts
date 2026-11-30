@@ -3,7 +3,7 @@ import type { Platform } from '../../domain/platform.ts';
 import type { SyncRecord } from '../../domain/sync-record.ts';
 import { branchName, type BranchName, type RemoteUrl } from '../../domain/values.ts';
 import type { PlatformPuller } from '../platform-puller.ts';
-import type { Reconcile, ReconcileReport, RetryPending, SyncMirror } from '../ports/in/minigit.ts';
+import type { Reconcile, ReconcileReport, ReconcileRunView, RetryPending, SyncMirror } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { LocalRepositories } from '../ports/out/local-repositories.ts';
 import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
@@ -28,6 +28,7 @@ export interface ReconcileDeps {
 // Un fallo en un espejo no impide los demás.
 export class ReconcileUseCase implements Reconcile {
   readonly #deps: ReconcileDeps;
+  #last: ReconcileRunView | null = null;
   // Último commit visto en cada plataforma para las ramas en divergencia ("espejo/plataforma/rama").
   readonly #divergedSeen = new Map<string, string>();
 
@@ -44,7 +45,12 @@ export class ReconcileUseCase implements Reconcile {
         report.errors.push(`${mirror.name}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
+    this.#last = { ...report, errors: [...report.errors], at: this.#deps.clock.now().toISOString(), pollPlatforms: input.pollPlatforms };
     return report;
+  }
+
+  lastRun(): ReconcileRunView | null {
+    return this.#last;
   }
 
   async #mirror(mirror: Mirror, poll: boolean, report: { retried: number; synced: number; pulled: number; errors: string[] }): Promise<void> {

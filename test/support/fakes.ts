@@ -18,6 +18,7 @@ import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks
 import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-webhook.ts';
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/application/use-cases/resolve-divergence.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/application/use-cases/delete-ref.ts';
+import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
 import { PlatformPuller } from '../../src/application/platform-puller.ts';
 import { ListConnectorsUseCase } from '../../src/application/use-cases/list-connectors.ts';
@@ -370,10 +371,12 @@ export function createTestApp() {
   const configureWebhooks = new ConfigureWebhooksUseCase({ catalog, connectors, secrets, api, baseUrl });
   const manage = { catalog, records, repositories, connectors, secrets, api, lock, pushChange, baseUrl };
   const tester = new FakeTester();
+  const reconcile = new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller });
+  const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
-    listMirrors: new ListMirrorsUseCase({ catalog, records, repositories, connectors }),
+    listMirrors,
     getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
     pushChange,
     retryPending,
@@ -393,7 +396,8 @@ export function createTestApp() {
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
     testNotifications: new TestNotificationsUseCase({ tester }),
-    reconcile: new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller }),
+    reconcile,
+    getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
   };
   return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester };
 }

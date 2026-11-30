@@ -84,6 +84,14 @@ for (const b of ['main', 'tema/nuevo-diseno']) {
   await app.pushChange.execute({ mirror: 'web-principal', branch: b, commit: sha });
 }
 
+// Otro espejo con una rama pendiente: una de sus plataformas ya no existe.
+const repo2 = path.join(tmp, 'data', 'repos', 'documentacion.git');
+// Se borra antes del push: el hook de Minigit replica en cuanto llega.
+await rm(path.join(tmp, 'r', 'documentacion-gl.git'), { recursive: true, force: true });
+await git(work, 'push', '-q', repo2, 'main');
+await new Promise((r) => setTimeout(r, 1500));
+await app.pushChange.execute({ mirror: 'documentacion', branch: 'main', commit: (await git(repo2, 'rev-parse', 'refs/heads/main')).stdout.trim() });
+
 /* ---------- Navegador ---------- */
 
 const profile = path.join(tmp, 'perfil');
@@ -158,10 +166,12 @@ await send('Page.reload');
 await settle();
 
 const pages: [string, string][] = [
+  ['00-panel', '#/'],
   ['01-espejos', '#/espejos'],
   ['02-espejo-ramas', '#/espejos/web-principal'],
   ['03-espejo-configuracion', '#/espejos/web-principal/configuracion'],
-  ['04-espejo-vacio', '#/espejos/documentacion'],
+  ['04-espejo-vacio', '#/espejos/herramientas'],
+  ['04b-espejo-pendiente', '#/espejos/documentacion'],
   ['05-ajustes', '#/ajustes'],
 ];
 for (const [name, hash] of pages) {

@@ -16,6 +16,7 @@ import { PushTagsUseCase } from './application/use-cases/push-tags.ts';
 import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.ts';
 import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from './application/use-cases/delete-ref.ts';
+import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ReconcileUseCase } from './application/use-cases/reconcile.ts';
 import { PlatformPuller } from './application/platform-puller.ts';
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from './application/use-cases/resolve-divergence.ts';
@@ -134,10 +135,12 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
   const puller = new PlatformPuller({ repositories, git, connectors, notifier, lock, pushChange, pushTags });
   const retryPending = new RetryPendingUseCase(sync);
   const syncMirror = new SyncMirrorUseCase({ catalog, records, repositories, pushChange });
+  const reconcile = new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller });
+  const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
-    listMirrors: new ListMirrorsUseCase({ catalog, records, repositories, connectors }),
+    listMirrors,
     getMirror: new GetMirrorUseCase({ catalog, records, repositories, connectors }),
     pushChange,
     retryPending,
@@ -157,7 +160,8 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
     testNotifications: new TestNotificationsUseCase({ tester: notifier }),
-    reconcile: new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller }),
+    reconcile,
+    getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

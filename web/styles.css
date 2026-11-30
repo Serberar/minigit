@@ -783,3 +783,34 @@ dialog.wide { max-width: 760px; width: calc(100% - 32px); }
 .option-detail { margin: 4px 0 0 24px; font-size: 13px; }
 .option-detail .note { margin: 6px 0 0; }
 .option-detail .history { max-height: 180px; overflow: auto; }
+
+/* ---------- Panel ---------- */
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 22px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow-sm); }
+.tile-label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.tile-value { font-size: 28px; font-weight: 650; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile-icon { font-size: 12px; }
+.tile-icon.ok { color: var(--ok); }
+.tile-icon.warn { color: var(--warn); }
+.tile-icon.err { color: var(--danger); }
+.attention { list-style: none; padding: 0; margin: 0; }
+.attention li { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.attention li:last-child { border-bottom: none; }
+.attention a { color: var(--text); text-decoration: none; }
+.attention a:hover { color: var(--accent); }
+.history.recent .when { display: inline-block; min-width: 92px; color: var(--muted); }
+.history.recent a { color: var(--text); }
+a.button {
+  display: inline-block;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+}
+a.button:hover { border-color: var(--border-strong); background: var(--surface-2); }

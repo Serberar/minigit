@@ -246,8 +246,49 @@ export interface ReconcileReport {
 }
 
 // Puesta al día periódica: reintentos, lo que no se replicó y, si se pide, cambios en las plataformas.
+export interface ReconcileRunView extends ReconcileReport {
+  readonly at: string;
+  readonly pollPlatforms: boolean;
+}
+
 export interface Reconcile {
   execute(input: { pollPlatforms: boolean }): Promise<ReconcileReport>;
+  // La última vuelta terminada, o null si aún no ha habido ninguna desde que arrancó Minigit.
+  lastRun(): ReconcileRunView | null;
+}
+
+// Una rama que necesita atención: pendiente, en divergencia o con commits sin replicar.
+export interface AttentionView {
+  readonly mirror: string;
+  readonly branch: string;
+  readonly status: SyncStatus;
+  readonly outdated: boolean;
+  readonly commit: string | null;
+  // Plataformas donde falló (nombre visible).
+  readonly failed: readonly string[];
+  // Desde cuándo (el último intento), si se sabe.
+  readonly since: string | null;
+}
+
+export interface RecentEventView extends SyncEventView {
+  readonly mirror: string;
+  readonly branch: string;
+}
+
+export interface OverviewView {
+  readonly mirrors: number;
+  readonly branches: { readonly in_sync: number; readonly pending: number; readonly diverged: number; readonly outdated: number };
+  // Primero las divergencias, luego lo pendiente y lo sin replicar.
+  readonly attention: readonly AttentionView[];
+  // Los últimos movimientos de todas las ramas de todos los espejos, del más reciente al más antiguo.
+  readonly recent: readonly RecentEventView[];
+  readonly reconcile: ReconcileRunView | null;
+  readonly connectors: { readonly total: number; readonly configured: number };
+}
+
+// Resumen de todo para el panel de la interfaz.
+export interface GetOverview {
+  execute(): Promise<OverviewView>;
 }
 
 // Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
@@ -346,6 +387,7 @@ export interface Minigit {
   readonly getMirror: GetMirror;
   readonly pushChange: PushChange;
   readonly retryPending: RetryPending;
+  readonly getOverview: GetOverview;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
   readonly previewRefDeletion: PreviewRefDeletion;

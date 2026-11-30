@@ -62,6 +62,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/observability.test.ts](test/infrastructure/observability.test.ts) | Registro en JSON y texto, nivel mínimo, secretos ocultos, sin saltos de línea ni escapes de un dato externo, trazas de error; salud del disco; cada petición registrada sin la consulta ni el token; `/healthz` 503 sin disco |
 | [test/infrastructure/sqlite.test.ts](test/infrastructure/sqlite.test.ts) | El mismo contrato para los almacenes JSON y SQLite (orden, lectura, borrado, 100 guardados a la vez); SQLite: datos al reabrir, fila dañada, esquema más nuevo; paso desde JSON: de una vez, `.migrado` intactos, sin repetir, parada a medias, JSON dañado sin tocar nada |
 | [test/infrastructure/web.test.ts](test/infrastructure/web.test.ts) | Interfaz servida: tipos, sin caché, CSP; todos los módulos importados existen y no sobra ninguno; nada fuera de la interfaz (rutas raras, .ts, mayúsculas); `/api/info` solo con sesión; ninguna plataforma nombrada en la interfaz |
+| [test/application/overview.test.ts](test/application/overview.test.ts) | Resumen del panel: todo a cero, cuenta de estados, orden de lo que necesita atención (divergencias primero) con plataformas y desde cuándo, últimos movimientos del más reciente al más antiguo, ramas sin replicar, última puesta al día |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -115,7 +116,7 @@ Scripts que atacan un Minigit real en local (sin red: las plataformas son reposi
 Objetivo: que Minigit haga todo lo que hace GitHub Swap y más. Decisiones: lo que toca el ordenador solo existe con Minigit en local (escuchando en este equipo); las acciones sobre un espejo se aplican en todas sus plataformas a la vez, con el resultado de cada una; las issues se ven y gestionan por plataforma, sin sincronizarlas. Un commit por punto.
 
 1. Hecho. Interfaz nueva: navegación (Panel, Espejos, Cuentas, Este equipo, Actividad, Ajustes), estilo de GitHub Swap, modo oscuro, búsqueda y filtros, accesible con teclado.
-2. Panel: resumen de todos los espejos (sincronizados, pendientes, divergencias), última puesta al día, avisos.
+2. Hecho. Panel: resumen de todos los espejos (sincronizados, pendientes, divergencias), última puesta al día, avisos.
 3. Explorador del repositorio de cada espejo: ramas, etiquetas, commits por rama, detalle de un commit con sus cambios, archivos y README.
 4. Cuentas: cada conector con su estado, sus repositorios por la API y "convertir en espejo" un repositorio que ya existe (crea los demás y hace la primera migración).
 5. Ajustes del repositorio en todas las plataformas: visibilidad, descripción, nombre, archivar, rama por defecto.

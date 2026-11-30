@@ -5,6 +5,7 @@ import { toggleTheme } from './theme.js';
 
 export const SHORTCUTS = [
   ['/', 'Buscar'],
+  ['g p', 'Ir al Panel'],
   ['g e', 'Ir a Espejos'],
   ['g a', 'Ir a Ajustes'],
   ['n', 'Nuevo espejo'],
@@ -13,7 +14,7 @@ export const SHORTCUTS = [
   ['Esc', 'Cerrar la ventana abierta'],
 ];
 
-const GO = { e: '/espejos', a: '/ajustes' };
+const GO = { p: '/', e: '/espejos', a: '/ajustes' };
 
 export function installShortcuts({ newMirror }) {
   let pendingG = 0;

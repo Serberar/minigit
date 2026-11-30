@@ -170,6 +170,10 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, ctx.options.info ?? { version: '', local: false, publicUrl: null, storage: '' });
   }
+  if (resource === 'overview' && name === undefined) {
+    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+    return sendJson(res, 200, await app.getOverview.execute());
+  }
   if (resource === 'connectors' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.listConnectors.execute());
