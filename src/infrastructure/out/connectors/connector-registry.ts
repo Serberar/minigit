@@ -3,6 +3,8 @@ import type {
   AccountInfo,
   CreatedRepository,
   RemoteRepository,
+  RepositoryPatch,
+  RepositorySettings,
   PlatformApi,
   RepositoryRequest,
   WebhookRequest as WebhookSetup,
@@ -54,6 +56,14 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
   listRepositories(platform: string, limit: number): Promise<RemoteRepository[]> {
     return this.#api(platform).listRepositories(limit);
+  }
+
+  repositorySettings(platform: string, remote: string): Promise<RepositorySettings> {
+    return this.#api(platform).repositorySettings(remote);
+  }
+
+  updateRepository(platform: string, remote: string, patch: RepositoryPatch): Promise<RepositorySettings> {
+    return this.#api(platform).updateRepository(remote, patch);
   }
 
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository> {

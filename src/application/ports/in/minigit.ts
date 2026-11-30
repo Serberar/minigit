@@ -522,6 +522,47 @@ export interface AdoptRepository {
   execute(input: AdoptRepositoryInput): Promise<AdoptRepositoryView>;
 }
 
+export interface PlatformSettingsView {
+  readonly platform: string;
+  readonly label: string;
+  readonly remote: string;
+  readonly settings: {
+    readonly name: string;
+    readonly fullName: string;
+    readonly private: boolean;
+    readonly description: string;
+    readonly archived: boolean;
+    readonly defaultBranch: string | null;
+    readonly webUrl: string;
+    readonly remote: string;
+  } | null;
+  // Por qué no se pudieron leer (sin token, sin permiso...).
+  readonly error: string | null;
+}
+
+export interface RepositorySettingsView {
+  readonly mirror: string;
+  // La rama por defecto en Minigit.
+  readonly defaultBranch: string | null;
+  readonly platforms: readonly PlatformSettingsView[];
+}
+
+// Lo que se quiere cambiar: solo los campos presentes.
+export interface RepositorySettingsInput {
+  readonly mirror: string;
+  readonly name?: string | undefined;
+  readonly private?: boolean | undefined;
+  readonly description?: string | undefined;
+  readonly archived?: boolean | undefined;
+  readonly defaultBranch?: string | undefined;
+}
+
+// Ajustes del repositorio en todas las plataformas del espejo a la vez.
+export interface RepositorySettings {
+  get(input: { mirror: string }): Promise<RepositorySettingsView>;
+  update(input: RepositorySettingsInput): Promise<{ outcomes: OutcomeView[]; settings: RepositorySettingsView }>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -534,6 +575,7 @@ export interface Minigit {
   readonly listAccounts: ListAccounts;
   readonly listPlatformRepositories: ListPlatformRepositories;
   readonly adoptRepository: AdoptRepository;
+  readonly repositorySettings: RepositorySettings;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
   readonly previewRefDeletion: PreviewRefDeletion;

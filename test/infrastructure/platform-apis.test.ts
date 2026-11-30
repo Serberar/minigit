@@ -245,4 +245,56 @@ describe('clientes de las API de las plataformas', () => {
       assert.equal(seen[1]!.headers.authorization, 'token fj-token');
     });
   });
+
+  // Ajustes de un repositorio.
+  describe('ajustes de un repositorio', () => {
+    const ghRepo = (extra: Record<string, unknown> = {}) => ({ name: 'r', full_name: 'yo/r', private: true, description: 'd', archived: false, default_branch: 'main', html_url: 'https://github.com/yo/r', clone_url: 'https://github.com/yo/r.git', ...extra });
+
+    it('GitHub: desarchiva primero, cambia lo pedido y archiva al final; al renombrar sigue con el nombre nuevo', async () => {
+      routes = {
+        // Como la API real: al renombrar devuelve el nombre completo nuevo.
+        'PATCH /repos/yo/r': (s) => [200, ghRepo({ ...s.body, ...(s.body.name ? { full_name: `yo/${s.body.name}`, clone_url: `https://github.com/yo/${s.body.name}.git` } : {}) })],
+        'PATCH /repos/yo/nuevo': (s) => [200, ghRepo({ name: 'nuevo', full_name: 'yo/nuevo', clone_url: 'https://github.com/yo/nuevo.git', ...s.body })],
+      };
+      const gh = new GithubApi({ base, token: 'gh-token' });
+      const unarchive = await gh.updateRepository('https://github.com/yo/r.git', { archived: false, description: 'x' });
+      assert.deepEqual(seen.map((x) => [x.method, x.path, x.body]), [
+        ['PATCH', '/repos/yo/r', { archived: false }],
+        ['PATCH', '/repos/yo/r', { description: 'x' }],
+      ]);
+      assert.equal(unarchive.description, 'x');
+      seen.length = 0;
+      const renamed = await gh.updateRepository('https://github.com/yo/r.git', { name: 'nuevo', private: false, defaultBranch: 'dev', archived: true });
+      assert.deepEqual(seen.map((x) => [x.path, x.body]), [
+        ['/repos/yo/r', { name: 'nuevo', private: false, default_branch: 'dev' }],
+        ['/repos/yo/nuevo', { archived: true }],
+      ]);
+      assert.equal(renamed.remote, 'https://github.com/yo/nuevo.git');
+    });
+
+    it('GitLab: visibilidad, nombre y ruta con PUT; archivar con su propia ruta', async () => {
+      const project = (extra: Record<string, unknown> = {}) => ({ path: 'p', path_with_namespace: 'g/p', visibility: 'private', description: '', archived: false, default_branch: 'main', web_url: 'https://gitlab.com/g/p', http_url_to_repo: 'https://gitlab.com/g/p.git', ...extra });
+      routes = {
+        'PUT /projects/g%2Fp': (s) => [200, project({ path: s.body.path, path_with_namespace: `g/${s.body.path}`, visibility: s.body.visibility, http_url_to_repo: `https://gitlab.com/g/${s.body.path}.git` })],
+        'POST /projects/g%2Fq/archive': [201, project({ path: 'q', path_with_namespace: 'g/q', archived: true, http_url_to_repo: 'https://gitlab.com/g/q.git' })],
+        'GET /projects/g%2Fp': [200, project()],
+      };
+      const gl = new GitlabApi({ base, token: 'gl-token' });
+      const s = await gl.updateRepository('https://gitlab.com/g/p.git', { name: 'q', private: false, archived: true });
+      assert.deepEqual(seen.map((x) => [x.method, x.path, x.body]), [
+        ['PUT', '/projects/g%2Fp', { name: 'q', path: 'q', visibility: 'public' }],
+        ['POST', '/projects/g%2Fq/archive', null],
+      ]);
+      assert.deepEqual([s.archived, s.remote], [true, 'https://gitlab.com/g/q.git']);
+      assert.equal((await gl.repositorySettings('https://gitlab.com/g/p.git')).private, true);
+    });
+
+    it('Forgejo: PATCH /repos/{owner}/{repo} con los mismos campos', async () => {
+      routes = { 'PATCH /repos/yo/r': (s) => [200, ghRepo({ html_url: 'https://codeberg.org/yo/r', clone_url: 'https://codeberg.org/yo/r.git', ...s.body })] };
+      const s = await new ForgejoApi({ base, token: 'fj-token' }).updateRepository('https://codeberg.org/yo/r.git', { defaultBranch: 'dev' });
+      assert.deepEqual(seen[0]!.body, { default_branch: 'dev' });
+      assert.equal(seen[0]!.headers.authorization, 'token fj-token');
+      assert.equal(s.defaultBranch, 'dev');
+    });
+  });
 });

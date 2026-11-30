@@ -116,6 +116,11 @@ export class BareRepositoryProvisioner implements LocalRepositories {
     }
   }
 
+  async setDefaultBranch(name: MirrorName, branch: BranchName): Promise<void> {
+    const run = await runGit(['symbolic-ref', 'HEAD', `refs/heads/${branch}`], { cwd: bareRepositoryPath(this.#reposDir, name) });
+    if (run.code !== 0) throw new Error(`No se pudo cambiar la rama por defecto: ${run.stderr.trim()}`);
+  }
+
   async tagTarget(name: MirrorName, tag: TagName): Promise<string | null> {
     const run = await runGit(['rev-parse', '--verify', '-q', `refs/tags/${tag}`], { cwd: bareRepositoryPath(this.#reposDir, name) });
     return run.code === 0 ? run.stdout.trim() : null;

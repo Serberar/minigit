@@ -240,6 +240,30 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     throw new HttpError(405, 'Método no permitido.');
   }
   if (action === 'webhooks' && method === 'GET') return sendJson(res, 200, await app.getWebhooks.execute({ mirror: name }));
+  // Ajustes del repositorio en todas sus plataformas.
+  if (action === 'settings') {
+    if (method === 'GET') return sendJson(res, 200, await app.repositorySettings.get({ mirror: name }));
+    if (method !== 'PUT') throw new HttpError(405, 'Método no permitido.');
+    const body = await readJson(req);
+    const optional = <T>(key: string, type: 'string' | 'boolean'): T | undefined => {
+      const value = body[key];
+      if (value === undefined) return undefined;
+      if (typeof value !== type) throw new HttpError(400, `El campo "${key}" debe ser ${type === 'string' ? 'texto' : 'true o false'}.`);
+      return value as T;
+    };
+    return sendJson(
+      res,
+      200,
+      await app.repositorySettings.update({
+        mirror: name,
+        name: optional<string>('name', 'string'),
+        description: optional<string>('description', 'string'),
+        private: optional<boolean>('private', 'boolean'),
+        archived: optional<boolean>('archived', 'boolean'),
+        defaultBranch: optional<string>('defaultBranch', 'string'),
+      }),
+    );
+  }
   // Explorador del repositorio: solo lectura, con los datos en la consulta (?ref=&path=...).
   if (method === 'GET' && action !== undefined && EXPLORE.has(action)) return explore(app, name, action, url.searchParams, res);
 

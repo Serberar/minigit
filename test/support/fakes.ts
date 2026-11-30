@@ -8,7 +8,7 @@ import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catal
 import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
 import type { WebhookSecrets } from '../../src/application/ports/out/webhook-secrets.ts';
-import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository } from '../../src/application/ports/out/platform-api.ts';
+import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository , RepositoryPatch, RepositorySettings } from '../../src/application/ports/out/platform-api.ts';
 import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
@@ -20,6 +20,7 @@ import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-w
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/application/use-cases/resolve-divergence.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/application/use-cases/delete-ref.ts';
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from '../../src/application/use-cases/accounts.ts';
+import { RepositorySettingsUseCase } from '../../src/application/use-cases/repository-settings.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
@@ -145,6 +146,9 @@ export class MemoryRepositories implements LocalRepositories {
   async defaultBranch() {
     return branchName(this.defaultName);
   }
+  async setDefaultBranch(_name: string, branch: string) {
+    this.defaultName = branch;
+  }
   // Etiquetas del repositorio local: nombre -> objeto.
   readonly tags = new Map<string, string>();
   async tagTarget(_name: string, tag: string) {
@@ -200,6 +204,22 @@ export class FakePlatformApi implements PlatformApi {
   async account(platform: string) {
     if (this.failing.has(platform)) throw new Error('token caducado');
     return { login: `yo-${platform}`, name: `Yo en ${platform}` };
+  }
+  // Ajustes de cada repositorio, por dirección.
+  readonly settings = new Map<string, RepositorySettings>();
+  async repositorySettings(platform: string, remote: string) {
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    return this.settings.get(remote) ?? { name: remote.split('/').pop()!.replace(/\.git$/, ''), fullName: remote, private: true, description: '', archived: false, defaultBranch: 'main', webUrl: '', remote };
+  }
+  async updateRepository(platform: string, remote: string, patch: RepositoryPatch) {
+    this.calls.push(`update:${platform}:${JSON.stringify(patch)}`);
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    const current = await this.repositorySettings(platform, remote);
+    const renamed = patch.name ? remote.replace(/[^/]+\.git$/, `${patch.name}.git`) : remote;
+    const next = { ...current, ...patch, defaultBranch: patch.defaultBranch ?? current.defaultBranch, name: patch.name ?? current.name, remote: renamed };
+    this.settings.delete(remote);
+    this.settings.set(renamed, next);
+    return next;
   }
   // Repositorios de cada plataforma: los que se crearon y los programados.
   readonly repositories: Record<string, RemoteRepository[]> = {};
@@ -459,6 +479,7 @@ export function createTestApp() {
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }

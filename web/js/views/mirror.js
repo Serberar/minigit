@@ -21,6 +21,7 @@ import {
 } from '../core.js';
 import { go } from '../router.js';
 import { codeTab, commitsTab, tagsTab } from './explore.js';
+import { renderRepoSettings } from './repo-settings.js';
 
 export const TABS = [
   { id: 'ramas', label: 'Ramas', render: branchesTab },
@@ -159,9 +160,10 @@ function historyItem(e) {
 
 /* ---------- Configuración ---------- */
 
-async function settingsTab(m, body) {
+async function settingsTab(m, body, reload) {
   const hooks = await api('GET', `${mirrorPath(m.name)}/webhooks`).catch(() => []);
   body.innerHTML = `
+    <div id="repo-settings" class="spaced-bottom"><p class="muted loading">Consultando las plataformas…</p></div>
     <div class="repo-layout">
       <div class="col">
         <div class="card">
@@ -183,6 +185,11 @@ async function settingsTab(m, body) {
         </div>
       </div>
     </div>`;
+  // Se pide después de pintar la pestaña: va a las plataformas y tarda.
+  const slot = body.querySelector('#repo-settings');
+  await renderRepoSettings(m, slot, reload).catch((err) => {
+    slot.innerHTML = `<div class="result err">${esc(err.message)}</div>`;
+  });
 }
 
 // Lo que hay que configurar en cada plataforma para que avise a Minigit de los push hechos directamente en ella.

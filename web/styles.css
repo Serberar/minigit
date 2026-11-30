@@ -872,3 +872,10 @@ a.button.small, button.small { padding: 4px 10px; font-size: 13px; }
 /* El texto de las diferencias va en el color normal: el fondo dice si se añadió o se quitó. */
 .diff tr.add, .diff tr.del { color: var(--text); font-weight: 400; }
 .toolbar .choice { margin: 0; white-space: nowrap; }
+.spaced-bottom { margin-bottom: 18px; }
+.table-wrap { overflow-x: auto; margin-bottom: 16px; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.data-table th, .data-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.data-table thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.settings-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.settings-form .modal-actions { grid-column: 1 / -1; margin-top: 0; }

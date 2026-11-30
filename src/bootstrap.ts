@@ -17,6 +17,7 @@ import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.t
 import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from './application/use-cases/delete-ref.ts';
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from './application/use-cases/accounts.ts';
+import { RepositorySettingsUseCase } from './application/use-cases/repository-settings.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
@@ -171,6 +172,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: connectors, repositories, lock }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

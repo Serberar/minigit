@@ -1,5 +1,5 @@
 // Cuentas: cada plataforma conectada, sus repositorios y convertir uno en espejo.
-import { $, ago, api, emptyState, esc, failures, openModal, plural, toast } from '../core.js';
+import { $, ago, anyFailed, api, emptyState, esc, failures, openModal, plural, toast } from '../core.js';
 import { go } from '../router.js';
 
 export async function accountsPage(_params, view) {
@@ -135,7 +135,7 @@ async function adopt(platform, account, repo) {
         });
         const synced = r.migration.branches.filter((b) => b.status === 'in_sync').length;
         const note = failures(r);
-        toast(`Espejo ${r.mirror.name} creado: ${plural(synced, 'rama copiada', 'ramas copiadas')}.${note ? ` ${note}` : ''}`, Boolean(note));
+        toast(`Espejo ${r.mirror.name} creado: ${plural(synced, 'rama copiada', 'ramas copiadas')}.${note ? ` ${note}` : ''}`, anyFailed(r));
         go(`/espejos/${encodeURIComponent(r.mirror.name)}`);
       },
     },

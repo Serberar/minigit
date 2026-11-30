@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, RemoteRepository } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
 
 interface Repo {
@@ -49,6 +49,29 @@ export class GithubApi implements PlatformApiClient {
     }));
   }
 
+  async repositorySettings(remote: string): Promise<RepositorySettings> {
+    return settingsOf(await rest<Record<string, any>>(this.#options, 'GET', `/repos/${repositoryPath(remote).split('/').map(encode).join('/')}`));
+  }
+
+  // PATCH /repos/{owner}/{repo}: solo cambia los campos enviados. Un repositorio archivado no admite cambios,
+  // así que primero se desarchiva (si se pide) y se archiva al final.
+  async updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings> {
+    let path = `/repos/${repositoryPath(remote).split('/').map(encode).join('/')}`;
+    let result: Record<string, any> | null = null;
+    if (patch.archived === false) result = await rest(this.#options, 'PATCH', path, { archived: false });
+    const body: Record<string, unknown> = {};
+    if (patch.name !== undefined) body['name'] = patch.name;
+    if (patch.description !== undefined) body['description'] = patch.description;
+    if (patch.private !== undefined) body['private'] = patch.private;
+    if (patch.defaultBranch !== undefined) body['default_branch'] = patch.defaultBranch;
+    if (Object.keys(body).length > 0) {
+      result = await rest<Record<string, any>>(this.#options, 'PATCH', path, body);
+      path = `/repos/${text(result['full_name']).split('/').map(encode).join('/')}`;
+    }
+    if (patch.archived === true) result = await rest(this.#options, 'PATCH', path, { archived: true });
+    return result ? settingsOf(result) : this.repositorySettings(remote);
+  }
+
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {
     const login = (await rest<{ login: string }>(this.#options, 'GET', '/user')).login;
     const owner = request.owner ?? login;
@@ -92,4 +115,17 @@ export class GithubApi implements PlatformApiClient {
     for (const h of existing) await rest(this.#options, 'DELETE', `/repos/${repo}/hooks/${h.id}`);
     return existing.length ? 'removed' : 'absent';
   }
+}
+
+function settingsOf(r: Record<string, any>): RepositorySettings {
+  return {
+    name: text(r['name']),
+    fullName: text(r['full_name']),
+    private: r['private'] === true,
+    description: text(r['description']),
+    archived: r['archived'] === true,
+    defaultBranch: text(r['default_branch']) || null,
+    webUrl: text(r['html_url']),
+    remote: text(r['clone_url']),
+  };
 }

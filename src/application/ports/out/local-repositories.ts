@@ -41,6 +41,8 @@ export interface LocalRepositories {
   advanceBranch(name: MirrorName, branch: BranchName, to: CommitSha, from: CommitSha | null): Promise<boolean>;
   // Rama por defecto (a la que apunta HEAD), o null si no hay.
   defaultBranch(name: MirrorName): Promise<BranchName | null>;
+  // Cambia la rama por defecto (la que se clona). La rama tiene que existir.
+  setDefaultBranch(name: MirrorName, branch: BranchName): Promise<void>;
   // Objeto al que apunta una etiqueta (sin seguir las anotadas), o null si no existe.
   tagTarget(name: MirrorName, tag: TagName): Promise<string | null>;
   // Borra una rama o etiqueta (`ref` completo) solo si sigue en `expected`. Devuelve false si cambió.

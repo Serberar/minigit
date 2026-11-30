@@ -1,5 +1,5 @@
 // Lista de espejos, con búsqueda y filtro por estado, y el alta de un espejo nuevo.
-import { $, api, badge, emptyState, esc, failures, openModal, overallStatus, plural, toast } from '../core.js';
+import { $, anyFailed, api, badge, emptyState, esc, failures, openModal, overallStatus, plural, toast } from '../core.js';
 import { go } from '../router.js';
 
 const FILTERS = [
@@ -146,7 +146,7 @@ export async function newMirror() {
         const r = await api('POST', '/api/mirrors', body);
         const m = r.mirror ?? r;
         const note = failures(r);
-        toast(note ? `Espejo ${m.name} creado. ${note}` : `Espejo ${m.name} creado`, Boolean(note));
+        toast(note ? `Espejo ${m.name} creado. ${note}` : `Espejo ${m.name} creado`, anyFailed(r));
         go(`/espejos/${encodeURIComponent(m.name)}`);
       },
     },

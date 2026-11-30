@@ -29,6 +29,28 @@ export interface RemoteRepository {
   readonly archived: boolean;
 }
 
+// Ajustes de un repositorio en su plataforma.
+export interface RepositorySettings {
+  readonly name: string;
+  readonly fullName: string;
+  readonly private: boolean;
+  readonly description: string;
+  readonly archived: boolean;
+  readonly defaultBranch: string | null;
+  readonly webUrl: string;
+  // Dirección HTTPS para git (cambia si se renombra).
+  readonly remote: string;
+}
+
+// Lo que se cambia: solo los campos presentes.
+export interface RepositoryPatch {
+  readonly name?: string;
+  readonly private?: boolean;
+  readonly description?: string;
+  readonly archived?: boolean;
+  readonly defaultBranch?: string;
+}
+
 export interface AccountInfo {
   readonly login: string;
   readonly name: string;
@@ -49,6 +71,9 @@ export interface PlatformApi {
   account(platform: string): Promise<AccountInfo>;
   // Los repositorios a los que tiene acceso la cuenta (los más recientes primero, como mucho `limit`).
   listRepositories(platform: string, limit: number): Promise<RemoteRepository[]>;
+  repositorySettings(platform: string, remote: string): Promise<RepositorySettings>;
+  // Cambia los ajustes y devuelve cómo quedan.
+  updateRepository(platform: string, remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
   // Crea el repositorio; si ya existe, devuelve el existente.
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository>;
   // Crea el webhook de push del repositorio, o actualiza el que ya apunta a esa dirección.

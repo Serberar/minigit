@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, RemoteRepository } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Project {
@@ -45,6 +45,29 @@ export class GitlabApi implements PlatformApiClient {
     }));
   }
 
+  async repositorySettings(remote: string): Promise<RepositorySettings> {
+    return projectSettings(await rest<Record<string, any>>(this.#options, 'GET', `/projects/${encode(repositoryPath(remote))}`));
+  }
+
+  // PUT /projects/:id para los datos; archivar y desarchivar tienen su propia ruta. Un proyecto archivado no
+  // admite cambios: primero se desarchiva (si se pide) y se archiva al final. Renombrar cambia nombre y ruta.
+  async updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings> {
+    let id = encode(repositoryPath(remote));
+    let result: Record<string, any> | null = null;
+    if (patch.archived === false) result = await rest(this.#options, 'POST', `/projects/${id}/unarchive`);
+    const body: Record<string, unknown> = {};
+    if (patch.name !== undefined) Object.assign(body, { name: patch.name, path: patch.name });
+    if (patch.description !== undefined) body['description'] = patch.description;
+    if (patch.private !== undefined) body['visibility'] = patch.private ? 'private' : 'public';
+    if (patch.defaultBranch !== undefined) body['default_branch'] = patch.defaultBranch;
+    if (Object.keys(body).length > 0) {
+      result = await rest<Record<string, any>>(this.#options, 'PUT', `/projects/${id}`, body);
+      id = encode(text(result['path_with_namespace']));
+    }
+    if (patch.archived === true) result = await rest(this.#options, 'POST', `/projects/${id}/archive`);
+    return result ? projectSettings(result) : this.repositorySettings(remote);
+  }
+
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {
     const owner = request.owner ?? (await rest<{ username: string }>(this.#options, 'GET', '/user')).username;
     const namespace = request.owner ? (await rest<{ id: number }>(this.#options, 'GET', `/namespaces/${encode(request.owner)}`)).id : null;
@@ -86,4 +109,17 @@ export class GitlabApi implements PlatformApiClient {
     for (const h of existing) await rest(this.#options, 'DELETE', `/projects/${project}/hooks/${h.id}`);
     return existing.length ? 'removed' : 'absent';
   }
+}
+
+function projectSettings(p: Record<string, any>): RepositorySettings {
+  return {
+    name: text(p['path']),
+    fullName: text(p['path_with_namespace']),
+    private: p['visibility'] !== 'public',
+    description: text(p['description']),
+    archived: p['archived'] === true,
+    defaultBranch: text(p['default_branch']) || null,
+    webUrl: text(p['web_url']),
+    remote: text(p['http_url_to_repo']),
+  };
 }

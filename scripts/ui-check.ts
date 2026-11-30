@@ -41,8 +41,16 @@ const config = loadConfig({ MINIGIT_PORT: '4990', MINIGIT_DATA_DIR: 'data' }, tm
 const secrets = await loadSecrets(config);
 // Conectores de prueba con una API simulada: sus repositorios son carpetas locales y crearlos crea una de verdad.
 const repoDir = (platform: string, owner: string, name: string) => path.join(tmp, 'r', platform, owner, `${name}.git`);
+const settingsStore = new Map<string, any>();
 const apiFor = (platform: string) => ({
   account: async () => ({ login: 'ana', name: 'Ana García' }),
+  repositorySettings: async (remote: string) =>
+    settingsStore.get(remote) ?? { name: path.basename(remote, '.git'), fullName: `ana/${path.basename(remote, '.git')}`, private: true, description: 'Proyecto de ejemplo', archived: false, defaultBranch: 'main', webUrl: '', remote },
+  updateRepository: async (remote: string, patch: Record<string, unknown>) => {
+    const next = { ...(await apiFor(platform).repositorySettings(remote)), ...patch };
+    settingsStore.set(remote, next);
+    return next;
+  },
   listRepositories: async () => {
     const dir = path.join(tmp, 'r', platform, 'ana');
     const { readdirSync } = await import('node:fs');
@@ -290,6 +298,10 @@ else {
   const copied = existsSync(repoDir('gitlab', 'ana', 'proyecto-antiguo')) && (await git(repoDir('gitlab', 'ana', 'proyecto-antiguo'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code === 0;
   if (!copied) problems.push('la rama main no llegó al repositorio creado en GitLab');
 }
+// Ajustes del repositorio en las plataformas del espejo convertido (las dos con API simulada).
+await open('#/espejos/proyecto-antiguo/configuracion');
+await shot('36-ajustes-repositorio');
+if ((await evaluate(`document.querySelectorAll('#repo-settings .data-table tbody tr').length`)) !== 2) problems.push('los ajustes del repositorio no muestran las dos plataformas');
 // Ventana de nuevo espejo con el atajo "n".
 await open('#/espejos');
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'n', text: 'n' });

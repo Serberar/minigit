@@ -1,8 +1,18 @@
-import type { AccountInfo, CreatedRepository, RemoteRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
+import type {
+  AccountInfo,
+  CreatedRepository,
+  RemoteRepository,
+  RepositoryPatch,
+  RepositoryRequest,
+  RepositorySettings,
+  WebhookRequest,
+} from '../../../../application/ports/out/platform-api.ts';
 
 // Lo que sabe hacer con su API el conector de una plataforma.
 export interface PlatformApiClient {
   account(): Promise<AccountInfo>;
+  repositorySettings(remote: string): Promise<RepositorySettings>;
+  updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
   listRepositories(limit: number): Promise<RemoteRepository[]>;
   createRepository(request: RepositoryRequest): Promise<CreatedRepository>;
   ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'>;
