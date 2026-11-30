@@ -39,6 +39,10 @@ import { TestNotificationsUseCase } from './application/use-cases/test-notificat
 import { CompositeNotifier } from './infrastructure/out/notify/composite-notifier.ts';
 import { ConsoleNotifier } from './infrastructure/out/notify/console-notifier.ts';
 import { EmailNotifier } from './infrastructure/out/notify/email-notifier.ts';
+import { openSqliteStorage } from './infrastructure/out/sqlite/open-storage.ts';
+import { SqliteMirrorCatalog, SqliteSyncRecordStore } from './infrastructure/out/sqlite/sqlite-stores.ts';
+import type { MirrorCatalog } from './application/ports/out/mirror-catalog.ts';
+import type { SyncRecordStore } from './application/ports/out/sync-record-store.ts';
 import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
 import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
 import { JsonWebhookSecrets } from './infrastructure/out/persistence/json-webhook-secrets.ts';
@@ -56,15 +60,40 @@ export interface MinigitParts {
 }
 
 // Raíz de composición: el único sitio que conoce a la vez casos de uso, conectores y adaptadores.
-export function createMinigit(parts: MinigitParts): { app: Minigit; server: Server; connectors: ConnectorRegistry; logger: Logger } {
+export interface MinigitInstance {
+  readonly app: Minigit;
+  readonly server: Server;
+  readonly connectors: ConnectorRegistry;
+  readonly logger: Logger;
+  // Cierra la base de datos. También se cierra sola cuando el servidor se cierra.
+  close(): void;
+}
+
+export function createMinigit(parts: MinigitParts): MinigitInstance {
   const { config, secrets } = parts;
   const reposDir = path.join(config.dataDir, 'repos');
   const connectors = new ConnectorRegistry(parts.connectors);
   const logger =
     parts.logger ??
     createLogger({ format: config.logFormat, level: config.logLevel, secrets: () => [secrets.apiToken, secrets.hookToken, ...connectors.secrets()] });
-  const catalog = new JsonMirrorCatalog(config.dataDir);
-  const records = new JsonSyncRecordStore(config.dataDir);
+  let catalog: MirrorCatalog;
+  let records: SyncRecordStore;
+  let close = (): void => undefined;
+  if (config.storage === 'sqlite') {
+    const storage = openSqliteStorage(config.dataDir);
+    if (storage.imported) {
+      logger.info(`Datos pasados de JSON a SQLite: ${storage.imported.mirrors} espejos y ${storage.imported.records} ramas.`, {
+        event: 'storage_migrated',
+        ...storage.imported,
+      });
+    }
+    catalog = new SqliteMirrorCatalog(storage.db);
+    records = new SqliteSyncRecordStore(storage.db);
+    close = () => storage.db.close();
+  } else {
+    catalog = new JsonMirrorCatalog(config.dataDir);
+    records = new JsonSyncRecordStore(config.dataDir);
+  }
   const repositories = new BareRepositoryProvisioner({
     reposDir,
     serverUrl: config.serverUrl,
@@ -142,5 +171,6 @@ export function createMinigit(parts: MinigitParts): { app: Minigit; server: Serv
     // Las comprobaciones de salud de la plataforma llegan cada pocos segundos: solo en el nivel debug.
     logRequest: (r) => (r.path === '/healthz' ? logger.debug : logger.info)('Petición', { event: 'http', ...r }),
   });
-  return { app, server, connectors, logger };
+  server.once('close', close);
+  return { app, server, connectors, logger, close };
 }

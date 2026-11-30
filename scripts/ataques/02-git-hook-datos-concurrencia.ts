@@ -101,20 +101,23 @@ const reads = await Promise.all(Array.from({ length: 50 }, () => api('GET', '/ap
 const list = JSON.parse((await api('GET', '/api/mirrors')).text) as unknown[];
 log(`3b) 25 altas en paralelo: ${created.filter((c) => c.status === 201).length} ok, estados ${[...new Set(created.map((c) => c.status))]}; 50 lecturas: ${[...new Set(reads.map((r) => r.status))]}; espejos guardados: ${list.length} (esperados 26); ${Date.now() - t1} ms`);
 
-// 3c. Datos dañados en disco.
-const { readFile } = await import('node:fs/promises');
-const mirrorsFile = path.join(tmp, 'data', 'mirrors.json');
-const original = await readFile(mirrorsFile, 'utf8');
-await writeFile(mirrorsFile, '{"mirrors": [ {"name": "../../etc", "targets": [], "createdAt": "x"} ]}');
-log(`3c) entrada maliciosa en mirrors.json -> ${JSON.stringify(await api('GET', '/api/mirrors'))}`);
-await writeFile(mirrorsFile, '{roto');
-log(`3c) mirrors.json roto -> ${JSON.stringify(await api('GET', '/api/mirrors'))}`);
-await writeFile(mirrorsFile, original);
+// 3c. Datos dañados en disco: alguien escribe en la base de datos con otra conexión.
+const { DatabaseSync } = await import('node:sqlite');
+const raw = new DatabaseSync(path.join(tmp, 'data', 'minigit.db'));
+raw.exec("INSERT INTO mirrors (seq, name, snapshot) VALUES (9999, 'malo', '{\"name\": \"../../etc\", \"targets\": [], \"createdAt\": \"x\"}')");
+log(`3c) entrada maliciosa en la base -> ${JSON.stringify(await api('GET', '/api/mirrors'))}`);
+raw.exec("UPDATE mirrors SET snapshot = '{roto' WHERE name = 'malo'");
+log(`3c) fila rota -> ${JSON.stringify(await api('GET', '/api/mirrors'))}`);
+raw.exec("DELETE FROM mirrors WHERE name = 'malo'");
 log(`3c) restaurado -> ${(await api('GET', '/api/mirrors')).status}`);
 
 // 3d. Datos de sincronización con un nombre de rama hostil.
-const recordsFile = path.join(tmp, 'data', 'sync-records.json');
-await writeFile(recordsFile, JSON.stringify({ records: [{ mirror: 'h', branch: '<img src=x onerror=alert(1)>', base: null, status: 'pending', pending: null, history: [] }] }));
+raw.prepare('INSERT INTO sync_records (mirror, branch, seq, snapshot) VALUES (?, ?, 9999, ?)').run(
+  'h',
+  '<img src=x onerror=alert(1)>',
+  JSON.stringify({ mirror: 'h', branch: '<img src=x onerror=alert(1)>', base: null, status: 'pending', pending: null, history: [] }),
+);
+raw.close();
 log(`3d) rama hostil en el estado -> ${JSON.stringify(await api('GET', '/api/mirrors/h'))}`);
 
 log(`errores internos registrados: ${internal.length}`, internal.slice(0, 3));

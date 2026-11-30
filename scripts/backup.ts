@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../src/infrastructure/config/config.ts';
 
 export const STATE_FILES = ['mirrors.json', 'sync-records.json', 'minigit.db'];
@@ -20,10 +21,20 @@ export function backup(dataDir: string, destination: string, options: { secrets:
 
   const state: string[] = [];
   for (const file of STATE_FILES) {
-    if (existsSync(path.join(dataDir, file))) {
+    if (!existsSync(path.join(dataDir, file))) continue;
+    if (file === 'minigit.db') {
+      // Copiar el archivo a mano daría una base incoherente con Minigit en marcha (lo último puede estar aún
+      // en el diario WAL). VACUUM INTO hace una copia completa y coherente desde una conexión de solo lectura.
+      const db = new DatabaseSync(path.join(dataDir, file), { readOnly: true });
+      try {
+        db.prepare('VACUUM INTO ?').run(path.join(target, file));
+      } finally {
+        db.close();
+      }
+    } else {
       copyFileSync(path.join(dataDir, file), path.join(target, file));
-      state.push(file);
     }
+    state.push(file);
   }
   if (options.secrets && existsSync(path.join(dataDir, 'secrets'))) {
     cpSync(path.join(dataDir, 'secrets'), path.join(target, 'secrets'), { recursive: true });

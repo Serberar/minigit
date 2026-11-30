@@ -15,6 +15,7 @@ import { LocalConnector } from '../support/local-connector.ts';
 describe('puesta al día periódica con git real', () => {
   let tmp: string;
   let app: Minigit;
+  let close: () => void;
   let bare: string;
   const remotes = { github: '', gitlab: '' };
   const git = (cwd: string, ...args: string[]) => runGit(args, { cwd });
@@ -39,7 +40,7 @@ describe('puesta al día periódica con git real', () => {
     Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(tmp, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' });
     const config = loadConfig({ MINIGIT_PORT: '9', MINIGIT_DATA_DIR: 'data' }, tmp);
     const secrets = await loadSecrets(config);
-    ({ app } = createMinigit({
+    ({ app, close } = createMinigit({
       config,
       secrets,
       gitProtocols: ['file'],
@@ -60,6 +61,7 @@ describe('puesta al día periódica con git real', () => {
   });
 
   after(async () => {
+    close();
     await rm(tmp, { recursive: true, force: true });
   });
 

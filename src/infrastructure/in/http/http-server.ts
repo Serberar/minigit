@@ -84,6 +84,8 @@ export function createHttpServer(options: HttpServerOptions): Server {
   const server = createServer((req, res) => {
     if (options.logRequest) {
       const started = performance.now();
+      // Se toma ahora: cuando la respuesta se cierra, el socket puede no existir ya.
+      const client = clientAddress(req, options.trustProxy ?? false);
       let logged = false;
       const log = (): void => {
         if (logged) return;
@@ -94,7 +96,7 @@ export function createHttpServer(options: HttpServerOptions): Server {
           path: pathname.length > 200 ? `${pathname.slice(0, 200)}…` : pathname,
           status: res.statusCode,
           ms: Math.round(performance.now() - started),
-          client: clientAddress(req, options.trustProxy ?? false),
+          client,
           aborted: !res.writableFinished,
         });
       };

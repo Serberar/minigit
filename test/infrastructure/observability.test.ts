@@ -83,8 +83,10 @@ describe('/healthz y registro de peticiones en el servidor', () => {
   });
   after(() => rm(tmp, { recursive: true, force: true }));
 
+  // Con JSON: la prueba quita la carpeta de datos con el servidor en marcha, y Windows no deja borrar una
+  // base de datos abierta.
   const start = async (dataDir: string) => {
-    const config = loadConfig({ MINIGIT_DATA_DIR: dataDir }, tmp);
+    const config = loadConfig({ MINIGIT_DATA_DIR: dataDir, MINIGIT_STORAGE: 'json' }, tmp);
     secrets = await loadSecrets(config);
     const logger = createLogger({ format: 'json', level: 'debug', secrets: () => [secrets.apiToken], write: (l) => lines.push(l) });
     const { server } = createMinigit({ config, secrets, logger, connectors: [new LocalConnector('uno', 'Uno'), new LocalConnector('dos', 'Dos')] });

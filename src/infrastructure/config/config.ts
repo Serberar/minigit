@@ -22,6 +22,8 @@ export interface Config {
   readonly pollMs: number;
   // Avisos por correo; null si no están configurados.
   readonly email: EmailConfig | null;
+  // Dónde se guardan los espejos y el estado: SQLite (por defecto) o los archivos JSON de antes.
+  readonly storage: 'sqlite' | 'json';
   // Registro: formato (json para la plataforma de despliegue, text para una terminal) y nivel mínimo.
   readonly logFormat: 'json' | 'text';
   readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -150,6 +152,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
     email: loadEmail(env),
     maxPushBytes: Math.round(maxPushMb * 1024 * 1024),
     trustProxy: ['1', 'true', 'yes', 'si', 'sí'].includes((env['MINIGIT_TRUST_PROXY'] ?? '').trim().toLowerCase()),
+    storage: oneOf(env, 'MINIGIT_STORAGE', ['sqlite', 'json'], 'sqlite'),
     logFormat: oneOf(env, 'MINIGIT_LOG_FORMAT', ['json', 'text'], env['NODE_ENV'] === 'production' ? 'json' : 'text'),
     logLevel: oneOf(env, 'MINIGIT_LOG_LEVEL', ['debug', 'info', 'warn', 'error'], 'info'),
     apiToken,

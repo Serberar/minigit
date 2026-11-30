@@ -17,6 +17,7 @@ describe('copias de seguridad', () => {
   let tmp: string;
   const remotes = { github: '', gitlab: '' };
   const git = (cwd: string, ...args: string[]) => runGit(args, { cwd });
+  const opened: { close(): void }[] = [];
 
   const start = async (dataDir: string) => {
     const config = loadConfig({ MINIGIT_PORT: '4000', MINIGIT_DATA_DIR: dataDir }, tmp);
@@ -27,6 +28,7 @@ describe('copias de seguridad', () => {
       gitProtocols: ['file'],
       connectors: [new LocalConnector('github', 'GitHub'), new LocalConnector('gitlab', 'GitLab')],
     });
+    opened.push(minigit);
     await minigit.app.recoverInterrupted.execute();
     return { ...minigit, secrets };
   };
@@ -41,7 +43,10 @@ describe('copias de seguridad', () => {
     }
   });
 
-  after(() => rm(tmp, { recursive: true, force: true }));
+  after(async () => {
+    for (const m of opened) m.close();
+    await rm(tmp, { recursive: true, force: true });
+  });
 
   it('copia y restaura espejos, estado, secretos y repositorios completos', async () => {
     const original = await start('datos');

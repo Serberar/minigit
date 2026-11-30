@@ -76,13 +76,19 @@ await g(w, 'push', '-q', m.pushUrl, 'main');
 
 // 4) Rendimiento con un historial grande: 2000 ramas con 50 eventos cada una.
 {
-  const { readFile } = await import('node:fs/promises');
-  const file = path.join(tmp, 'data', 'sync-records.json');
-  const data = JSON.parse(await readFile(file, 'utf8'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const raw = new DatabaseSync(path.join(tmp, 'data', 'minigit.db'));
   const event = { at: new Date().toISOString(), kind: 'push', commit: A, status: 'in_sync', outcomes: [{ platform: 'github', result: 'ok', detail: 'Replicado.' }, { platform: 'gitlab', result: 'ok', detail: 'Replicado.' }] };
-  for (let i = 0; i < 2000; i++) data.records.push({ mirror: 'm', branch: `relleno-${i}`, base: A, status: 'in_sync', pending: null, history: Array(50).fill(event) });
-  await writeFile(file, JSON.stringify(data));
-  const size = (await readFile(file)).length;
+  const insert = raw.prepare('INSERT INTO sync_records (mirror, branch, seq, snapshot) VALUES (?, ?, ?, ?)');
+  let size = 0;
+  raw.exec('BEGIN');
+  for (let i = 0; i < 2000; i++) {
+    const snapshot = JSON.stringify({ mirror: 'm', branch: `relleno-${i}`, base: A, status: 'in_sync', pending: null, history: Array(50).fill(event) });
+    size += snapshot.length;
+    insert.run('m', `relleno-${i}`, 100_000 + i, snapshot);
+  }
+  raw.exec('COMMIT');
+  raw.close();
   let t0 = Date.now();
   const list = await api('GET', '/api/mirrors');
   const tList = Date.now() - t0;

@@ -161,6 +161,16 @@ Minigit es también un servidor Git LFS: un `git push` por HTTPS sube los archiv
 - **Registro estructurado.** Una línea por evento: en JSON en producción (la imagen de Docker, para el panel de Render) y en texto en local. `MINIGIT_LOG_FORMAT` (`json` o `text`) y `MINIGIT_LOG_LEVEL` (`debug`, `info`, `warn`, `error`; `info` por defecto) lo cambian. Cada línea lleva `time`, `level`, `msg` y, según el evento (`event`), sus datos: peticiones HTTP (método, ruta sin la consulta, estado, milisegundos, cliente), cambios pendientes y divergencias, incidencias, la puesta al día y errores internos con su traza. Los tokens nunca aparecen, y un dato que llega de fuera no puede partir la línea.
 - **`/healthz`** responde `ok` solo si Minigit puede escribir en su carpeta de datos (escribe, lee y borra un archivo pequeño; el resultado se guarda 5 segundos). Con el disco lleno, de solo lectura o desmontado responde 503, y Render (`healthCheckPath`) y Docker (`HEALTHCHECK`) lo detectan. Las comprobaciones de salud solo se registran en el nivel `debug`.
 
+## Datos
+
+Todo vive en la carpeta de datos (`MINIGIT_DATA_DIR`, `/var/data` en Render):
+
+- `minigit.db`: espejos y estado de cada rama, en SQLite (`node:sqlite`, sin dependencias). Diario WAL y escritura completa en disco en cada cambio. Cada fila guarda la instantánea del dominio, que la valida al leerla: una fila dañada da un error que dice cuál.
+- `repos/`: un repositorio bare por espejo, con sus archivos de Git LFS.
+- `secrets/`: token de acceso (si no viene de `MINIGIT_API_TOKEN`), token del hook y secretos de los webhooks. Van aparte de la base para que la copia sin secretos no los lleve.
+
+**Paso desde JSON.** Las versiones anteriores guardaban el estado en `mirrors.json` y `sync-records.json`. El primer arranque con SQLite lo pasa todo a `minigit.db` de una vez (se valida antes de escribir nada) y deja los JSON como `*.json.migrado`, intactos. Si se para a medias, el siguiente arranque lo rehace. `MINIGIT_STORAGE=json` sigue usando los JSON (lo guardado en SQLite no vuelve a ellos).
+
 ## Copias de seguridad
 
 ```bash
@@ -168,7 +178,7 @@ npm run backup -- <carpeta destino> [--sin-secretos]   # se puede hacer con Mini
 npm run restore -- <carpeta de la copia>              # sobre una carpeta de datos vacía y con Minigit parado
 ```
 
-La copia guarda el estado, los secretos (salvo con `--sin-secretos`) y cada repositorio como `git bundle` con todas sus ramas y etiquetas. Al arrancar tras restaurar, Minigit vuelve a escribir los hooks con la dirección del servidor de ese momento. En Render, el disco persistente tiene además las instantáneas diarias de Render.
+La copia guarda el estado (la base de datos con `VACUUM INTO`, que da una copia coherente aunque Minigit esté escribiendo), los secretos (salvo con `--sin-secretos`) y cada repositorio como `git bundle` con todas sus ramas y etiquetas. Al arrancar tras restaurar, Minigit vuelve a escribir los hooks con la dirección del servidor de ese momento. En Render, el disco persistente tiene además las instantáneas diarias de Render.
 
 ## Acceso y seguridad
 
@@ -251,12 +261,14 @@ src/
     ports/out/             Lo que Minigit necesita (git, conectores, persistencia, avisos, reloj)
     use-cases/             Implementación de los casos de uso
   infrastructure/
-    in/http/               Adaptador de entrada: API JSON, receptor del hook y archivos de la interfaz
+    in/http/               Adaptador de entrada: API JSON, git y Git LFS por HTTP, webhooks, receptor del hook e interfaz
+    in/scheduler/          Adaptador de entrada: la puesta al día periódica
     out/connectors/        Un conector por plataforma, más el registro que los reúne
     out/git/               Operaciones git con las plataformas y repositorios locales
-    out/persistence/       Persistencia en JSON
+    out/sqlite/            Persistencia en SQLite (por defecto) y paso desde los JSON
+    out/persistence/       Persistencia en JSON (la de antes, con MINIGIT_STORAGE=json) y secretos de los webhooks
     out/notify/, out/clock/
-    config/                Configuración del servidor
+    config/                Configuración, registro, salud, bloqueo de la carpeta de datos
   bootstrap.ts             Raíz de composición: el único sitio que une casos de uso, conectores y adaptadores
   main.ts                  Arranque
 web/                       Interfaz (estilo de GitHub Swap)
@@ -300,12 +312,9 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 
 Todo lo que hay bajo `/api`, salvo `/api/session` y el receptor del hook, exige el token de acceso o una sesión.
 
-## Hoja de ruta
+## Estado
 
-1. **Push a Minigit replicado en todas las plataformas, conectores y primera migración.** Hecho.
-2. **Despliegue en Render:** push a Minigit por HTTPS (con `git http-backend`) y disco persistente para los repositorios y el estado. La autenticación ya está.
-3. Sincronización en todos los sentidos: webhooks de cada plataforma, réplica en las demás y protección contra bucles. La base ya está: un commit que ya es la referencia común no se vuelve a enviar.
-4. Automatización: cada conector crea el repositorio en su plataforma por API y configura el webhook.
+Hecho: push replicado en todas las plataformas con conectores independientes, primera migración, despliegue en Render (push por HTTPS, disco persistente), sincronización en los dos sentidos con webhooks, alta automática por API, gestión de espejos, avisos por correo, reintentos y puesta al día periódica, resolución de divergencias, borrado de ramas y etiquetas, Git LFS, varias cuentas por plataforma, CI, pruebas contra plataformas reales, registro estructurado y salud, y SQLite. El detalle de lo que se prueba y de los ataques está en [agent.md](agent.md).
 
 
 ## Autor
