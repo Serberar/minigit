@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, Collaborator, Invitation, Permission, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Repo {
@@ -66,6 +66,29 @@ export class ForgejoApi implements PlatformApiClient {
     }
     if (patch.archived === true) result = await rest(this.#options, 'PATCH', path, { archived: true });
     return result ? settingsOf(result) : this.repositorySettings(remote);
+  }
+
+  // Forgejo da acceso directamente (sin invitaciones). El listado no dice el permiso de cada uno.
+  async collaborators(remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }> {
+    const members = await restList<Record<string, any>>(this.#options, `${this.#repo(remote)}/collaborators?limit=50`, 500);
+    return { members: members.map((m) => ({ login: text(m['login']), name: text(m['full_name']) || text(m['login']), permission: null })), invitations: [] };
+  }
+
+  async addCollaborator(remote: string, login: string, permission: Permission): Promise<'added' | 'invited'> {
+    await rest(this.#options, 'PUT', `${this.#repo(remote)}/collaborators/${encode(login)}`, { permission });
+    return 'added';
+  }
+
+  async removeCollaborator(remote: string, login: string): Promise<void> {
+    await rest(this.#options, 'DELETE', `${this.#repo(remote)}/collaborators/${encode(login)}`);
+  }
+
+  async cancelInvitation(): Promise<void> {
+    throw new ApiError(0, 'Forgejo no usa invitaciones: el acceso se da directamente.');
+  }
+
+  #repo(remote: string): string {
+    return `/repos/${repositoryPath(remote).split('/').map(encode).join('/')}`;
   }
 
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {

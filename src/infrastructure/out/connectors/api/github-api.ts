@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, Collaborator, Invitation, Permission, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
 
 interface Repo {
@@ -70,6 +70,41 @@ export class GithubApi implements PlatformApiClient {
     }
     if (patch.archived === true) result = await rest(this.#options, 'PATCH', path, { archived: true });
     return result ? settingsOf(result) : this.repositorySettings(remote);
+  }
+
+  // Colaboradores directos e invitaciones pendientes.
+  async collaborators(remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }> {
+    const repo = this.#repo(remote);
+    const [members, invitations] = await Promise.all([
+      restList<Record<string, any>>(this.#options, `${repo}/collaborators?affiliation=direct&per_page=100`, 500),
+      restList<Record<string, any>>(this.#options, `${repo}/invitations?per_page=100`, 500),
+    ]);
+    const level = (p: Record<string, boolean> | undefined): Permission | null =>
+      !p ? null : p['admin'] ? 'admin' : p['push'] || p['maintain'] ? 'write' : 'read';
+    const named = (x: unknown): Permission | null => (x === 'admin' ? 'admin' : x === 'write' || x === 'maintain' ? 'write' : x ? 'read' : null);
+    return {
+      members: members.map((m) => ({ login: text(m['login']), name: text(m['login']), permission: level(m['permissions']) })),
+      invitations: invitations.map((i) => ({ id: String(i['id']), login: text(i['invitee']?.login) || text(i['invitee']?.email) || '?', permission: named(i['permissions']) })),
+    };
+  }
+
+  // PUT /repos/{owner}/{repo}/collaborators/{usuario}: 201 crea una invitación, 204 si ya tenía acceso.
+  async addCollaborator(remote: string, login: string, permission: Permission): Promise<'added' | 'invited'> {
+    const body = { permission: permission === 'admin' ? 'admin' : permission === 'write' ? 'push' : 'pull' };
+    const created = await rest<Record<string, unknown> | null>(this.#options, 'PUT', `${this.#repo(remote)}/collaborators/${encode(login)}`, body);
+    return created && created['id'] !== undefined ? 'invited' : 'added';
+  }
+
+  async removeCollaborator(remote: string, login: string): Promise<void> {
+    await rest(this.#options, 'DELETE', `${this.#repo(remote)}/collaborators/${encode(login)}`);
+  }
+
+  async cancelInvitation(remote: string, id: string): Promise<void> {
+    await rest(this.#options, 'DELETE', `${this.#repo(remote)}/invitations/${encode(id)}`);
+  }
+
+  #repo(remote: string): string {
+    return `/repos/${repositoryPath(remote).split('/').map(encode).join('/')}`;
   }
 
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {

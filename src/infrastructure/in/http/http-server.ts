@@ -240,6 +240,34 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     throw new HttpError(405, 'Método no permitido.');
   }
   if (action === 'webhooks' && method === 'GET') return sendJson(res, 200, await app.getWebhooks.execute({ mirror: name }));
+  // Personas con acceso: GET la lista; POST invita { permission, people: [{ platform, login }] }.
+  if (action === 'collaborators') {
+    if (method === 'GET') return sendJson(res, 200, await app.collaborators.list({ mirror: name }));
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    const body = await readJson(req);
+    const people = body['people'];
+    if (!Array.isArray(people)) throw new HttpError(400, 'Falta el campo "people" (lista de { platform, login }).');
+    return sendJson(
+      res,
+      200,
+      await app.collaborators.invite({
+        mirror: name,
+        permission: field(body, 'permission'),
+        people: people.map((item: unknown) => {
+          if (typeof item !== 'object' || item === null) throw new HttpError(400, 'Cada persona debe ser un objeto.');
+          const p = item as Record<string, unknown>;
+          return { platform: field(p, 'platform'), login: field(p, 'login') };
+        }),
+      }),
+    );
+  }
+  if (action === 'remove-collaborator' || action === 'cancel-invitation') {
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    const body = await readJson(req);
+    if (action === 'remove-collaborator') await app.collaborators.remove({ mirror: name, platform: field(body, 'platform'), login: field(body, 'login') });
+    else await app.collaborators.cancelInvitation({ mirror: name, platform: field(body, 'platform'), id: field(body, 'id') });
+    return sendJson(res, 200, { ok: true });
+  }
   // Ajustes del repositorio en todas sus plataformas.
   if (action === 'settings') {
     if (method === 'GET') return sendJson(res, 200, await app.repositorySettings.get({ mirror: name }));

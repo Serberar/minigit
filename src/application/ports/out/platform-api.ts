@@ -51,6 +51,22 @@ export interface RepositoryPatch {
   readonly defaultBranch?: string;
 }
 
+// Nivel de acceso común a todas las plataformas: leer, escribir (push) o administrar.
+export type Permission = 'read' | 'write' | 'admin';
+
+export interface Collaborator {
+  readonly login: string;
+  readonly name: string;
+  // null si la plataforma no lo dice en el listado.
+  readonly permission: Permission | null;
+}
+
+export interface Invitation {
+  readonly id: string;
+  readonly login: string;
+  readonly permission: Permission | null;
+}
+
 export interface AccountInfo {
   readonly login: string;
   readonly name: string;
@@ -74,6 +90,12 @@ export interface PlatformApi {
   repositorySettings(platform: string, remote: string): Promise<RepositorySettings>;
   // Cambia los ajustes y devuelve cómo quedan.
   updateRepository(platform: string, remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
+  // Las personas con acceso directo y las invitaciones pendientes (si la plataforma las usa).
+  collaborators(platform: string, remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }>;
+  // Da acceso a una persona: 'added' si ya lo tiene, 'invited' si tiene que aceptar una invitación.
+  addCollaborator(platform: string, remote: string, login: string, permission: Permission): Promise<'added' | 'invited'>;
+  removeCollaborator(platform: string, remote: string, login: string): Promise<void>;
+  cancelInvitation(platform: string, remote: string, id: string): Promise<void>;
   // Crea el repositorio; si ya existe, devuelve el existente.
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository>;
   // Crea el webhook de push del repositorio, o actualiza el que ya apunta a esa dirección.

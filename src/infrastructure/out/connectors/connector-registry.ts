@@ -1,6 +1,9 @@
 import type { ConnectorCatalog, ConnectorInfo, WebhookEvent, WebhookRequest } from '../../../application/ports/out/connector-catalog.ts';
 import type {
   AccountInfo,
+  Collaborator,
+  Invitation,
+  Permission,
   CreatedRepository,
   RemoteRepository,
   RepositoryPatch,
@@ -64,6 +67,22 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
   updateRepository(platform: string, remote: string, patch: RepositoryPatch): Promise<RepositorySettings> {
     return this.#api(platform).updateRepository(remote, patch);
+  }
+
+  collaborators(platform: string, remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }> {
+    return this.#api(platform).collaborators(remote);
+  }
+
+  addCollaborator(platform: string, remote: string, login: string, permission: Permission): Promise<'added' | 'invited'> {
+    return this.#api(platform).addCollaborator(remote, login, permission);
+  }
+
+  removeCollaborator(platform: string, remote: string, login: string): Promise<void> {
+    return this.#api(platform).removeCollaborator(remote, login);
+  }
+
+  cancelInvitation(platform: string, remote: string, id: string): Promise<void> {
+    return this.#api(platform).cancelInvitation(remote, id);
   }
 
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository> {

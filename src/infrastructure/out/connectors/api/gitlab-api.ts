@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, Collaborator, Invitation, Permission, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Project {
@@ -68,6 +68,31 @@ export class GitlabApi implements PlatformApiClient {
     return result ? projectSettings(result) : this.repositorySettings(remote);
   }
 
+  // Miembros directos del proyecto. GitLab da acceso directamente a un usuario que ya existe.
+  async collaborators(remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }> {
+    const members = await restList<Record<string, any>>(this.#options, `/projects/${encode(repositoryPath(remote))}/members?per_page=100`, 500);
+    return { members: members.map((m) => ({ login: text(m['username']), name: text(m['name']) || text(m['username']), permission: levelOf(m['access_level']) })), invitations: [] };
+  }
+
+  // Niveles de acceso: 20 Reporter (leer), 30 Developer (escribir), 40 Maintainer (administrar).
+  async addCollaborator(remote: string, login: string, permission: Permission): Promise<'added' | 'invited'> {
+    const access_level = permission === 'admin' ? 40 : permission === 'write' ? 30 : 20;
+    await rest(this.#options, 'POST', `/projects/${encode(repositoryPath(remote))}/members`, { username: login, access_level });
+    return 'added';
+  }
+
+  async removeCollaborator(remote: string, login: string): Promise<void> {
+    const project = encode(repositoryPath(remote));
+    const found = await rest<Record<string, any>[]>(this.#options, 'GET', `/projects/${project}/members?query=${encode(login)}`);
+    const member = found.find((m) => text(m['username']).toLowerCase() === login.toLowerCase());
+    if (!member) throw new ApiError(404, `${login} no es miembro directo del proyecto.`);
+    await rest(this.#options, 'DELETE', `/projects/${project}/members/${encode(String(member['id']))}`);
+  }
+
+  async cancelInvitation(): Promise<void> {
+    throw new ApiError(0, 'GitLab da acceso directamente a los usuarios: no hay invitación que cancelar.');
+  }
+
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {
     const owner = request.owner ?? (await rest<{ username: string }>(this.#options, 'GET', '/user')).username;
     const namespace = request.owner ? (await rest<{ id: number }>(this.#options, 'GET', `/namespaces/${encode(request.owner)}`)).id : null;
@@ -122,4 +147,9 @@ function projectSettings(p: Record<string, any>): RepositorySettings {
     webUrl: text(p['web_url']),
     remote: text(p['http_url_to_repo']),
   };
+}
+
+function levelOf(level: unknown): Permission | null {
+  const n = Number(level);
+  return !Number.isFinite(n) ? null : n >= 40 ? 'admin' : n >= 30 ? 'write' : 'read';
 }

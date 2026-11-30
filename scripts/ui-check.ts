@@ -42,8 +42,19 @@ const secrets = await loadSecrets(config);
 // Conectores de prueba con una API simulada: sus repositorios son carpetas locales y crearlos crea una de verdad.
 const repoDir = (platform: string, owner: string, name: string) => path.join(tmp, 'r', platform, owner, `${name}.git`);
 const settingsStore = new Map<string, any>();
+const people = new Map<string, Set<string>>();
 const apiFor = (platform: string) => ({
   account: async () => ({ login: 'ana', name: 'Ana García' }),
+  collaborators: async () => ({
+    members: [...(people.get(platform) ?? [])].map((login) => ({ login, name: login, permission: 'write' as const })),
+    invitations: platform === 'github' ? [{ id: '1', login: 'pendiente', permission: 'read' as const }] : [],
+  }),
+  addCollaborator: async (_remote: string, login: string) => {
+    people.set(platform, new Set([...(people.get(platform) ?? []), login]));
+    return platform === 'github' ? ('invited' as const) : ('added' as const);
+  },
+  removeCollaborator: async (_remote: string, login: string) => void people.get(platform)?.delete(login),
+  cancelInvitation: async () => undefined,
   repositorySettings: async (remote: string) =>
     settingsStore.get(remote) ?? { name: path.basename(remote, '.git'), fullName: `ana/${path.basename(remote, '.git')}`, private: true, description: 'Proyecto de ejemplo', archived: false, defaultBranch: 'main', webUrl: '', remote },
   updateRepository: async (remote: string, patch: Record<string, unknown>) => {
@@ -302,6 +313,15 @@ else {
 await open('#/espejos/proyecto-antiguo/configuracion');
 await shot('36-ajustes-repositorio');
 if ((await evaluate(`document.querySelectorAll('#repo-settings .data-table tbody tr').length`)) !== 2) problems.push('los ajustes del repositorio no muestran las dos plataformas');
+// Personas: invitar a la misma persona en las dos plataformas (el usuario se copia solo en la segunda).
+await open('#/espejos/proyecto-antiguo/personas');
+await evaluate(`(() => { const i = document.querySelector('#invite-form [data-first]'); i.value = 'luis'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+await evaluate(`document.querySelector('#invite-form').requestSubmit()`);
+for (let i = 0; i < 30 && !(await evaluate(`document.body.textContent.includes('luis') && !document.querySelector('#invite-form [data-first]')?.value`)); i++) await sleep(200);
+await settle();
+await shot('37-personas');
+const invited = await evaluate(`[...document.querySelectorAll('.people-list strong')].filter((s) => s.textContent === 'luis').length`);
+if (invited !== 2) problems.push(`la invitación no aparece en las dos plataformas (${invited})`);
 // Ventana de nuevo espejo con el atajo "n".
 await open('#/espejos');
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'n', text: 'n' });

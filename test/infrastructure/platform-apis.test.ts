@@ -297,4 +297,60 @@ describe('clientes de las API de las plataformas', () => {
       assert.equal(s.defaultBranch, 'dev');
     });
   });
+
+  // Colaboradores.
+  describe('colaboradores', () => {
+    it('GitHub: lista directos e invitaciones; invitar distingue invitación (201) de acceso ya dado (204)', async () => {
+      routes = {
+        'GET /repos/yo/r/collaborators?affiliation=direct&per_page=100': [200, [{ login: 'ana', permissions: { admin: false, maintain: false, push: true, pull: true } }, { login: 'yo', permissions: { admin: true } }]],
+        'GET /repos/yo/r/invitations?per_page=100': [200, [{ id: 7, invitee: { login: 'luis' }, permissions: 'read' }]],
+        'PUT /repos/yo/r/collaborators/luis': [201, { id: 8 }],
+        'PUT /repos/yo/r/collaborators/ana': [204, null],
+        'DELETE /repos/yo/r/collaborators/ana': [204, null],
+        'DELETE /repos/yo/r/invitations/7': [204, null],
+      };
+      const gh = new GithubApi({ base, token: 'gh-token' });
+      const remote = 'https://github.com/yo/r.git';
+      const c = await gh.collaborators(remote);
+      assert.deepEqual(c.members.map((m) => [m.login, m.permission]), [['ana', 'write'], ['yo', 'admin']]);
+      assert.deepEqual(c.invitations, [{ id: '7', login: 'luis', permission: 'read' }]);
+      assert.equal(await gh.addCollaborator(remote, 'luis', 'read'), 'invited');
+      assert.deepEqual(seen.at(-1)!.body, { permission: 'pull' });
+      assert.equal(await gh.addCollaborator(remote, 'ana', 'write'), 'added');
+      assert.deepEqual(seen.at(-1)!.body, { permission: 'push' });
+      await gh.removeCollaborator(remote, 'ana');
+      await gh.cancelInvitation(remote, '7');
+      assert.deepEqual(seen.slice(-2).map((x) => [x.method, x.path]), [['DELETE', '/repos/yo/r/collaborators/ana'], ['DELETE', '/repos/yo/r/invitations/7']]);
+    });
+
+    it('GitLab: miembros con su nivel, alta por usuario y baja buscando su id', async () => {
+      routes = {
+        'GET /projects/g%2Fp/members?per_page=100': [200, [{ id: 5, username: 'ana', name: 'Ana', access_level: 30 }, { id: 6, username: 'jefa', name: 'Jefa', access_level: 50 }]],
+        'POST /projects/g%2Fp/members': [201, { id: 9 }],
+        'GET /projects/g%2Fp/members?query=ana': [200, [{ id: 5, username: 'ana' }]],
+        'GET /projects/g%2Fp/members?query=nadie': [200, [{ id: 3, username: 'nadie-mas' }]],
+        'DELETE /projects/g%2Fp/members/5': [204, null],
+      };
+      const gl = new GitlabApi({ base, token: 'gl-token' });
+      const remote = 'https://gitlab.com/g/p.git';
+      assert.deepEqual((await gl.collaborators(remote)).members.map((m) => [m.login, m.permission]), [['ana', 'write'], ['jefa', 'admin']]);
+      assert.equal(await gl.addCollaborator(remote, 'luis', 'admin'), 'added');
+      assert.deepEqual(seen.at(-1)!.body, { username: 'luis', access_level: 40 });
+      await gl.removeCollaborator(remote, 'ana');
+      assert.equal(seen.at(-1)!.path, '/projects/g%2Fp/members/5');
+      await assert.rejects(gl.removeCollaborator(remote, 'nadie'), /no es miembro/);
+    });
+
+    it('Forgejo: acceso directo con PUT y el permiso tal cual', async () => {
+      routes = {
+        'GET /repos/yo/r/collaborators?limit=50': [200, [{ login: 'ana', full_name: 'Ana' }]],
+        'PUT /repos/yo/r/collaborators/luis': [204, null],
+      };
+      const fj = new ForgejoApi({ base, token: 'fj-token' });
+      const remote = 'https://codeberg.org/yo/r.git';
+      assert.deepEqual((await fj.collaborators(remote)).members, [{ login: 'ana', name: 'Ana', permission: null }]);
+      assert.equal(await fj.addCollaborator(remote, 'luis', 'write'), 'added');
+      assert.deepEqual(seen.at(-1)!.body, { permission: 'write' });
+    });
+  });
 });

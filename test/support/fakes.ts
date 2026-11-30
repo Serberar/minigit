@@ -8,7 +8,7 @@ import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catal
 import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
 import type { WebhookSecrets } from '../../src/application/ports/out/webhook-secrets.ts';
-import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository , RepositoryPatch, RepositorySettings } from '../../src/application/ports/out/platform-api.ts';
+import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository , RepositoryPatch, RepositorySettings , Permission } from '../../src/application/ports/out/platform-api.ts';
 import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
@@ -21,6 +21,7 @@ import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/ap
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/application/use-cases/delete-ref.ts';
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from '../../src/application/use-cases/accounts.ts';
 import { RepositorySettingsUseCase } from '../../src/application/use-cases/repository-settings.ts';
+import { CollaboratorsUseCase } from '../../src/application/use-cases/collaborators.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
@@ -220,6 +221,34 @@ export class FakePlatformApi implements PlatformApi {
     this.settings.delete(remote);
     this.settings.set(renamed, next);
     return next;
+  }
+  // Personas con acceso en cada plataforma: plataforma -> login -> permiso; invitaciones pendientes.
+  readonly people: Record<string, Map<string, Permission>> = {};
+  readonly invites: Record<string, { id: string; login: string; permission: Permission }[]> = {};
+  async collaborators(platform: string) {
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    return {
+      members: [...(this.people[platform] ?? new Map())].map(([login, permission]) => ({ login, name: login, permission })),
+      invitations: this.invites[platform] ?? [],
+    };
+  }
+  async addCollaborator(platform: string, _remote: string, login: string, permission: Permission) {
+    this.calls.push(`add:${platform}:${login}:${permission}`);
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    if (platform === 'uno') {
+      (this.invites[platform] ??= []).push({ id: String((this.invites[platform]?.length ?? 0) + 1), login, permission });
+      return 'invited' as const;
+    }
+    (this.people[platform] ??= new Map()).set(login, permission);
+    return 'added' as const;
+  }
+  async removeCollaborator(platform: string, _remote: string, login: string) {
+    this.calls.push(`remove:${platform}:${login}`);
+    if (!this.people[platform]?.delete(login)) throw new Error(`${login} no tiene acceso`);
+  }
+  async cancelInvitation(platform: string, _remote: string, id: string) {
+    this.calls.push(`cancel:${platform}:${id}`);
+    this.invites[platform] = (this.invites[platform] ?? []).filter((i) => i.id !== id);
   }
   // Repositorios de cada plataforma: los que se crearon y los programados.
   readonly repositories: Record<string, RemoteRepository[]> = {};
@@ -479,6 +508,7 @@ export function createTestApp() {
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };

@@ -563,6 +563,28 @@ export interface RepositorySettings {
   update(input: RepositorySettingsInput): Promise<{ outcomes: OutcomeView[]; settings: RepositorySettingsView }>;
 }
 
+export type PermissionView = 'read' | 'write' | 'admin';
+
+export interface CollaboratorsView {
+  readonly mirror: string;
+  readonly platforms: readonly {
+    readonly platform: string;
+    readonly label: string;
+    readonly members: readonly { readonly login: string; readonly name: string; readonly permission: PermissionView | null }[];
+    readonly invitations: readonly { readonly id: string; readonly login: string; readonly permission: PermissionView | null }[];
+    readonly error: string | null;
+  }[];
+}
+
+// Las personas con acceso a los repositorios de un espejo, en cada plataforma.
+export interface Collaborators {
+  list(input: { mirror: string }): Promise<CollaboratorsView>;
+  // Invita en varias plataformas a la vez, con el usuario de cada una.
+  invite(input: { mirror: string; permission: string; people: readonly { platform: string; login: string }[] }): Promise<OutcomeView[]>;
+  remove(input: { mirror: string; platform: string; login: string }): Promise<void>;
+  cancelInvitation(input: { mirror: string; platform: string; id: string }): Promise<void>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -576,6 +598,7 @@ export interface Minigit {
   readonly listPlatformRepositories: ListPlatformRepositories;
   readonly adoptRepository: AdoptRepository;
   readonly repositorySettings: RepositorySettings;
+  readonly collaborators: Collaborators;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
   readonly previewRefDeletion: PreviewRefDeletion;

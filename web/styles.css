@@ -879,3 +879,6 @@ a.button.small, button.small { padding: 4px 10px; font-size: 13px; }
 .data-table thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
 .settings-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
 .settings-form .modal-actions { grid-column: 1 / -1; margin-top: 0; }
+.people-list { list-style: none; margin: 0; padding: 0; }
+.people-list li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.people-list li:last-child { border-bottom: none; }

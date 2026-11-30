@@ -18,6 +18,7 @@ import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.t
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from './application/use-cases/delete-ref.ts';
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from './application/use-cases/accounts.ts';
 import { RepositorySettingsUseCase } from './application/use-cases/repository-settings.ts';
+import { CollaboratorsUseCase } from './application/use-cases/collaborators.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
@@ -172,6 +173,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    collaborators: new CollaboratorsUseCase({ catalog, connectors, api: connectors }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: connectors, repositories, lock }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });

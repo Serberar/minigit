@@ -1,6 +1,9 @@
 import type {
   AccountInfo,
+  Collaborator,
   CreatedRepository,
+  Invitation,
+  Permission,
   RemoteRepository,
   RepositoryPatch,
   RepositoryRequest,
@@ -12,6 +15,10 @@ import type {
 export interface PlatformApiClient {
   account(): Promise<AccountInfo>;
   repositorySettings(remote: string): Promise<RepositorySettings>;
+  collaborators(remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }>;
+  addCollaborator(remote: string, login: string, permission: Permission): Promise<'added' | 'invited'>;
+  removeCollaborator(remote: string, login: string): Promise<void>;
+  cancelInvitation(remote: string, id: string): Promise<void>;
   updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
   listRepositories(limit: number): Promise<RemoteRepository[]>;
   createRepository(request: RepositoryRequest): Promise<CreatedRepository>;
