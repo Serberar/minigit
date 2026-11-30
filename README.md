@@ -334,7 +334,7 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | GET, POST, DELETE | `/api/session` | Ver, iniciar (`{ token }`) o cerrar la sesión de la interfaz |
 | GET | `/api/info` | Versión, si Minigit se ejecuta en este equipo, dirección pública y almacenamiento |
 | GET, POST | `/api/setup/accounts` (POST `/remove` para quitar) | Solo en la app de escritorio: las cuentas de cada plataforma (`{ family, account, values }`; los tokens nunca se devuelven) |
-| GET, POST | `/api/desktop`, `/api/desktop/{autostart|open|quit}` | Solo en la app de escritorio: arranque al iniciar sesión (`{ enabled }`), abrir la ventana y salir |
+| GET, POST | `/api/desktop`, `/api/desktop/{autostart\|open\|quit}` | Solo en la app de escritorio: arranque al iniciar sesión (`{ enabled }`), abrir la ventana y salir |
 | GET | `/api/settings` | Detalles de la instalación para Ajustes (sin contraseñas ni tokens) |
 | POST | `/api/reconcile` | Pone al día ahora, consultando también las plataformas (si ya hay una vuelta en marcha, espera a esa); devuelve la vuelta |
 | GET | `/api/overview` | Resumen para el panel: estados, lo que necesita atención, últimos movimientos, última puesta al día |
@@ -370,7 +370,7 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | POST | `/api/mirrors/:name/push` | Replica una rama: `{ branch, commit }`. Se envía la punta actual de la rama en Minigit, así un aviso que llega tarde no hace retroceder nada |
 | POST | `/api/mirrors/:name/retry` | Reintenta el cambio pendiente de una rama: `{ branch }` |
 | POST | `/api/mirrors/:name/resolution` | Vista previa de una divergencia: `{ branch }`. Devuelve dónde está la rama en cada sitio, las opciones con los commits que se perderían y `confirm`. No cambia nada |
-| POST | `/api/mirrors/:name/resolve` | Resuelve: `{ branch, keep: "minigit" | "<plataforma>", confirm }`. 409 si algo cambió desde la vista previa |
+| POST | `/api/mirrors/:name/resolve` | Resuelve: `{ branch, keep: "minigit" \| "<plataforma>", confirm }`. 409 si algo cambió desde la vista previa |
 | POST | `/api/mirrors/:name/delete-preview` | Dónde está una rama o etiqueta antes de borrarla: `{ kind: "branch" \| "tag", name }`. Devuelve `places` y `confirm`. No cambia nada |
 | POST | `/api/mirrors/:name/delete-ref` | La borra en todas partes: `{ kind, name, confirm }`. `deleted` dice si se borró de Minigit y `note` por qué no |
 | POST | `/api/mirrors/:name/tags` | Reenvía todas las etiquetas a todas las plataformas |
