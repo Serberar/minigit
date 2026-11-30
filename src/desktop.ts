@@ -6,6 +6,7 @@
 //   node src/desktop.ts --background  arranca sin abrir el navegador (al iniciar sesión)
 //   node src/desktop.ts --install     acceso directo en el menú Inicio y arranque al iniciar sesión
 //   node src/desktop.ts --uninstall   quita ambos y para la app (los datos se quedan)
+//   node src/desktop.ts --shortcut    acceso directo en el escritorio (sin arrancar la app)
 //   --data-dir=<carpeta>              otra carpeta de datos (también MINIGIT_DATA_DIR)
 import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -27,6 +28,7 @@ import {
   startMenuShortcut,
   systemAutostart,
   windowsLauncher,
+  windowsDesktopFolder,
   windowsLauncherFile,
   windowsShortcut,
   writeRunning,
@@ -137,6 +139,32 @@ async function writeLauncher(): Promise<void> {
   if (process.platform === 'win32') await writeFile(launcher, windowsLauncherFile(windowsLauncher(process.execPath, SCRIPT, dataDir)));
 }
 
+const WSCRIPT = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'wscript.exe');
+const ICON = path.join(dataDir, 'minigit.ico');
+
+// El icono de los accesos directos (lo dibuja el mismo script que el de la bandeja).
+async function writeIcon(): Promise<void> {
+  const png = path.join(tmpdir(), `minigit-icono-${process.pid}.png`);
+  await new Promise<void>((resolve, reject) =>
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', TRAY_SCRIPT, '-ExportIcon', png], { windowsHide: true, timeout: 30_000 }, (error, _o, stderr) =>
+      error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(),
+    ),
+  );
+  await writeFile(ICON, pngToIco(await readFile(png)));
+  await rm(png, { force: true });
+}
+
+// Acceso directo en el escritorio: abre Minigit (o su ventana, si ya está en marcha), sin consola.
+async function desktopShortcut(): Promise<string> {
+  if (process.platform !== 'win32') throw new Error('el acceso directo en el escritorio solo se crea en Windows.');
+  await mkdir(dataDir, { recursive: true });
+  await writeLauncher();
+  await writeIcon().catch(() => undefined);
+  const file = path.join(await windowsDesktopFolder(), 'Minigit.lnk');
+  await windowsShortcut({ file, target: WSCRIPT, args: `"${launcher}"`, icon: ICON, workdir: dataDir });
+  return file;
+}
+
 // Cada paso por separado: si uno falla (por ejemplo, el icono), los demás se hacen igual y se dice cuál falló.
 async function install(): Promise<void> {
   await mkdir(dataDir, { recursive: true });
@@ -150,21 +178,12 @@ async function install(): Promise<void> {
   };
   await writeLauncher();
   if (process.platform === 'win32') {
-    const icon = path.join(dataDir, 'minigit.ico');
-    await step('icono', async () => {
-      const png = path.join(tmpdir(), `minigit-icono-${process.pid}.png`);
-      await new Promise<void>((resolve, reject) =>
-        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', TRAY_SCRIPT, '-ExportIcon', png], { windowsHide: true, timeout: 30_000 }, (error, _o, stderr) =>
-          error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(),
-        ),
-      );
-      await writeFile(icon, pngToIco(await readFile(png)));
-      await rm(png, { force: true });
-    });
-    await step('acceso directo', async () => {
-      await windowsShortcut({ file: startMenuShortcut(), target: path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'wscript.exe'), args: `"${launcher}"`, icon, workdir: dataDir });
+    await step('icono', writeIcon);
+    await step('acceso directo en el menú Inicio', async () => {
+      await windowsShortcut({ file: startMenuShortcut(), target: WSCRIPT, args: `"${launcher}"`, icon: ICON, workdir: dataDir });
       console.log(`Acceso directo en el menú Inicio: ${startMenuShortcut()}`);
     });
+    await step('acceso directo en el escritorio', async () => console.log(`Acceso directo en el escritorio: ${await desktopShortcut()}`));
   }
   await step('arranque al iniciar sesión', () => systemAutostart(startArgv).enable());
   for (const p of problems) console.error(`No se pudo crear ${p}`);
@@ -173,7 +192,11 @@ async function install(): Promise<void> {
 
 async function uninstall(): Promise<void> {
   await systemAutostart(startArgv).disable();
-  if (process.platform === 'win32') await rm(startMenuShortcut(), { force: true });
+  if (process.platform === 'win32') {
+    await rm(startMenuShortcut(), { force: true });
+    const desktop = await windowsDesktopFolder().catch(() => null);
+    if (desktop) await rm(path.join(desktop, 'Minigit.lnk'), { force: true });
+  }
   await rm(launcher, { force: true });
   const port = await alreadyRunning();
   if (port) {
@@ -184,6 +207,10 @@ async function uninstall(): Promise<void> {
 
 async function main(): Promise<void> {
   if (args.has('--uninstall')) return uninstall();
+  if (args.has('--shortcut') && !args.has('--install')) {
+    console.log(`Acceso directo en el escritorio: ${await desktopShortcut()}`);
+    return;
+  }
   if (args.has('--install')) await install();
 
   // Solo una app por carpeta de datos: si ya hay una, se le pide que abra su ventana.

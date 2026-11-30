@@ -232,3 +232,14 @@ export async function windowsShortcut(options: { file: string; target: string; a
 export function startMenuShortcut(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
   return path.join(env['APPDATA']?.trim() || path.join(home, 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Minigit.lnk');
 }
+
+// La carpeta del escritorio del usuario según Windows (puede estar en OneDrive o en otro sitio).
+export function windowsDesktopFolder(): Promise<string> {
+  return new Promise((resolve, reject) =>
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Environment]::GetFolderPath('Desktop')"], { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
+      const folder = String(stdout).trim();
+      if (error || !folder) reject(new Error('No se encontró la carpeta del escritorio.'));
+      else resolve(folder);
+    }),
+  );
+}

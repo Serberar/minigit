@@ -14,6 +14,7 @@
     "desktop": "node src/desktop.ts",
     "desktop:install": "node src/desktop.ts --install",
     "desktop:uninstall": "node src/desktop.ts --uninstall",
+    "desktop:shortcut": "node src/desktop.ts --shortcut",
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",

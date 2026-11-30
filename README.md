@@ -105,9 +105,10 @@ Solo se puede hacer antes de sincronizar ninguna rama del espejo.
 Minigit también funciona como app de escritorio, sin servidor en internet: cada equipo tiene su Minigit en segundo plano y las plataformas son lo que comparten. Haces push a tu Minigit local y él lo replica en todas; los demás equipos ven el cambio al consultar las plataformas (cada 2 minutos; `MINIGIT_POLL_MINUTES` lo cambia).
 
 ```bash
-npm run desktop:install   # acceso directo en el menú Inicio y arranque al iniciar sesión (y la abre)
+npm run desktop:install   # accesos directos (menú Inicio y escritorio) y arranque al iniciar sesión (y la abre)
 npm run desktop           # la abre (si ya está en marcha, abre su ventana)
-npm run desktop:uninstall # quita el acceso directo y el arranque, y la para (los datos se quedan)
+npm run desktop:shortcut  # solo un acceso directo en el escritorio (también lo crea desktop:install)
+npm run desktop:uninstall # quita los accesos directos y el arranque, y la para (los datos se quedan)
 ```
 
 - **En segundo plano**: arranca al iniciar sesión sin ventana. En Windows, con un icono en la bandeja: clic para abrir, y en su menú "Poner al día ahora" y "Salir". Los problemas (un push que no se pudo replicar, una divergencia) salen como aviso junto al icono, una sola vez aunque el reintento siga fallando. En macOS y Linux no hay icono: se maneja desde su página (Ajustes → App de escritorio).
