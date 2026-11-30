@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, Collaborator, Invitation, Permission, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Project {
@@ -93,6 +93,40 @@ export class GitlabApi implements PlatformApiClient {
     throw new ApiError(0, 'GitLab da acceso directamente a los usuarios: no hay invitación que cancelar.');
   }
 
+  // GitLab llama "opened" a lo abierto, y las issues se identifican por su iid dentro del proyecto.
+  async issues(remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]> {
+    const items = await restList<Record<string, any>>(this.#options, `/projects/${encode(repositoryPath(remote))}/issues?state=${state === 'open' ? 'opened' : 'closed'}&order_by=updated_at&per_page=100`, limit);
+    return items.map(gitlabIssue);
+  }
+
+  async createIssue(remote: string, issue: { title: string; body: string }): Promise<IssueSummary> {
+    return gitlabIssue(await rest<Record<string, any>>(this.#options, 'POST', `/projects/${encode(repositoryPath(remote))}/issues`, { title: issue.title, description: issue.body }));
+  }
+
+  async setIssueState(remote: string, number: number, state: 'open' | 'closed'): Promise<void> {
+    await rest(this.#options, 'PUT', `/projects/${encode(repositoryPath(remote))}/issues/${number}`, { state_event: state === 'closed' ? 'close' : 'reopen' });
+  }
+
+  // Merge requests. "closed" en GitLab no incluye las fusionadas: para las cerradas se piden todas y se quitan las abiertas.
+  async pullRequests(remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]> {
+    const query = state === 'open' ? 'opened' : 'all';
+    const items = await restList<Record<string, any>>(this.#options, `/projects/${encode(repositoryPath(remote))}/merge_requests?state=${query}&order_by=updated_at&per_page=100`, state === 'open' ? limit : limit * 3);
+    return items
+      .filter((m) => (state === 'open' ? m['state'] === 'opened' : m['state'] !== 'opened'))
+      .slice(0, limit)
+      .map((m) => ({
+        number: Number(m['iid']),
+        title: text(m['title']),
+        author: text(m['author']?.username),
+        state: m['state'] === 'merged' ? 'merged' : m['state'] === 'opened' ? 'open' : 'closed',
+        draft: m['draft'] === true || m['work_in_progress'] === true,
+        source: text(m['source_branch']),
+        target: text(m['target_branch']),
+        createdAt: text(m['created_at']),
+        webUrl: text(m['web_url']),
+      }));
+  }
+
   async createRepository(request: RepositoryRequest): Promise<CreatedRepository> {
     const owner = request.owner ?? (await rest<{ username: string }>(this.#options, 'GET', '/user')).username;
     const namespace = request.owner ? (await rest<{ id: number }>(this.#options, 'GET', `/namespaces/${encode(request.owner)}`)).id : null;
@@ -152,4 +186,18 @@ function projectSettings(p: Record<string, any>): RepositorySettings {
 function levelOf(level: unknown): Permission | null {
   const n = Number(level);
   return !Number.isFinite(n) ? null : n >= 40 ? 'admin' : n >= 30 ? 'write' : 'read';
+}
+
+function gitlabIssue(i: Record<string, any>): IssueSummary {
+  return {
+    number: Number(i['iid']),
+    title: text(i['title']),
+    author: text(i['author']?.username),
+    state: i['state'] === 'closed' ? 'closed' : 'open',
+    comments: Number(i['user_notes_count']) || 0,
+    labels: Array.isArray(i['labels']) ? i['labels'].map((l: unknown) => text(typeof l === 'string' ? l : (l as any)?.name)).filter(Boolean) : [],
+    createdAt: text(i['created_at']),
+    updatedAt: text(i['updated_at']),
+    webUrl: text(i['web_url']),
+  };
 }

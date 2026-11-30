@@ -240,6 +240,25 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     throw new HttpError(405, 'Método no permitido.');
   }
   if (action === 'webhooks' && method === 'GET') return sendJson(res, 200, await app.getWebhooks.execute({ mirror: name }));
+  // Issues y pull requests de cada plataforma (?state=open|closed); crear una issue y cerrarla o reabrirla.
+  if (action === 'issues' || action === 'pulls') {
+    const state = url.searchParams.get('state') ?? 'open';
+    if (method === 'GET') {
+      return sendJson(res, 200, action === 'issues' ? await app.issues.issues({ mirror: name, state }) : await app.issues.pullRequests({ mirror: name, state }));
+    }
+    if (method !== 'POST' || action !== 'issues') throw new HttpError(405, 'Método no permitido.');
+    const body = await readJson(req);
+    const text = body['body'];
+    if (text !== undefined && typeof text !== 'string') throw new HttpError(400, 'El campo "body" debe ser texto.');
+    return sendJson(res, 201, await app.issues.create({ mirror: name, platform: field(body, 'platform'), title: field(body, 'title'), body: text ?? '' }));
+  }
+  if (action === 'issue-state') {
+    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+    const body = await readJson(req);
+    if (typeof body['number'] !== 'number') throw new HttpError(400, 'Falta el campo "number".');
+    await app.issues.setState({ mirror: name, platform: field(body, 'platform'), number: body['number'], state: field(body, 'state') });
+    return sendJson(res, 200, { ok: true });
+  }
   // Personas con acceso: GET la lista; POST invita { permission, people: [{ platform, login }] }.
   if (action === 'collaborators') {
     if (method === 'GET') return sendJson(res, 200, await app.collaborators.list({ mirror: name }));

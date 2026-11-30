@@ -3,7 +3,9 @@ import type {
   Collaborator,
   CreatedRepository,
   Invitation,
+  IssueSummary,
   Permission,
+  PullRequestSummary,
   RemoteRepository,
   RepositoryPatch,
   RepositoryRequest,
@@ -15,6 +17,10 @@ import type {
 export interface PlatformApiClient {
   account(): Promise<AccountInfo>;
   repositorySettings(remote: string): Promise<RepositorySettings>;
+  issues(remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]>;
+  createIssue(remote: string, issue: { title: string; body: string }): Promise<IssueSummary>;
+  setIssueState(remote: string, number: number, state: 'open' | 'closed'): Promise<void>;
+  pullRequests(remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]>;
   collaborators(remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }>;
   addCollaborator(remote: string, login: string, permission: Permission): Promise<'added' | 'invited'>;
   removeCollaborator(remote: string, login: string): Promise<void>;

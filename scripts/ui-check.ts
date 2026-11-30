@@ -43,8 +43,23 @@ const secrets = await loadSecrets(config);
 const repoDir = (platform: string, owner: string, name: string) => path.join(tmp, 'r', platform, owner, `${name}.git`);
 const settingsStore = new Map<string, any>();
 const people = new Map<string, Set<string>>();
+const issueStore = new Map<string, any[]>();
 const apiFor = (platform: string) => ({
   account: async () => ({ login: 'ana', name: 'Ana García' }),
+  issues: async (_remote: string, state: string) => (issueStore.get(platform) ?? []).filter((i) => i.state === state),
+  createIssue: async (_remote: string, issue: { title: string }) => {
+    const list = issueStore.get(platform) ?? [];
+    const created = { number: list.length + 1, title: issue.title, author: 'ana', state: 'open', comments: 0, labels: ['ayuda'], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), webUrl: '' };
+    issueStore.set(platform, [...list, created]);
+    return created;
+  },
+  setIssueState: async (_remote: string, number: number, state: string) => {
+    issueStore.set(platform, (issueStore.get(platform) ?? []).map((i) => (i.number === number ? { ...i, state } : i)));
+  },
+  pullRequests: async (_remote: string, state: string) =>
+    state === 'open'
+      ? [{ number: 7, title: 'Nuevo diseño', author: 'luis', state: 'open', draft: true, source: 'tema/nuevo-diseno', target: 'main', createdAt: new Date().toISOString(), webUrl: '' }]
+      : [{ number: 3, title: 'Arregla el menú', author: 'ana', state: 'merged', draft: false, source: 'fix/menu', target: 'main', createdAt: new Date(Date.now() - 864e5).toISOString(), webUrl: '' }],
   collaborators: async () => ({
     members: [...(people.get(platform) ?? [])].map((login) => ({ login, name: login, permission: 'write' as const })),
     invitations: platform === 'github' ? [{ id: '1', login: 'pendiente', permission: 'read' as const }] : [],
@@ -322,6 +337,22 @@ await settle();
 await shot('37-personas');
 const invited = await evaluate(`[...document.querySelectorAll('.people-list strong')].filter((s) => s.textContent === 'luis').length`);
 if (invited !== 2) problems.push(`la invitación no aparece en las dos plataformas (${invited})`);
+// Issues: crear una en GitLab, verla en su sección y cerrarla.
+await open('#/espejos/proyecto-antiguo/issues');
+await evaluate(`document.querySelector('[data-new-issue]').click()`);
+await sleep(300);
+await evaluate(`(() => { const f = document.querySelector('#modal form'); f.platform.value = 'gitlab'; f.title.value = 'El menú no se abre en el móvil'; f.body.value = 'Pasos para reproducirlo'; f.requestSubmit(); })()`);
+for (let i = 0; i < 30 && !(await evaluate(`document.body.textContent.includes('El menú no se abre')`)); i++) await sleep(200);
+await settle();
+await shot('38-issues');
+const inGitlab = await evaluate(`[...document.querySelectorAll('.issue-platform')].find((s) => s.textContent.includes('GitLab'))?.textContent.includes('El menú no se abre')`);
+if (!inGitlab) problems.push('la issue creada no aparece en la sección de GitLab');
+await evaluate(`document.querySelector('[data-issue-state="closed"]').click()`);
+for (let i = 0; i < 30 && (await evaluate(`document.body.textContent.includes('El menú no se abre')`)); i++) await sleep(200);
+if (await evaluate(`document.body.textContent.includes('El menú no se abre')`)) problems.push('cerrar la issue no la quita de las abiertas');
+await open('#/espejos/proyecto-antiguo/pull-requests');
+await shot('39-pull-requests');
+if (!(await evaluate(`document.body.textContent.includes('Nuevo diseño') && document.body.textContent.includes('Borrador')`))) problems.push('las pull requests no se muestran');
 // Ventana de nuevo espejo con el atajo "n".
 await open('#/espejos');
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'n', text: 'n' });

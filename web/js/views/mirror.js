@@ -21,6 +21,7 @@ import {
 } from '../core.js';
 import { go } from '../router.js';
 import { codeTab, commitsTab, tagsTab } from './explore.js';
+import { issuesTab, pullsTab } from './issues.js';
 import { peopleTab } from './people.js';
 import { renderRepoSettings } from './repo-settings.js';
 
@@ -29,6 +30,8 @@ export const TABS = [
   { id: 'codigo', label: 'Código', render: codeTab },
   { id: 'commits', label: 'Commits', render: commitsTab },
   { id: 'etiquetas', label: 'Etiquetas', render: tagsTab },
+  { id: 'issues', label: 'Issues', render: issuesTab },
+  { id: 'pull-requests', label: 'Pull requests', render: pullsTab },
   { id: 'personas', label: 'Personas', render: peopleTab },
   { id: 'configuracion', label: 'Configuración', render: settingsTab },
 ];

@@ -585,6 +585,57 @@ export interface Collaborators {
   cancelInvitation(input: { mirror: string; platform: string; id: string }): Promise<void>;
 }
 
+export interface IssueView {
+  readonly number: number;
+  readonly title: string;
+  readonly author: string;
+  readonly state: 'open' | 'closed';
+  readonly comments: number;
+  readonly labels: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly webUrl: string;
+}
+
+export interface PullRequestView {
+  readonly number: number;
+  readonly title: string;
+  readonly author: string;
+  readonly state: 'open' | 'closed' | 'merged';
+  readonly draft: boolean;
+  readonly source: string;
+  readonly target: string;
+  readonly createdAt: string;
+  readonly webUrl: string;
+}
+
+interface PerPlatform<T> {
+  readonly platform: string;
+  readonly label: string;
+  readonly items: readonly T[];
+  readonly error: string | null;
+}
+
+export interface IssuesView {
+  readonly mirror: string;
+  readonly state: 'open' | 'closed';
+  readonly platforms: readonly PerPlatform<IssueView>[];
+}
+
+export interface PullRequestsView {
+  readonly mirror: string;
+  readonly state: 'open' | 'closed';
+  readonly platforms: readonly PerPlatform<PullRequestView>[];
+}
+
+// Issues y pull requests de cada plataforma de un espejo (no se sincronizan entre plataformas).
+export interface Issues {
+  issues(input: { mirror: string; state: string }): Promise<IssuesView>;
+  pullRequests(input: { mirror: string; state: string }): Promise<PullRequestsView>;
+  create(input: { mirror: string; platform: string; title: string; body: string }): Promise<IssueView>;
+  setState(input: { mirror: string; platform: string; number: number; state: string }): Promise<void>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -599,6 +650,7 @@ export interface Minigit {
   readonly adoptRepository: AdoptRepository;
   readonly repositorySettings: RepositorySettings;
   readonly collaborators: Collaborators;
+  readonly issues: Issues;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
   readonly previewRefDeletion: PreviewRefDeletion;

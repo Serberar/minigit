@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, Collaborator, Invitation, Permission, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Repo {
@@ -87,6 +87,36 @@ export class ForgejoApi implements PlatformApiClient {
     throw new ApiError(0, 'Forgejo no usa invitaciones: el acceso se da directamente.');
   }
 
+  async issues(remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]> {
+    const items = await restList<Record<string, any>>(this.#options, `${this.#repo(remote)}/issues?state=${state}&type=issues&limit=50`, limit);
+    return items.map(issueOf);
+  }
+
+  async createIssue(remote: string, issue: { title: string; body: string }): Promise<IssueSummary> {
+    return issueOf(await rest<Record<string, any>>(this.#options, 'POST', `${this.#repo(remote)}/issues`, { title: issue.title, body: issue.body }));
+  }
+
+  async setIssueState(remote: string, number: number, state: 'open' | 'closed'): Promise<void> {
+    await rest(this.#options, 'PATCH', `${this.#repo(remote)}/issues/${number}`, { state });
+  }
+
+  async pullRequests(remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]> {
+    const items = await restList<Record<string, any> | null>(this.#options, `${this.#repo(remote)}/pulls?state=${state}&limit=50`, limit);
+    return items
+      .filter((p): p is Record<string, any> => p !== null)
+      .map((p) => ({
+        number: Number(p['number']),
+        title: text(p['title']),
+        author: text(p['user']?.login),
+        state: p['merged'] === true ? 'merged' : p['state'] === 'open' ? 'open' : 'closed',
+        draft: p['draft'] === true,
+        source: text(p['head']?.ref),
+        target: text(p['base']?.ref),
+        createdAt: text(p['created_at']),
+        webUrl: text(p['html_url']),
+      }));
+  }
+
   #repo(remote: string): string {
     return `/repos/${repositoryPath(remote).split('/').map(encode).join('/')}`;
   }
@@ -143,5 +173,19 @@ function settingsOf(r: Record<string, any>): RepositorySettings {
     defaultBranch: text(r['default_branch']) || null,
     webUrl: text(r['html_url']),
     remote: text(r['clone_url']),
+  };
+}
+
+function issueOf(i: Record<string, any>): IssueSummary {
+  return {
+    number: Number(i['number']),
+    title: text(i['title']),
+    author: text(i['user']?.login),
+    state: i['state'] === 'closed' ? 'closed' : 'open',
+    comments: Number(i['comments']) || 0,
+    labels: Array.isArray(i['labels']) ? i['labels'].map((l: any) => text(typeof l === 'string' ? l : l?.name)).filter(Boolean) : [],
+    createdAt: text(i['created_at']),
+    updatedAt: text(i['updated_at']),
+    webUrl: text(i['html_url']),
   };
 }

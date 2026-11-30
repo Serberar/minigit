@@ -38,13 +38,14 @@ Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **comm
 
 ## Interfaz
 
-La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel, Espejos, Cuentas y Ajustes, y cada espejo su página con pestañas (Ramas, Código, Commits, Etiquetas, Personas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
+La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel, Espejos, Cuentas y Ajustes, y cada espejo su página con pestañas (Ramas, Código, Commits, Etiquetas, Issues, Pull requests, Personas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
 
 - **Panel:** cuántas ramas hay sincronizadas, pendientes, en divergencia o sin replicar; lo que necesita atención con su acción a mano (reintentar, resolver, replicar); los últimos movimientos de todos los espejos y la última puesta al día. Se actualiza solo cada 30 segundos.
 - **Explorador del repositorio** (lo que hay en Minigit): carpetas y archivos de cualquier rama, etiqueta o commit, con números de línea y su README con formato (los enlaces a otros archivos funcionan; el HTML del README nunca se ejecuta); la historia por páginas, también la de una ruta; el detalle de cada commit con sus archivos y sus diferencias; las etiquetas. Los archivos binarios y los de Git LFS se descargan; los muy grandes se muestran solo al principio.
 - **Cuentas:** cada plataforma con la cuenta de su token (o por qué falla), sus repositorios (propios, de colaborador y de sus organizaciones, los más recientes primero, hasta 500) y cuáles son ya espejos. **Convertir en espejo** un repositorio que ya existe crea (o reutiliza) los repositorios en las plataformas elegidas, registra el espejo y copia todas sus ramas y etiquetas con la primera migración.
 - **Ajustes del repositorio en todas las plataformas a la vez** (pestaña Configuración): nombre, descripción, visibilidad, archivado y rama por defecto, con lo que tiene cada plataforma y el resultado de cada una. Al renombrar, el espejo pasa a usar las direcciones nuevas; al cambiar la rama por defecto, Minigit también la cambia (tiene que estar en Minigit). Un repositorio archivado se desarchiva antes de cambiarlo y se archiva al final.
 - **Personas** (pestaña de cada espejo): quién tiene acceso en cada plataforma y con qué permiso, e invitaciones pendientes. Invitar a una persona en todas las plataformas a la vez, con su usuario de cada una (el primero se copia en las demás), y quitar acceso o cancelar invitaciones. Tres permisos comunes: lectura, escritura y administración (en GitLab, Reporter, Developer y Maintainer).
+- **Issues y pull requests** (pestañas de cada espejo): las de cada plataforma, abiertas o cerradas (las pull requests cerradas incluyen las fusionadas; en GitLab son las merge requests). Las issues se crean en la plataforma elegida y se cierran o reabren desde aquí; las pull requests se muestran (se crean y revisan en cada plataforma). No se sincronizan entre plataformas.
 - Búsqueda de espejos por nombre o repositorio y filtro por estado (divergencias, pendientes, sincronizados).
 - Tema claro, oscuro o el del sistema (en Ajustes, o con la tecla `t`).
 - Atajos de teclado: `/` buscar, `g p` panel, `g e` espejos, `g c` cuentas, `g a` ajustes, `n` nuevo espejo, `r` actualizar, `Esc` cerrar. La lista está en Ajustes.
@@ -317,6 +318,9 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | GET, POST | `/api/mirrors/:name/collaborators` | Personas con acceso en cada plataforma; POST invita: `{ permission: "read" \| "write" \| "admin", people: [{ platform, login }] }` |
 | POST | `/api/mirrors/:name/remove-collaborator` | Quita el acceso: `{ platform, login }` |
 | POST | `/api/mirrors/:name/cancel-invitation` | Cancela una invitación: `{ platform, id }` |
+| GET, POST | `/api/mirrors/:name/issues?state=open\|closed` | Issues de cada plataforma; POST crea una: `{ platform, title, body? }` |
+| POST | `/api/mirrors/:name/issue-state` | Cierra o reabre: `{ platform, number, state: "open" \| "closed" }` |
+| GET | `/api/mirrors/:name/pulls?state=open\|closed` | Pull requests (merge requests) de cada plataforma |
 | GET | `/api/accounts` | Cada conector con su cuenta (o el error de su token) |
 | GET | `/api/accounts/:plataforma/repositories` | Repositorios de la cuenta y el espejo que ya usa cada uno |
 | POST | `/api/accounts/:plataforma/adopt` | Convierte en espejo un repositorio que ya existe: `{ remote, name, private, description?, targets: [{ platform, owner? }] }` |

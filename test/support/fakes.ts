@@ -8,7 +8,7 @@ import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catal
 import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
 import type { WebhookSecrets } from '../../src/application/ports/out/webhook-secrets.ts';
-import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository , RepositoryPatch, RepositorySettings , Permission } from '../../src/application/ports/out/platform-api.ts';
+import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository , RepositoryPatch, RepositorySettings , Permission , IssueSummary, PullRequestSummary } from '../../src/application/ports/out/platform-api.ts';
 import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
@@ -22,6 +22,7 @@ import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/applicati
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from '../../src/application/use-cases/accounts.ts';
 import { RepositorySettingsUseCase } from '../../src/application/use-cases/repository-settings.ts';
 import { CollaboratorsUseCase } from '../../src/application/use-cases/collaborators.ts';
+import { IssuesUseCase } from '../../src/application/use-cases/issues.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
@@ -249,6 +250,30 @@ export class FakePlatformApi implements PlatformApi {
   async cancelInvitation(platform: string, _remote: string, id: string) {
     this.calls.push(`cancel:${platform}:${id}`);
     this.invites[platform] = (this.invites[platform] ?? []).filter((i) => i.id !== id);
+  }
+  // Issues y pull requests de cada plataforma.
+  readonly issueStore: Record<string, IssueSummary[]> = {};
+  readonly pulls: Record<string, PullRequestSummary[]> = {};
+  async issues(platform: string, _remote: string, state: 'open' | 'closed') {
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    return (this.issueStore[platform] ?? []).filter((i) => i.state === state);
+  }
+  async createIssue(platform: string, _remote: string, issue: { title: string; body: string }) {
+    this.calls.push(`issue:${platform}:${issue.title}`);
+    const list = (this.issueStore[platform] ??= []);
+    const created = { number: list.length + 1, title: issue.title, author: 'yo', state: 'open' as const, comments: 0, labels: [], createdAt: 'd', updatedAt: 'd', webUrl: '' };
+    list.push(created);
+    return created;
+  }
+  async setIssueState(platform: string, _remote: string, number: number, state: 'open' | 'closed') {
+    const list = this.issueStore[platform] ?? [];
+    const i = list.findIndex((x) => x.number === number);
+    if (i < 0) throw new Error('no existe');
+    list[i] = { ...list[i]!, state };
+  }
+  async pullRequests(platform: string, _remote: string, state: 'open' | 'closed') {
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    return (this.pulls[platform] ?? []).filter((p) => (state === 'open' ? p.state === 'open' : p.state !== 'open'));
   }
   // Repositorios de cada plataforma: los que se crearon y los programados.
   readonly repositories: Record<string, RemoteRepository[]> = {};
@@ -508,6 +533,7 @@ export function createTestApp() {
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    issues: new IssuesUseCase({ catalog, connectors, api: api }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };

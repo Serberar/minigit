@@ -19,6 +19,7 @@ import { DeleteRefUseCase, PreviewRefDeletionUseCase } from './application/use-c
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from './application/use-cases/accounts.ts';
 import { RepositorySettingsUseCase } from './application/use-cases/repository-settings.ts';
 import { CollaboratorsUseCase } from './application/use-cases/collaborators.ts';
+import { IssuesUseCase } from './application/use-cases/issues.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
@@ -173,6 +174,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    issues: new IssuesUseCase({ catalog, connectors, api: connectors }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: connectors }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: connectors, repositories, lock }),
   };

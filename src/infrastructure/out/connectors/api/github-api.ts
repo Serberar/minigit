@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, Collaborator, Invitation, Permission, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
 
 interface Repo {
@@ -103,6 +103,35 @@ export class GithubApi implements PlatformApiClient {
     await rest(this.#options, 'DELETE', `${this.#repo(remote)}/invitations/${encode(id)}`);
   }
 
+  // La API de issues también devuelve las pull requests (llevan "pull_request"): se quitan.
+  async issues(remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]> {
+    const items = await restList<Record<string, any>>(this.#options, `${this.#repo(remote)}/issues?state=${state}&sort=updated&per_page=100`, limit * 2);
+    return items.filter((i) => !i['pull_request']).slice(0, limit).map(issueOf);
+  }
+
+  async createIssue(remote: string, issue: { title: string; body: string }): Promise<IssueSummary> {
+    return issueOf(await rest<Record<string, any>>(this.#options, 'POST', `${this.#repo(remote)}/issues`, { title: issue.title, ...(issue.body ? { body: issue.body } : {}) }));
+  }
+
+  async setIssueState(remote: string, number: number, state: 'open' | 'closed'): Promise<void> {
+    await rest(this.#options, 'PATCH', `${this.#repo(remote)}/issues/${number}`, state === 'closed' ? { state, state_reason: 'completed' } : { state });
+  }
+
+  async pullRequests(remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]> {
+    const items = await restList<Record<string, any>>(this.#options, `${this.#repo(remote)}/pulls?state=${state}&sort=updated&direction=desc&per_page=100`, limit);
+    return items.map((p) => ({
+      number: Number(p['number']),
+      title: text(p['title']),
+      author: text(p['user']?.login),
+      state: p['merged_at'] ? 'merged' : p['state'] === 'open' ? 'open' : 'closed',
+      draft: p['draft'] === true,
+      source: text(p['head']?.ref),
+      target: text(p['base']?.ref),
+      createdAt: text(p['created_at']),
+      webUrl: text(p['html_url']),
+    }));
+  }
+
   #repo(remote: string): string {
     return `/repos/${repositoryPath(remote).split('/').map(encode).join('/')}`;
   }
@@ -162,5 +191,19 @@ function settingsOf(r: Record<string, any>): RepositorySettings {
     defaultBranch: text(r['default_branch']) || null,
     webUrl: text(r['html_url']),
     remote: text(r['clone_url']),
+  };
+}
+
+function issueOf(i: Record<string, any>): IssueSummary {
+  return {
+    number: Number(i['number']),
+    title: text(i['title']),
+    author: text(i['user']?.login),
+    state: i['state'] === 'closed' ? 'closed' : 'open',
+    comments: Number(i['comments']) || 0,
+    labels: Array.isArray(i['labels']) ? i['labels'].map((l: any) => text(typeof l === 'string' ? l : l?.name)).filter(Boolean) : [],
+    createdAt: text(i['created_at']),
+    updatedAt: text(i['updated_at']),
+    webUrl: text(i['html_url']),
   };
 }

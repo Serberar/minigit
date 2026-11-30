@@ -67,6 +67,31 @@ export interface Invitation {
   readonly permission: Permission | null;
 }
 
+export interface IssueSummary {
+  readonly number: number;
+  readonly title: string;
+  readonly author: string;
+  readonly state: 'open' | 'closed';
+  readonly comments: number;
+  readonly labels: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly webUrl: string;
+}
+
+export interface PullRequestSummary {
+  readonly number: number;
+  readonly title: string;
+  readonly author: string;
+  readonly state: 'open' | 'closed' | 'merged';
+  readonly draft: boolean;
+  // Rama de origen y de destino.
+  readonly source: string;
+  readonly target: string;
+  readonly createdAt: string;
+  readonly webUrl: string;
+}
+
 export interface AccountInfo {
   readonly login: string;
   readonly name: string;
@@ -96,6 +121,12 @@ export interface PlatformApi {
   addCollaborator(platform: string, remote: string, login: string, permission: Permission): Promise<'added' | 'invited'>;
   removeCollaborator(platform: string, remote: string, login: string): Promise<void>;
   cancelInvitation(platform: string, remote: string, id: string): Promise<void>;
+  // Issues (sin pull requests) abiertas o cerradas, las más recientes primero.
+  issues(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]>;
+  createIssue(platform: string, remote: string, issue: { title: string; body: string }): Promise<IssueSummary>;
+  setIssueState(platform: string, remote: string, number: number, state: 'open' | 'closed'): Promise<void>;
+  // Pull requests (en GitLab, merge requests) abiertas o cerradas (las cerradas incluyen las fusionadas).
+  pullRequests(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]>;
   // Crea el repositorio; si ya existe, devuelve el existente.
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository>;
   // Crea el webhook de push del repositorio, o actualiza el que ya apunta a esa dirección.

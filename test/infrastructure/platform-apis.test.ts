@@ -353,4 +353,56 @@ describe('clientes de las API de las plataformas', () => {
       assert.deepEqual(seen.at(-1)!.body, { permission: 'write' });
     });
   });
+
+  // Issues y pull requests.
+  describe('issues y pull requests', () => {
+    it('GitHub: quita las pull requests del listado de issues; cerrar como completada; fusionadas', async () => {
+      routes = {
+        'GET /repos/yo/r/issues?state=open&sort=updated&per_page=100': [200, [{ number: 1, title: 'Fallo', user: { login: 'ana' }, state: 'open', comments: 2, labels: [{ name: 'bug' }], html_url: 'https://github.com/yo/r/issues/1' }, { number: 2, title: 'PR', pull_request: {}, state: 'open' }]],
+        'POST /repos/yo/r/issues': (s) => [201, { number: 3, title: s.body.title, user: { login: 'yo' }, state: 'open' }],
+        'PATCH /repos/yo/r/issues/1': [200, {}],
+        'GET /repos/yo/r/pulls?state=closed&sort=updated&direction=desc&per_page=100': [200, [{ number: 4, title: 'Fusionada', user: { login: 'ana' }, state: 'closed', merged_at: '2026-01-01T00:00:00Z', head: { ref: 'tema' }, base: { ref: 'main' } }, { number: 5, title: 'Cerrada', state: 'closed', merged_at: null }]],
+      };
+      const gh = new GithubApi({ base, token: 'gh-token' });
+      const remote = 'https://github.com/yo/r.git';
+      const issues = await gh.issues(remote, 'open', 50);
+      assert.deepEqual(issues.map((i) => [i.number, i.title, i.labels, i.comments]), [[1, 'Fallo', ['bug'], 2]]);
+      assert.equal((await gh.createIssue(remote, { title: 'Nueva', body: '' })).number, 3);
+      assert.deepEqual(seen.at(-1)!.body, { title: 'Nueva' }, 'sin cuerpo vacío');
+      await gh.setIssueState(remote, 1, 'closed');
+      assert.deepEqual(seen.at(-1)!.body, { state: 'closed', state_reason: 'completed' });
+      assert.deepEqual((await gh.pullRequests(remote, 'closed', 50)).map((p) => [p.number, p.state, p.source, p.target]), [[4, 'merged', 'tema', 'main'], [5, 'closed', '', '']]);
+    });
+
+    it('GitLab: "opened", iid, state_event y merge requests cerradas sin las abiertas', async () => {
+      routes = {
+        'GET /projects/g%2Fp/issues?state=opened&order_by=updated_at&per_page=100': [200, [{ iid: 7, title: 'I', author: { username: 'ana' }, state: 'opened', user_notes_count: 1, labels: ['x'], web_url: 'https://gitlab.com/g/p/-/issues/7' }]],
+        'POST /projects/g%2Fp/issues': (s) => [201, { iid: 8, title: s.body.title, state: 'opened' }],
+        'PUT /projects/g%2Fp/issues/7': [200, {}],
+        'GET /projects/g%2Fp/merge_requests?state=all&order_by=updated_at&per_page=100': [200, [{ iid: 1, state: 'opened' }, { iid: 2, state: 'merged', source_branch: 'a', target_branch: 'b' }, { iid: 3, state: 'closed' }]],
+      };
+      const gl = new GitlabApi({ base, token: 'gl-token' });
+      const remote = 'https://gitlab.com/g/p.git';
+      assert.deepEqual((await gl.issues(remote, 'open', 50)).map((i) => [i.number, i.state, i.comments]), [[7, 'open', 1]]);
+      await gl.createIssue(remote, { title: 'T', body: 'D' });
+      assert.deepEqual(seen.at(-1)!.body, { title: 'T', description: 'D' });
+      await gl.setIssueState(remote, 7, 'open');
+      assert.deepEqual(seen.at(-1)!.body, { state_event: 'reopen' });
+      assert.deepEqual((await gl.pullRequests(remote, 'closed', 50)).map((p) => [p.number, p.state]), [[2, 'merged'], [3, 'closed']]);
+    });
+
+    it('Forgejo: solo issues (type=issues) y pull requests fusionadas', async () => {
+      routes = {
+        'GET /repos/yo/r/issues?state=closed&type=issues&limit=50': [200, [{ number: 1, title: 'Vieja', state: 'closed', user: { login: 'a' } }]],
+        'GET /repos/yo/r/pulls?state=open&limit=50': [200, [{ number: 2, title: 'Abierta', state: 'open', merged: false, head: { ref: 'x' }, base: { ref: 'main' } }, null]],
+        'PATCH /repos/yo/r/issues/1': [201, {}],
+      };
+      const fj = new ForgejoApi({ base, token: 'fj-token' });
+      const remote = 'https://codeberg.org/yo/r.git';
+      assert.deepEqual((await fj.issues(remote, 'closed', 50)).map((i) => i.title), ['Vieja']);
+      assert.deepEqual((await fj.pullRequests(remote, 'open', 50)).map((p) => [p.number, p.state]), [[2, 'open']], 'sin los nulos');
+      await fj.setIssueState(remote, 1, 'open');
+      assert.deepEqual(seen.at(-1)!.body, { state: 'open' });
+    });
+  });
 });

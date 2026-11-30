@@ -3,7 +3,9 @@ import type {
   AccountInfo,
   Collaborator,
   Invitation,
+  IssueSummary,
   Permission,
+  PullRequestSummary,
   CreatedRepository,
   RemoteRepository,
   RepositoryPatch,
@@ -83,6 +85,22 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
   cancelInvitation(platform: string, remote: string, id: string): Promise<void> {
     return this.#api(platform).cancelInvitation(remote, id);
+  }
+
+  issues(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]> {
+    return this.#api(platform).issues(remote, state, limit);
+  }
+
+  createIssue(platform: string, remote: string, issue: { title: string; body: string }): Promise<IssueSummary> {
+    return this.#api(platform).createIssue(remote, issue);
+  }
+
+  setIssueState(platform: string, remote: string, number: number, state: 'open' | 'closed'): Promise<void> {
+    return this.#api(platform).setIssueState(remote, number, state);
+  }
+
+  pullRequests(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]> {
+    return this.#api(platform).pullRequests(remote, state, limit);
   }
 
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository> {
