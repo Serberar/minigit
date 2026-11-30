@@ -125,7 +125,7 @@ export interface PlatformApi {
   issues(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]>;
   createIssue(platform: string, remote: string, issue: { title: string; body: string }): Promise<IssueSummary>;
   setIssueState(platform: string, remote: string, number: number, state: 'open' | 'closed'): Promise<void>;
-  // Pull requests (en GitLab, merge requests) abiertas o cerradas (las cerradas incluyen las fusionadas).
+  // Pull requests (o como las llame la plataforma) abiertas o cerradas (las cerradas incluyen las fusionadas).
   pullRequests(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]>;
   // Crea el repositorio; si ya existe, devuelve el existente.
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository>;
