@@ -1,3 +1,5 @@
+import type { ActivityEntry, ActivityLog } from '../../src/application/ports/out/activity-log.ts';
+import { ListActivityUseCase, withActivity } from '../../src/application/activity.ts';
 import type { RepositoryBrowser } from '../../src/application/ports/out/repository-browser.ts';
 import { KeyedLock } from '../../src/application/keyed-lock.ts';
 import type { Minigit } from '../../src/application/ports/in/minigit.ts';
@@ -460,6 +462,19 @@ export class MemoryBrowser implements RepositoryBrowser {
   }
 }
 
+export class MemoryActivityLog implements ActivityLog {
+  readonly entries: ActivityEntry[] = [];
+  async record(entry: ActivityEntry) {
+    this.entries.push(entry);
+  }
+  async list(options: { mirror?: string | undefined; before?: Date | undefined; limit: number }) {
+    return [...this.entries]
+      .filter((e) => (options.mirror === undefined || e.mirror === options.mirror) && (!options.before || e.at < options.before))
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .slice(0, options.limit);
+  }
+}
+
 export class FixedClock implements Clock {
   current = new Date('2026-01-01T10:00:00Z');
   now() {
@@ -504,7 +519,8 @@ export function createTestApp() {
   const browser = new MemoryBrowser();
   const createMirror = new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl });
   const migrateMirror = new MigrateMirrorUseCase(sync);
-  const app: Minigit = {
+  const activity = new MemoryActivityLog();
+  const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
     listMirrors,
@@ -529,6 +545,7 @@ export function createTestApp() {
     testNotifications: new TestNotificationsUseCase({ tester }),
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
+    listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
@@ -537,5 +554,6 @@ export function createTestApp() {
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
-  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
+  const app = withActivity(raw, activity, clock, connectors);
+  return { app, activity, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }

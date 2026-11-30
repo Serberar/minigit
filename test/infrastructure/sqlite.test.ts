@@ -15,6 +15,7 @@ import { JsonMirrorCatalog } from '../../src/infrastructure/out/persistence/json
 import { JsonSyncRecordStore } from '../../src/infrastructure/out/persistence/json-sync-record-store.ts';
 import { SqliteDatabase } from '../../src/infrastructure/out/sqlite/database.ts';
 import { openSqliteStorage } from '../../src/infrastructure/out/sqlite/open-storage.ts';
+import { ACTIVITY_KEEP, SqliteActivityLog } from '../../src/infrastructure/out/sqlite/sqlite-activity-log.ts';
 import { SqliteMirrorCatalog, SqliteSyncRecordStore } from '../../src/infrastructure/out/sqlite/sqlite-stores.ts';
 
 const mirror = (name: string) =>
@@ -183,6 +184,40 @@ describe('paso de JSON a SQLite', () => {
   it('sin datos anteriores, empieza con una base vacía', async () => {
     const { db, imported } = open(dir());
     assert.equal(imported, null);
-    assert.equal(db.version, 1);
+    assert.equal(db.version, 2);
+  });
+});
+
+describe('registro de actividad en SQLite', () => {
+  const entry = (n: number, mirror: string | null = 'm') => ({ at: new Date(Date.UTC(2026, 0, 1, 0, n)), kind: 'issue' as const, mirror, summary: `e${n}`, result: 'ok' as const, details: [] });
+
+  it('lista lo más reciente primero, por espejo y antes de una fecha', async () => {
+    const log = new SqliteActivityLog(open(dir()).db);
+    for (let n = 0; n < 5; n++) await log.record(entry(n, n % 2 ? 'otro' : 'm'));
+    assert.deepEqual((await log.list({ limit: 3 })).map((e) => e.summary), ['e4', 'e3', 'e2']);
+    assert.deepEqual((await log.list({ mirror: 'otro', limit: 10 })).map((e) => e.summary), ['e3', 'e1']);
+    assert.deepEqual((await log.list({ before: entry(2).at, limit: 10 })).map((e) => e.summary), ['e1', 'e0']);
+    assert.ok((await log.list({ limit: 1 }))[0]!.at instanceof Date);
+  });
+
+  it('guarda como mucho las últimas entradas', async () => {
+    const { db } = open(dir());
+    const log = new SqliteActivityLog(db);
+    for (let n = 0; n < 5; n++) await log.record(entry(n));
+    // Como si entre la cuarta y la quinta hubiera habido ACTIVITY_KEEP entradas más.
+    db.run('UPDATE activity SET id = id + ? WHERE id = 5', ACTIVITY_KEEP);
+    await log.record(entry(9));
+    assert.deepEqual((await log.list({ limit: 10 })).map((e) => e.summary), ['e9', 'e4'], 'las cuatro primeras quedan fuera del límite');
+  });
+
+  it('una base del esquema anterior se actualiza sola al abrirla', async () => {
+    const d = dir();
+    open(d).db.close();
+    const raw = new DatabaseSync(path.join(d, 'minigit.db'));
+    raw.exec('DROP TABLE activity; DROP INDEX IF EXISTS activity_mirror; PRAGMA user_version = 1');
+    raw.close();
+    const { db } = open(d);
+    assert.equal(db.version, 2);
+    await new SqliteActivityLog(db).record(entry(1));
   });
 });

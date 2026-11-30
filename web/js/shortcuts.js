@@ -8,6 +8,7 @@ export const SHORTCUTS = [
   ['g p', 'Ir al Panel'],
   ['g e', 'Ir a Espejos'],
   ['g c', 'Ir a Cuentas'],
+  ['g v', 'Ir a Actividad'],
   ['g a', 'Ir a Ajustes'],
   ['n', 'Nuevo espejo'],
   ['r', 'Actualizar la página'],
@@ -15,7 +16,7 @@ export const SHORTCUTS = [
   ['Esc', 'Cerrar la ventana abierta'],
 ];
 
-const GO = { p: '/', e: '/espejos', c: '/cuentas', a: '/ajustes' };
+const GO = { p: '/', e: '/espejos', c: '/cuentas', v: '/actividad', a: '/ajustes' };
 
 export function installShortcuts({ newMirror }) {
   let pendingG = 0;

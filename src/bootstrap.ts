@@ -48,6 +48,10 @@ import { ConsoleNotifier } from './infrastructure/out/notify/console-notifier.ts
 import { EmailNotifier } from './infrastructure/out/notify/email-notifier.ts';
 import { openSqliteStorage } from './infrastructure/out/sqlite/open-storage.ts';
 import { SqliteMirrorCatalog, SqliteSyncRecordStore } from './infrastructure/out/sqlite/sqlite-stores.ts';
+import { SqliteActivityLog } from './infrastructure/out/sqlite/sqlite-activity-log.ts';
+import { JsonActivityLog } from './infrastructure/out/persistence/json-activity-log.ts';
+import type { ActivityLog } from './application/ports/out/activity-log.ts';
+import { ActivityNotifier, ListActivityUseCase, withActivity } from './application/activity.ts';
 import type { MirrorCatalog } from './application/ports/out/mirror-catalog.ts';
 import type { SyncRecordStore } from './application/ports/out/sync-record-store.ts';
 import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
@@ -86,6 +90,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     createLogger({ format: config.logFormat, level: config.logLevel, secrets: () => [secrets.apiToken, secrets.hookToken, ...connectors.secrets()] });
   let catalog: MirrorCatalog;
   let records: SyncRecordStore;
+  let activity: ActivityLog;
   let close = (): void => undefined;
   if (config.storage === 'sqlite') {
     const storage = openSqliteStorage(config.dataDir);
@@ -97,10 +102,12 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     }
     catalog = new SqliteMirrorCatalog(storage.db);
     records = new SqliteSyncRecordStore(storage.db);
+    activity = new SqliteActivityLog(storage.db);
     close = () => storage.db.close();
   } else {
     catalog = new JsonMirrorCatalog(config.dataDir);
     records = new JsonSyncRecordStore(config.dataDir);
+    activity = new JsonActivityLog(config.dataDir);
   }
   const repositories = new BareRepositoryProvisioner({
     reposDir,
@@ -126,8 +133,9 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
       }),
     );
   }
-  const notifier = new CompositeNotifier(channels);
   const clock = new SystemClock();
+  channels.push(new ActivityNotifier(activity, clock));
+  const notifier = new CompositeNotifier(channels);
   const lock = new KeyedLock();
   const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
 
@@ -145,7 +153,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
   const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
   const createMirror = new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror, configureWebhooks, baseUrl });
   const migrateMirror = new MigrateMirrorUseCase(sync);
-  const app: Minigit = {
+  const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
     listMirrors,
@@ -170,6 +178,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     testNotifications: new TestNotificationsUseCase({ tester: notifier }),
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
+    listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),
@@ -178,6 +187,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: connectors }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: connectors, repositories, lock }),
   };
+  const app = withActivity(raw, activity, clock, connectors);
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({
     app,

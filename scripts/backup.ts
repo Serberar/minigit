@@ -10,7 +10,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../src/infrastructure/config/config.ts';
 
-export const STATE_FILES = ['mirrors.json', 'sync-records.json', 'minigit.db'];
+export const STATE_FILES = ['mirrors.json', 'sync-records.json', 'activity.json', 'minigit.db'];
 
 export function backup(dataDir: string, destination: string, options: { secrets: boolean } = { secrets: true }): string {
   if (!existsSync(dataDir)) throw new Error(`no existe la carpeta de datos ${dataDir}`);

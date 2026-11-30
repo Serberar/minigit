@@ -4,6 +4,7 @@ import { currentPath, render, route } from './router.js';
 import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
 import { accountRepositoriesPage, accountsPage } from './views/accounts.js';
+import { activityPage } from './views/activity.js';
 import { mirrorPage } from './views/mirror.js';
 import { panelPage } from './views/panel.js';
 import { mirrorsPage, newMirror } from './views/mirrors.js';
@@ -18,6 +19,7 @@ route('/espejos/:name/:tab', 'espejos', mirrorPage);
 route('/espejos/:name/:tab/:arg', 'espejos', mirrorPage);
 route('/cuentas', 'cuentas', accountsPage);
 route('/cuentas/:platform', 'cuentas', accountRepositoriesPage);
+route('/actividad', 'actividad', activityPage);
 route('/ajustes', 'ajustes', settingsPage);
 
 /* ---------- Sesión ---------- */

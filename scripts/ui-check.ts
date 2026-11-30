@@ -279,6 +279,7 @@ const pages: [string, string][] = [
   ['04b-espejo-pendiente', '#/espejos/documentacion'],
   ['05-ajustes', '#/ajustes'],
   ['06-cuentas', '#/cuentas'],
+  ['06b-actividad', '#/actividad'],
   ['30-codigo', '#/espejos/web-principal/codigo'],
   ['31-archivo', '#/espejos/web-principal/codigo?ref=main&path=src/app.ts&archivo=1'],
   ['32-commits', '#/espejos/web-principal/commits'],
@@ -353,6 +354,14 @@ if (await evaluate(`document.body.textContent.includes('El menú no se abre')`))
 await open('#/espejos/proyecto-antiguo/pull-requests');
 await shot('39-pull-requests');
 if (!(await evaluate(`document.body.textContent.includes('Nuevo diseño') && document.body.textContent.includes('Borrador')`))) problems.push('las pull requests no se muestran');
+// Actividad: lo hecho en el navegador aparece, y el filtro por tipo funciona.
+await open('#/actividad?espejo=proyecto-antiguo');
+await shot('40-actividad');
+for (const text of ['Repositorio de GitHub convertido en el espejo proyecto-antiguo', 'Issue #1 creada en GitLab', 'Issue #1 cerrada en GitLab', 'luis invitado con permiso de escritura']) {
+  if (!(await evaluate(`document.querySelector('#activity-list').textContent.includes(${JSON.stringify(text)})`))) problems.push(`la actividad no muestra "${text}"`);
+}
+await open('#/actividad?espejo=proyecto-antiguo&tipo=issue');
+if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) !== 2) problems.push('el filtro de actividad por tipo no deja solo las issues');
 // Ventana de nuevo espejo con el atajo "n".
 await open('#/espejos');
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'n', text: 'n' });

@@ -18,6 +18,13 @@ const SCHEMA: readonly string[] = [
      snapshot TEXT NOT NULL,
      PRIMARY KEY (mirror, branch)
    ) STRICT;`,
+  `CREATE TABLE activity (
+     id INTEGER PRIMARY KEY,
+     at TEXT NOT NULL,
+     mirror TEXT,
+     data TEXT NOT NULL
+   ) STRICT;
+   CREATE INDEX activity_mirror ON activity (mirror, id);`,
 ];
 
 export class SqliteDatabase {

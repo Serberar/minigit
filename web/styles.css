@@ -889,3 +889,11 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--r
 .chips a.chip { text-decoration: none; color: inherit; border: 1px solid var(--border); background: var(--surface); }
 .issue-platform .file-head { display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .chips a.chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.activity-list { list-style: none; margin: 0; padding: 0; }
+.activity-list > li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.activity-list > li:last-child { border-bottom: none; }
+.activity-icon { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; margin-top: 1px; }
+.activity-icon.ok { background: var(--ok-bg); color: var(--ok); }
+.activity-icon.warn { background: var(--warn-bg); color: var(--warn); }
+.activity-icon.err { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.nowrap { white-space: nowrap; }

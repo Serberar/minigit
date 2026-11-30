@@ -170,6 +170,11 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, ctx.options.info ?? { version: '', local: false, publicUrl: null, storage: '' });
   }
+  if (resource === 'activity' && name === undefined) {
+    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+    const q = url.searchParams;
+    return sendJson(res, 200, await app.listActivity.execute({ mirror: q.get('mirror') || undefined, kind: q.get('kind') || undefined, before: q.get('before') || undefined, limit: Number(q.get('limit') ?? 50) }));
+  }
   if (resource === 'overview' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.getOverview.execute());
