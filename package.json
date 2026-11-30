@@ -18,7 +18,8 @@
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
     "restore": "node --env-file-if-exists=.env scripts/restore.ts",
     "smoke": "bash scripts/smoke-docker.sh",
-    "test:real": "node --env-file-if-exists=.env --test test/real/*.test.ts"
+    "test:real": "node --env-file-if-exists=.env --test test/real/*.test.ts",
+    "ui": "node scripts/ui-check.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

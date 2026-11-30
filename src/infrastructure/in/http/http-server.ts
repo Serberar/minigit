@@ -22,6 +22,16 @@ export interface HttpServerOptions {
   readonly logRequest?: (request: RequestLog) => void;
   // Si el servidor está sano (por ejemplo, si puede escribir en su disco). Sin esto, /healthz siempre responde ok.
   readonly health?: () => Promise<boolean>;
+  // Datos de la instalación para la interfaz (GET /api/info).
+  readonly info?: ServerInfo;
+}
+
+export interface ServerInfo {
+  readonly version: string;
+  // Minigit escucha solo en este equipo: la interfaz ofrece las funciones que trabajan en el ordenador.
+  readonly local: boolean;
+  readonly publicUrl: string | null;
+  readonly storage: string;
 }
 
 export interface RequestLog {
@@ -50,12 +60,15 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   '/': 'index.html',
   '/index.html': 'index.html',
   '/styles.css': 'styles.css',
-  '/app.js': 'app.js',
+  '/favicon.svg': 'favicon.svg',
 };
+// Módulos de la interfaz: /js/<nombre>.js y /js/<carpeta>/<nombre>.js, sin otra forma de ruta posible.
+const MODULE_PATH = /^\/js\/(?:[a-z]+\/)?[a-z0-9-]+\.js$/;
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
 };
 const STATUS_BY_KIND: Readonly<Record<string, number>> = { validation: 400, not_found: 404, conflict: 409, unauthorized: 401 };
 // Las plataformas mandan avisos de hasta unos pocos megas (las más generosas, 25).
@@ -152,6 +165,10 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   if (resource === 'notifications' && name === 'test' && action === undefined) {
     if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
     return sendJson(res, 200, await app.testNotifications.execute());
+  }
+  if (resource === 'info' && name === undefined) {
+    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+    return sendJson(res, 200, ctx.options.info ?? { version: '', local: false, publicUrl: null, storage: '' });
   }
   if (resource === 'connectors' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
@@ -345,10 +362,12 @@ async function receive(ctx: Context, mirror: string, body: string, res: ServerRe
 }
 
 async function serveStatic(webDir: string, pathname: string, method: string, res: ServerResponse): Promise<void> {
-  const file = STATIC_FILES[pathname];
+  const file = STATIC_FILES[pathname] ?? (MODULE_PATH.test(pathname) ? pathname.slice(1) : undefined);
   if (!file) throw new HttpError(404, 'No encontrado.');
   if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'Método no permitido.');
-  const content = await readFile(path.join(webDir, file));
+  const content = await readFile(path.join(webDir, file)).catch(() => {
+    throw new HttpError(404, 'No encontrado.');
+  });
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'",

@@ -36,6 +36,16 @@ Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **comm
 - **Una sola instancia por carpeta de datos.** Un segundo Minigit sobre los mismos datos no arranca (bloqueo `data/minigit.lock` con latido: si el dueño se cae, otro puede tomar el relevo en unos 30 segundos).
 - **Entorno.** Al arrancar comprueba que hay git (y avisa si falta curl). Ignora las variables de git heredadas (`GIT_DIR`...) y nunca usa los gestores de credenciales del sistema: solo los tokens de los conectores.
 
+## Interfaz
+
+La interfaz web (la misma en local y en Render) tiene un menú lateral con Espejos y Ajustes, y cada espejo su página con pestañas (Ramas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
+
+- Búsqueda de espejos por nombre o repositorio y filtro por estado (divergencias, pendientes, sincronizados).
+- Tema claro, oscuro o el del sistema (en Ajustes, o con la tecla `t`).
+- Atajos de teclado: `/` buscar, `g e` espejos, `g a` ajustes, `n` nuevo espejo, `r` actualizar, `Esc` cerrar. La lista está en Ajustes.
+- Se adapta al móvil (el menú se abre con el botón de arriba).
+- Sin dependencias ni compilación: módulos de JavaScript servidos tal cual, con una política de seguridad de contenido que solo permite código propio.
+
 ## Puesta al día automática
 
 Cada minuto (`MINIGIT_RECONCILE_SECONDS`), sin que haga falta pulsar nada, Minigit:
@@ -242,6 +252,7 @@ npm test           # dominio, casos de uso, reglas de arquitectura y prueba comp
 npm run check      # las dos cosas
 npm run ataques    # pruebas de ataque contra un Minigit real (ver agent.md)
 npm run smoke      # construye la imagen de Docker y la prueba como en Render (necesita Docker)
+npm run ui         # recorre la interfaz en Chrome o Edge sin ventana y guarda capturas
 npm run test:real  # contra las plataformas de verdad (opcional, ver abajo)
 ```
 
@@ -271,7 +282,7 @@ src/
     config/                Configuración, registro, salud, bloqueo de la carpeta de datos
   bootstrap.ts             Raíz de composición: el único sitio que une casos de uso, conectores y adaptadores
   main.ts                  Arranque
-web/                       Interfaz (estilo de GitHub Swap)
+web/                       Interfaz: index.html, styles.css y módulos en js/ (views/ tiene una página por archivo)
 ```
 
 Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.ts) y fallan el test si se rompen:

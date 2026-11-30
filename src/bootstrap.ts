@@ -22,7 +22,7 @@ import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from './applicatio
 import { RecoverInterruptedUseCase } from './application/use-cases/recover-interrupted.ts';
 import { RetryPendingUseCase } from './application/use-cases/retry-pending.ts';
 import { SyncMirrorUseCase } from './application/use-cases/sync-mirror.ts';
-import type { Config } from './infrastructure/config/config.ts';
+import { isLoopback, type Config } from './infrastructure/config/config.ts';
 import type { Secrets } from './infrastructure/config/secrets.ts';
 import { diskHealth } from './infrastructure/config/health.ts';
 import { createLogger, type Logger } from './infrastructure/config/logger.ts';
@@ -48,6 +48,7 @@ import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-
 import { JsonWebhookSecrets } from './infrastructure/out/persistence/json-webhook-secrets.ts';
 
 export const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
+const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 export interface MinigitParts {
   readonly config: Config;
@@ -167,6 +168,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     trustProxy: config.trustProxy,
     git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes, baseUrl },
     health: diskHealth(config.dataDir),
+    info: { version: VERSION, local: isLoopback(config.host), publicUrl: config.publicUrl, storage: config.storage },
     logError: (error: unknown) => logger.error('Error interno', { event: 'internal_error', error }),
     // Las comprobaciones de salud de la plataforma llegan cada pocos segundos: solo en el nivel debug.
     logRequest: (r) => (r.path === '/healthz' ? logger.debug : logger.info)('Petición', { event: 'http', ...r }),
