@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 export type TrayCommand = 'open' | 'sync' | 'quit';
@@ -36,6 +36,7 @@ export function startTray(options: { messages: string; onCommand: (command: Tray
   }
   let buffer = '';
   let errors = '';
+  let closing = false;
   child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
     buffer += chunk;
     let nl: number;
@@ -50,11 +51,17 @@ export function startTray(options: { messages: string; onCommand: (command: Tray
   });
   child.once('error', options.onError);
   child.once('exit', (code) => {
-    if (code) options.onError(new Error(`El icono de la bandeja se cerró (código ${code}): ${errors.trim()}`));
+    if (code && !closing) options.onError(new Error(`El icono de la bandeja se cerró (código ${code}): ${errors.trim()}`));
   });
   return {
-    notify: (title, text) => appendFile(options.messages, trayLine(title, text), 'utf8').catch(options.onError),
+    // Si el icono no está leyendo los avisos (se cerró), el archivo no crece sin fin.
+    notify: async (title, text) => {
+      const size = await stat(options.messages).then((s) => s.size, () => 0);
+      if (size > 64 * 1024) return;
+      await appendFile(options.messages, trayLine(title, text), 'utf8').catch(options.onError);
+    },
     close: () => {
+      closing = true;
       child?.kill();
       child = null;
     },

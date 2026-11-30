@@ -613,8 +613,19 @@ export class MemoryConnectorSetup implements ConnectorSetup {
     return this.saved.size ? 'memoria' : null;
   }
   problem() {
-    return null;
+    return this.unreadable;
   }
+  // Simula credenciales guardadas que no se pueden leer.
+  unreadable: string | null = null;
+  blocked() {
+    return this.unreadable;
+  }
+  async reset() {
+    this.saved.clear();
+    this.unreadable = null;
+  }
+  // Direcciones que se pidió seguir aceptando en cada guardado.
+  readonly kept: string[][] = [];
   families() {
     return [
       {
@@ -641,7 +652,9 @@ export class MemoryConnectorSetup implements ConnectorSetup {
       };
     });
   }
-  async save(family: string, account: string | null, values: Readonly<Record<string, string>>) {
+  async save(family: string, account: string | null, values: Readonly<Record<string, string>>, keep: readonly string[]) {
+    this.kept.push([...keep]);
+    if (values['URL'] && keep.some((r) => !r.startsWith(values['URL']!))) throw new Error('Con ese servidor, los espejos que usan esta cuenta dejarían de funcionar.');
     if (this.failNext) {
       const m = this.failNext;
       this.failNext = null;

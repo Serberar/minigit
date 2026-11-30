@@ -11,7 +11,11 @@ export const DEFAULT_DESKTOP_PORT = 7171;
 const PORT_TRIES = 20;
 
 // Carpeta de datos de la app (los repositorios pueden ocupar mucho: en Windows, la local, no la itinerante).
-export function desktopDataDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): string {
+// --data-dir=<carpeta> manda sobre MINIGIT_DATA_DIR: así el arranque al iniciar sesión usa la misma carpeta
+// que se eligió al instalar, aunque entonces no esté definida la variable.
+export function desktopDataDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir(), argv: readonly string[] = []): string {
+  const arg = argv.find((a) => a.startsWith('--data-dir='))?.slice('--data-dir='.length).trim();
+  if (arg) return path.resolve(arg);
   const custom = env['MINIGIT_DATA_DIR']?.trim();
   if (custom) return path.resolve(custom);
   if (platform === 'win32') return path.join(env['LOCALAPPDATA']?.trim() || path.join(home, 'AppData', 'Local'), 'Minigit');
@@ -45,7 +49,7 @@ export async function writeRunning(dataDir: string, info: RunningInfo): Promise<
 export async function readRunning(dataDir: string): Promise<RunningInfo | null> {
   try {
     const data = JSON.parse(await readFile(path.join(dataDir, 'desktop.json'), 'utf8')) as Partial<RunningInfo>;
-    if (!Number.isInteger(data.port) || !Number.isInteger(data.pid)) return null;
+    if (!Number.isInteger(data.port) || !Number.isInteger(data.pid) || data.port! < 1024 || data.port! > 65535 || data.pid! <= 0) return null;
     return { port: data.port!, pid: data.pid! };
   } catch {
     return null;
@@ -169,7 +173,7 @@ export function systemAutostart(argv: readonly string[], platform: NodeJS.Platfo
 
 // Windows: lanzador que arranca la app sin ventana de consola (wscript). Pasa sus argumentos (por ejemplo
 // --background) a la app. Las rutas de Windows no pueden llevar comillas dobles.
-export function windowsLauncher(node: string, script: string): string {
+export function windowsLauncher(node: string, script: string, dataDir: string): string {
   const q = (s: string) => `""${s.replace(/"/g, '')}""`;
   return [
     "' Generado por Minigit: arranca la app de escritorio sin ventana.",
@@ -178,9 +182,15 @@ export function windowsLauncher(node: string, script: string): string {
     'For i = 0 To WScript.Arguments.Count - 1',
     '  If WScript.Arguments(i) = "--background" Then args = args & " --background"',
     'Next',
-    `CreateObject("WScript.Shell").Run "${q(node)} ${q(script)}" & args, 0, False`,
+    `CreateObject("WScript.Shell").Run "${q(node)} ${q(script)} ${q(`--data-dir=${dataDir}`)}" & args, 0, False`,
     '',
   ].join('\r\n');
+}
+
+// El archivo del lanzador: wscript lee como ANSI los .vbs sin BOM, y una ruta con tildes o eñes no
+// arrancaría. En UTF-16 con BOM lee cualquier carácter.
+export function windowsLauncherFile(content: string): Buffer {
+  return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(content, 'utf16le')]);
 }
 
 // Un .ico con una sola imagen PNG (Windows lo admite desde Vista).

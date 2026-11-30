@@ -1,7 +1,7 @@
 // Cuentas: cada plataforma conectada, sus repositorios y convertir uno en espejo.
 import { $, ago, anyFailed, api, emptyState, esc, failures, openModal, plural, toast } from '../core.js';
 import { go } from '../router.js';
-import { accountOf, editAccount, loadSetup, removeAccount, setupIntro } from './account-setup.js';
+import { accountOf, editAccount, loadSetup, removeAccount, resetAccounts, setupIntro } from './account-setup.js';
 
 export async function accountsPage(_params, view) {
   const [accounts, setup] = await Promise.all([api('GET', '/api/accounts'), loadSetup()]);
@@ -17,6 +17,7 @@ export async function accountsPage(_params, view) {
     if (!btn || !setup) return;
     const existing = btn.dataset.connector ? accountOf(setup, btn.dataset.connector) : null;
     if (btn.dataset.act === 'add-account') return editAccount(setup, null, reload);
+    if (btn.dataset.act === 'reset-accounts') return void resetAccounts(reload).catch((err) => toast(err.message, true));
     if (btn.dataset.act === 'edit-account' && existing) return editAccount(setup, existing, reload);
     if (btn.dataset.act === 'remove-account' && existing) return void removeAccount(existing, reload).catch((err) => toast(err.message, true));
   };

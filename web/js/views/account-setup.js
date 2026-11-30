@@ -18,7 +18,7 @@ export async function loadSetup() {
 export function setupIntro(setup) {
   const where = setup.protection ? `Se guardan en este equipo, ${PROTECTION[setup.protection] ?? esc(setup.protection)}.` : 'Se guardarán cifradas en este equipo.';
   return `<p>Las plataformas con las que trabaja Minigit. ${where}</p>
-    ${setup.problem ? `<p class="note">${esc(setup.problem)}</p>` : ''}`;
+    ${setup.problem ? `<div class="note"><p>${esc(setup.problem)}</p><p class="small">Si tus credenciales siguen en el equipo, cierra y vuelve a abrir Minigit para reintentarlo. Si no, empieza de nuevo y vuelve a introducirlas.</p><button class="danger subtle small" data-act="reset-accounts">Empezar de nuevo</button></div>` : ''}`;
 }
 
 // La cuenta guardada de un conector (o la principal de su plataforma aunque aún no tenga nada).
@@ -78,6 +78,13 @@ export function editAccount(setup, existing, done) {
       },
     },
   );
+}
+
+export async function resetAccounts(done) {
+  if (!confirm('¿Borrar todas las credenciales guardadas en este equipo? Tendrás que volver a introducirlas.')) return;
+  await api('POST', '/api/setup/accounts/reset', {});
+  toast('Credenciales borradas: vuelve a añadir tus cuentas');
+  await done();
 }
 
 export async function removeAccount(existing, done) {

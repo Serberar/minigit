@@ -66,6 +66,28 @@ describe('cuentas configuradas desde la interfaz', () => {
     await assert.rejects(s().remove({ family: 'uno', account: 'otra' }), kind('not_found'));
   });
 
+  it('si lo guardado no se pudo leer, no deja guardar ni quitar encima; empezar de nuevo lo arregla', async () => {
+    await s().save({ family: 'uno', account: '', values: { TOKEN: 'x' } });
+    t.setup.unreadable = 'No se pudieron descifrar las credenciales guardadas.';
+    assert.match((await s().get()).problem!, /descifrar/);
+    await assert.rejects(s().save({ family: 'uno', account: 'otra', values: { TOKEN: 'y' } }), kind('conflict'));
+    await assert.rejects(s().remove({ family: 'uno', account: '' }), kind('conflict'));
+    const v = await s().reset();
+    assert.deepEqual([v.problem, v.accounts], [null, []]);
+    assert.equal((await s().save({ family: 'uno', account: '', values: { TOKEN: 'y' } })).check.ok, true);
+  });
+
+  it('cambiar el servidor de una cuenta no puede dejar sin funcionar sus espejos', async () => {
+    await t.app.registerMirror.execute({ name: 'proyecto', targets: TARGETS });
+    // La cuenta principal "uno" (sin guardar todavía) la usa el espejo: se pide conservar su dirección.
+    await assert.rejects(s().save({ family: 'uno', account: '', values: { TOKEN: 'x', URL: 'https://otro.example' } }), kind('validation'));
+    assert.deepEqual(t.setup.kept.at(-1), ['https://uno.example/u/proyecto.git']);
+    assert.equal(t.setup.saved.size, 0);
+    // Una cuenta extra nueva no la usa ningún espejo.
+    await s().save({ family: 'uno', account: 'casa', values: { TOKEN: 'x', URL: 'https://otro.example' } });
+    assert.deepEqual(t.setup.kept.at(-1), []);
+  });
+
   it('en un servidor (cuentas del entorno) no existe', async () => {
     t.setup.on = false;
     await assert.rejects(s().get(), kind('not_found'));

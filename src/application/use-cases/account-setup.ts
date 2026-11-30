@@ -41,7 +41,9 @@ export class AccountSetupUseCase implements AccountSetup {
     this.#check();
     const family = this.#family(input.family);
     const account = this.#account(input.account);
-    const current = (await this.#deps.setup.accounts().catch(() => [])).find((a) => a.family === family.id && a.account === account);
+    const blocked = this.#deps.setup.blocked();
+    if (blocked) throw DomainError.conflict(plainText(blocked, 500));
+    const current = (await this.#deps.setup.accounts()).find((a) => a.family === family.id && a.account === account);
     const values: Record<string, string> = {};
     for (const [key, raw] of Object.entries(input.values)) {
       const field = family.fields.find((f) => f.key === key);
@@ -58,10 +60,15 @@ export class AccountSetupUseCase implements AccountSetup {
       const already = field.kind === 'secret' ? current?.secretsSet.includes(field.key) : Boolean(current?.values[field.key]);
       if (given === '' || (given === undefined && !already)) throw DomainError.validation(`Falta ${field.label}.`);
     }
+    // Los espejos que ya usan esta cuenta tienen que seguir funcionando con los valores nuevos.
+    const id = current?.connector ?? (account === null ? family.id : null);
+    const keep = id ? (await this.#deps.catalog.list()).flatMap((m) => m.targets.filter((t) => t.platform === id).map((t) => t.remote)) : [];
     let connector: string;
     try {
-      connector = await this.#deps.setup.save(family.id, account, values);
+      connector = await this.#deps.setup.save(family.id, account, values, keep);
     } catch (error) {
+      // Si mientras tanto se supo que lo guardado no se puede leer, es un conflicto; lo demás, datos no válidos.
+      if (this.#deps.setup.blocked()) throw DomainError.conflict(message(error));
       throw DomainError.validation(message(error));
     }
     // Se comprueba con la plataforma: lo guardado se queda aunque falle (puede que no haya red).
@@ -81,10 +88,22 @@ export class AccountSetupUseCase implements AccountSetup {
     const account = this.#account(input.account);
     const existing = (await this.#deps.setup.accounts()).find((a) => a.family === family.id && a.account === account);
     if (!existing) throw DomainError.notFound('Esa cuenta no está configurada aquí.');
+    const blocked = this.#deps.setup.blocked();
+    if (blocked) throw DomainError.conflict(plainText(blocked, 500));
     const users = (await this.#deps.catalog.list()).filter((m) => m.targets.some((t) => t.platform === existing.connector)).map((m) => m.name);
     if (users.length) throw DomainError.conflict(`La usan los espejos ${users.join(', ')}: quítala de ellos antes.`);
     try {
       await this.#deps.setup.remove(family.id, account);
+    } catch (error) {
+      throw DomainError.conflict(message(error));
+    }
+    return this.get();
+  }
+
+  async reset(): Promise<AccountSetupView> {
+    this.#check();
+    try {
+      await this.#deps.setup.reset();
     } catch (error) {
       throw DomainError.conflict(message(error));
     }

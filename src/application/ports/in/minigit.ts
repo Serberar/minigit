@@ -801,6 +801,8 @@ export interface AccountSetup {
   // account "" es la principal. Los valores que no vienen se quedan; "" quita uno. Comprueba la cuenta al guardar.
   save(input: { family: string; account: string; values: Readonly<Record<string, unknown>> }): Promise<{ connector: string; check: { ok: boolean; message: string } }>;
   remove(input: { family: string; account: string }): Promise<AccountSetupView>;
+  // Borra todas las credenciales guardadas (cuando no se pueden leer y hay que empezar de nuevo).
+  reset(): Promise<AccountSetupView>;
 }
 
 export interface Minigit {

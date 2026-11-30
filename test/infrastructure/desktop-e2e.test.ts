@@ -19,7 +19,7 @@ describe('app de escritorio de principio a fin', () => {
   let base: string;
   let token: string;
   const env = () => {
-    const e: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir };
+    const e: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir, MINIGIT_DESKTOP_NO_BROWSER: '1', MINIGIT_NO_DIALOG: '1' };
     // Las cuentas del entorno de quien lanza las pruebas no deben colarse.
     for (const k of Object.keys(e)) if (/^(GITHUB|GITLAB|FORGEJO)_/.test(k)) delete e[k];
     return e;
@@ -32,7 +32,8 @@ describe('app de escritorio de principio a fin', () => {
     dataDir = path.join(tmp, 'datos');
     app = launch('--background');
     exited = new Promise((r) => app.once('exit', r));
-    for (let i = 0; i < 150 && !existsSync(path.join(dataDir, 'desktop.json')); i++) await sleep(100);
+    // Con todas las pruebas a la vez el equipo va cargado: se le da tiempo.
+    for (let i = 0; i < 600 && !existsSync(path.join(dataDir, 'desktop.json')); i++) await sleep(100);
     const running = JSON.parse(await readFile(path.join(dataDir, 'desktop.json'), 'utf8')) as { port: number; pid: number };
     assert.equal(running.pid, app.pid);
     base = `http://127.0.0.1:${running.port}`;
@@ -99,7 +100,7 @@ describe('app de escritorio de principio a fin', () => {
     assert.ok(!existsSync(path.join(dataDir, 'minigit.lock')));
     app = launch('--background');
     exited = new Promise((res) => app.once('exit', res));
-    for (let i = 0; i < 150 && !existsSync(path.join(dataDir, 'desktop.json')); i++) await sleep(100);
+    for (let i = 0; i < 600 && !existsSync(path.join(dataDir, 'desktop.json')); i++) await sleep(100);
     base = `http://127.0.0.1:${JSON.parse(await readFile(path.join(dataDir, 'desktop.json'), 'utf8')).port}`;
     const accounts = (await (await fetch(`${base}/api/accounts`, { headers: auth() })).json()) as any[];
     assert.ok(accounts.some((a) => a.platform === 'gitlab-trabajo' && a.configured), 'la cuenta sigue tras reiniciar');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -16,6 +16,7 @@ import {
   systemAutostart,
   WindowsAutostart,
   windowsLauncher,
+  windowsLauncherFile,
   windowsShortcut,
   writeRunning,
 } from '../../src/infrastructure/config/desktop.ts';
@@ -44,6 +45,7 @@ describe('app de escritorio: lo que necesita del sistema', () => {
     assert.equal(desktopDataDir({}, 'linux', '/home/ana'), path.join('/home/ana', '.local', 'share', 'minigit'));
     assert.equal(desktopDataDir({ XDG_DATA_HOME: '/datos' }, 'linux', '/home/ana'), path.join('/datos', 'minigit'));
     assert.equal(desktopDataDir({ MINIGIT_DATA_DIR: tmp }, 'linux', '/home/ana'), path.resolve(tmp));
+    assert.equal(desktopDataDir({ MINIGIT_DATA_DIR: '/otra' }, 'linux', '/home/ana', ['--background', `--data-dir=${tmp}`]), path.resolve(tmp), 'el argumento manda');
   });
 
   it('busca un puerto libre saltándose los ocupados', async () => {
@@ -65,6 +67,10 @@ describe('app de escritorio: lo que necesita del sistema', () => {
     assert.deepEqual(await readRunning(tmp), { port: 7171, pid: 42 });
     await writeFile(path.join(tmp, 'desktop.json'), '{"port":"x"}');
     assert.equal(await readRunning(tmp), null);
+    for (const bad of ['{"port":0,"pid":1}', '{"port":99999,"pid":1}', '{"port":7171,"pid":-3}']) {
+      await writeFile(path.join(tmp, 'desktop.json'), bad);
+      assert.equal(await readRunning(tmp), null, bad);
+    }
     await writeFile(path.join(tmp, 'desktop.json'), 'no es json');
     assert.equal(await readRunning(tmp), null);
   });
@@ -76,8 +82,8 @@ describe('app de escritorio: lo que necesita del sistema', () => {
   });
 
   it('el lanzador de Windows arranca sin ventana y solo pasa --background', () => {
-    const vbs = windowsLauncher('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\Ana María\\minigit\\src\\desktop.ts');
-    assert.match(vbs, /CreateObject\("WScript\.Shell"\)\.Run """C:\\Program Files\\nodejs\\node\.exe"" ""C:\\Users\\Ana María\\minigit\\src\\desktop\.ts""" & args, 0, False/);
+    const vbs = windowsLauncher('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\Ana María\\minigit\\src\\desktop.ts', 'D:\\Mis datos\\Minigit');
+    assert.match(vbs, /CreateObject\("WScript\.Shell"\)\.Run """C:\\Program Files\\nodejs\\node\.exe"" ""C:\\Users\\Ana María\\minigit\\src\\desktop\.ts"" ""--data-dir=D:\\Mis datos\\Minigit""" & args, 0, False/);
     assert.match(vbs, /If WScript\.Arguments\(i\) = "--background" Then/);
     assert.ok(vbs.includes('\r\n'), 'finales de línea de Windows');
   });
@@ -168,6 +174,8 @@ describe('app de escritorio: lo que necesita del sistema', () => {
         assert.equal(await a.enabled(), false);
         await a.enable();
         assert.equal(await a.enabled(), true);
+        const stored = await new Promise<string>((r) => execFile('reg.exe', ['query', key, '/v', 'MinigitPrueba'], { windowsHide: true }, (_e, out) => r(String(out))));
+        assert.ok(stored.includes('REG_SZ    wscript.exe "C:\\Datos con espacios\\minigit.vbs" --background'), `la orden se guarda con sus comillas: ${stored}`);
         await a.enable();
         assert.equal(await a.enabled(), true, 'activar dos veces no falla');
         await a.disable();
@@ -176,6 +184,19 @@ describe('app de escritorio: lo que necesita del sistema', () => {
       } finally {
         await new Promise((r) => execFile('reg.exe', ['delete', 'HKCU\\Software\\MinigitPruebas', '/f'], { windowsHide: true }, r));
       }
+    });
+
+    it('el lanzador arranca de verdad desde una carpeta con espacios y eñes, y solo pasa --background', async () => {
+      const dir = path.join(tmp, 'carpeta ñandú');
+      await mkdir(dir, { recursive: true });
+      const marker = path.join(dir, 'marca.txt');
+      const script = path.join(dir, 'app.mjs');
+      await writeFile(script, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, JSON.stringify(process.argv.slice(2)));`);
+      const vbs = path.join(dir, 'lanzador.vbs');
+      await writeFile(vbs, windowsLauncherFile(windowsLauncher(process.execPath, script, path.join(dir, 'datos ñ'))));
+      await new Promise((r) => execFile('wscript.exe', [vbs, '--background', '--otra'], { windowsHide: true }, r));
+      for (let i = 0; i < 100 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 100));
+      assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')), [`--data-dir=${path.join(dir, 'datos ñ')}`, '--background']);
     });
 
     it('dibuja el icono y crea un acceso directo', async () => {
@@ -194,7 +215,8 @@ describe('app de escritorio: lo que necesita del sistema', () => {
       const errors: unknown[] = [];
       const tray = startTray({ messages: path.join(tmp, 'tray.msg'), onCommand: () => undefined, onError: (e) => errors.push(e) });
       await tray.notify('Minigit', 'Prueba de aviso');
-      await new Promise((r) => setTimeout(r, 4000));
+      // PowerShell tarda en arrancar (más si el equipo está ocupado): se espera a que lea el aviso.
+      for (let i = 0; i < 75 && existsSync(path.join(tmp, 'tray.msg')); i++) await new Promise((r) => setTimeout(r, 200));
       tray.close();
       assert.deepEqual(errors, []);
       // El aviso se ha leído (el archivo ya no está).

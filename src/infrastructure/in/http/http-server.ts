@@ -202,6 +202,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       return sendJson(res, 200, await app.accountSetup.save({ family: field(body, 'family'), account, values: values as Record<string, unknown> }));
     }
     if (action === 'remove') return sendJson(res, 200, await app.accountSetup.remove({ family: field(body, 'family'), account }));
+    if (action === 'reset') return sendJson(res, 200, await app.accountSetup.reset());
     throw new HttpError(404, 'Ruta no encontrada.');
   }
   if (resource === 'desktop') {

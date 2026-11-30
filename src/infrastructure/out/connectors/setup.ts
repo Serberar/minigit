@@ -48,12 +48,29 @@ export interface CredentialStore {
   read(): Promise<Record<string, string>>;
   write(values: Readonly<Record<string, string>>): Promise<void>;
   protection(): Promise<string | null>;
+  reset(): Promise<void>;
 }
 
 const SUFFIX = /^[A-Z0-9]{1,20}$/;
+const text = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+// Lee lo guardado con unos pocos reintentos: al iniciar sesión, el almacén del sistema (o PowerShell) puede
+// tardar o fallar una vez sin que lo guardado esté mal.
+async function readWithRetries(store: CredentialStore, attempts: number, delayMs: number): Promise<Record<string, string>> {
+  for (let i = 1; ; i++) {
+    try {
+      return await store.read();
+    } catch (error) {
+      if (i >= attempts) throw error;
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+}
 
 // Cuentas configuradas desde la interfaz. Al guardar, crea los conectores con las variables del entorno más
 // las guardadas (estas mandan) y, solo si se pueden crear, guarda y los pone en marcha en el registro.
+// Si lo guardado no se pudo leer, no deja guardar encima (se perdería): primero se vuelve a intentar leer y,
+// si sigue sin poderse, hay que empezar de nuevo a propósito (reset).
 export class StoredConnectorSetup implements ConnectorSetup {
   readonly #store: CredentialStore;
   readonly #registry: ConnectorRegistry;
@@ -61,37 +78,55 @@ export class StoredConnectorSetup implements ConnectorSetup {
   readonly #build: (env: NodeJS.ProcessEnv) => PlatformConnector[];
   #values: Record<string, string>;
   #problem: string | null;
+  #unreadable: boolean;
   #queue: Promise<unknown> = Promise.resolve();
 
-  private constructor(options: { store: CredentialStore; registry: ConnectorRegistry; env: NodeJS.ProcessEnv; build: (env: NodeJS.ProcessEnv) => PlatformConnector[]; values: Record<string, string>; problem: string | null }) {
+  private constructor(options: {
+    store: CredentialStore;
+    registry: ConnectorRegistry;
+    env: NodeJS.ProcessEnv;
+    build: (env: NodeJS.ProcessEnv) => PlatformConnector[];
+    values: Record<string, string>;
+    problem: string | null;
+    unreadable: boolean;
+  }) {
     this.#store = options.store;
     this.#registry = options.registry;
     this.#env = options.env;
     this.#build = options.build;
     this.#values = options.values;
     this.#problem = options.problem;
+    this.#unreadable = options.unreadable;
   }
 
   // Lee lo guardado y crea los conectores. Si lo guardado no se puede leer o no vale, arranca solo con el
   // entorno y lo dice en problem(): Minigit nunca deja de arrancar por esto.
-  static async open(options: { store: CredentialStore; env: NodeJS.ProcessEnv; build?: (env: NodeJS.ProcessEnv) => PlatformConnector[] }): Promise<{ setup: (registry: ConnectorRegistry) => StoredConnectorSetup; connectors: PlatformConnector[] }> {
+  static async open(options: {
+    store: CredentialStore;
+    env: NodeJS.ProcessEnv;
+    build?: (env: NodeJS.ProcessEnv) => PlatformConnector[];
+    attempts?: number;
+    retryDelayMs?: number;
+  }): Promise<{ setup: (registry: ConnectorRegistry) => StoredConnectorSetup; connectors: PlatformConnector[] }> {
     const build = options.build ?? builtInConnectors;
     let values: Record<string, string> = {};
     let problem: string | null = null;
+    let unreadable = false;
     try {
-      values = await options.store.read();
+      values = await readWithRetries(options.store, options.attempts ?? 3, options.retryDelayMs ?? 1500);
     } catch (error) {
-      problem = error instanceof Error ? error.message : String(error);
+      problem = text(error);
+      unreadable = true;
     }
     let connectors: PlatformConnector[];
     try {
       connectors = build({ ...options.env, ...values });
     } catch (error) {
-      problem = `Las credenciales guardadas no valen (${error instanceof Error ? error.message : String(error)}): revísalas.`;
-      values = {};
+      // Se pueden leer pero no valen (por ejemplo, una dirección mal escrita): se pueden corregir encima.
+      problem = `Las credenciales guardadas no valen (${text(error)}): revísalas.`;
       connectors = build(options.env);
     }
-    return { connectors, setup: (registry) => new StoredConnectorSetup({ store: options.store, registry, env: options.env, build, values, problem }) };
+    return { connectors, setup: (registry) => new StoredConnectorSetup({ store: options.store, registry, env: options.env, build, values, problem, unreadable }) };
   }
 
   enabled(): boolean {
@@ -104,6 +139,10 @@ export class StoredConnectorSetup implements ConnectorSetup {
 
   problem(): string | null {
     return this.#problem;
+  }
+
+  blocked(): string | null {
+    return this.#unreadable ? `No se pudieron leer las credenciales guardadas (${this.#problem ?? 'error desconocido'}). Guardar ahora las borraría: vuelve a abrir Minigit para reintentarlo o empieza de nuevo.` : null;
   }
 
   families(): readonly SetupFamily[] {
@@ -133,8 +172,9 @@ export class StoredConnectorSetup implements ConnectorSetup {
       .sort((a, b) => a.connector.localeCompare(b.connector));
   }
 
-  save(family: string, account: string | null, values: Readonly<Record<string, string>>): Promise<string> {
+  save(family: string, account: string | null, values: Readonly<Record<string, string>>, keep: readonly string[]): Promise<string> {
     return this.#serial(async () => {
+      await this.#ensureReadable();
       const f = this.#family(family);
       const suffix = this.#suffix(account);
       const next = { ...this.#values };
@@ -144,13 +184,19 @@ export class StoredConnectorSetup implements ConnectorSetup {
         if (value === '') delete next[name];
         else next[name] = value;
       }
-      await this.#apply(next);
-      return accountId(f.id, suffix);
+      const id = accountId(f.id, suffix);
+      await this.#apply(next, (connectors) => {
+        const connector = connectors.find((c) => c.id === id);
+        const lost = keep.filter((remote) => !connector?.accepts(remote));
+        if (lost.length) throw new Error(`Con ese servidor, los espejos que usan esta cuenta dejarían de funcionar (${lost.slice(0, 3).join(', ')}).`);
+      });
+      return id;
     });
   }
 
   remove(family: string, account: string | null): Promise<void> {
     return this.#serial(async () => {
+      await this.#ensureReadable();
       const f = this.#family(family);
       const suffix = this.#suffix(account);
       const next = { ...this.#values };
@@ -159,9 +205,41 @@ export class StoredConnectorSetup implements ConnectorSetup {
     });
   }
 
-  // Solo se guarda si los conectores se pueden crear con los valores nuevos; así nunca queda nada a medias.
-  async #apply(next: Record<string, string>): Promise<void> {
+  reset(): Promise<void> {
+    return this.#serial(async () => {
+      await this.#store.reset();
+      this.#unreadable = false;
+      this.#problem = null;
+      this.#values = {};
+      this.#registry.replace(this.#build(this.#env));
+    });
+  }
+
+  // Si lo guardado no se pudo leer al arrancar, se vuelve a intentar; si se puede, se usa desde ya.
+  async #ensureReadable(): Promise<void> {
+    if (!this.#unreadable) return;
+    let values: Record<string, string>;
+    try {
+      values = await this.#store.read();
+    } catch (error) {
+      this.#problem = text(error);
+      throw new Error(this.blocked()!);
+    }
+    this.#unreadable = false;
+    this.#problem = null;
+    this.#values = values;
+    try {
+      this.#registry.replace(this.#build({ ...this.#env, ...values }));
+    } catch (error) {
+      this.#problem = `Las credenciales guardadas no valen (${text(error)}): revísalas.`;
+    }
+  }
+
+  // Solo se guarda si los conectores se pueden crear con los valores nuevos (y pasan `check`); así nunca
+  // queda nada a medias.
+  async #apply(next: Record<string, string>, check?: (connectors: PlatformConnector[]) => void): Promise<void> {
     const connectors = this.#build({ ...this.#env, ...next });
+    check?.(connectors);
     await this.#store.write(next);
     this.#registry.replace(connectors);
     this.#values = next;
@@ -198,6 +276,12 @@ export class EnvironmentConnectorSetup implements ConnectorSetup {
   }
   problem(): string | null {
     return null;
+  }
+  blocked(): string | null {
+    return null;
+  }
+  async reset(): Promise<void> {
+    throw new Error('Las cuentas se configuran con variables de entorno.');
   }
   families(): readonly SetupFamily[] {
     return [];

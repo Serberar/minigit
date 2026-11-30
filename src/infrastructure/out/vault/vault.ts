@@ -86,7 +86,19 @@ export class CredentialVault {
     const target = path.join(this.#dir, VAULT_FILE);
     const tmp = `${target}.${process.pid}.tmp`;
     await writeFile(tmp, JSON.stringify(file), { mode: 0o600 });
-    await rename(tmp, target);
+    // En Windows un antivirus puede tener el archivo abierto un instante: se reintenta.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await rename(tmp, target);
+        break;
+      } catch (error) {
+        if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+          await rm(tmp, { force: true });
+          throw error;
+        }
+        await new Promise((r) => setTimeout(r, 100 * attempt));
+      }
+    }
     await chmod(target, 0o600).catch(() => undefined);
   }
 
@@ -123,8 +135,13 @@ export class CredentialVault {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     }
-    const file = JSON.parse(text) as Partial<VaultFile>;
-    if (file.v !== 1 || typeof file.iv !== 'string' || typeof file.tag !== 'string' || typeof file.data !== 'string' || typeof file.protection !== 'string') {
+    let file: Partial<VaultFile>;
+    try {
+      file = JSON.parse(text) as Partial<VaultFile>;
+    } catch {
+      throw new Error('El archivo de credenciales está dañado: vuelve a introducirlas.');
+    }
+    if (!file || file.v !== 1 || typeof file.iv !== 'string' || typeof file.tag !== 'string' || typeof file.data !== 'string' || typeof file.protection !== 'string') {
       throw new Error('El archivo de credenciales está dañado: vuelve a introducirlas.');
     }
     return file as VaultFile;

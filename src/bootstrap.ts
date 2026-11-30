@@ -86,6 +86,8 @@ export interface MinigitParts {
   readonly notifiers?: readonly Notifier[];
   // Solo en la app de escritorio.
   readonly desktop?: DesktopControls;
+  // Cuánto dura una sesión de la interfaz. Por defecto, 12 horas.
+  readonly sessionTtlMs?: number;
 }
 
 // Raíz de composición: el único sitio que conoce a la vez casos de uso, conectores y adaptadores.
@@ -244,7 +246,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     log: { format: config.logFormat, level: config.logLevel },
     localRoots: config.localRoots,
   });
-  const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
+  const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken, ...(parts.sessionTtlMs ? { sessionTtlMs: parts.sessionTtlMs } : {}) });
   const server = createHttpServer({
     app,
     webDir: WEB_DIR,

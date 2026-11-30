@@ -6,18 +6,19 @@
 //   node src/desktop.ts --background  arranca sin abrir el navegador (al iniciar sesión)
 //   node src/desktop.ts --install     acceso directo en el menú Inicio y arranque al iniciar sesión
 //   node src/desktop.ts --uninstall   quita ambos y para la app (los datos se quedan)
-import { existsSync } from 'node:fs';
+//   --data-dir=<carpeta>              otra carpeta de datos (también MINIGIT_DATA_DIR)
+import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFile } from 'node:child_process';
-import { createMinigit } from './bootstrap.ts';
+import { createMinigit, type MinigitInstance } from './bootstrap.ts';
 import { reconcileScheduler } from './runtime.ts';
 import { loadConfig } from './infrastructure/config/config.ts';
 import { acquireDataLock } from './infrastructure/config/data-lock.ts';
 import {
   clearRunning,
+  DEFAULT_DESKTOP_PORT,
   desktopDataDir,
   freePort,
   openInBrowser,
@@ -26,6 +27,7 @@ import {
   startMenuShortcut,
   systemAutostart,
   windowsLauncher,
+  windowsLauncherFile,
   windowsShortcut,
   writeRunning,
 } from './infrastructure/config/desktop.ts';
@@ -41,15 +43,27 @@ import { CredentialVault, systemKeyStores } from './infrastructure/out/vault/vau
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const TRAY_SCRIPT = fileURLToPath(new URL('./infrastructure/in/tray/windows-tray.ps1', import.meta.url));
-const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const args = new Set(argv);
 const background = args.has('--background');
-const dataDir = desktopDataDir();
-// Programa y argumentos para arrancar sin ventana (lo que se ejecuta al iniciar sesión).
+const dataDir = desktopDataDir(process.env, process.platform, undefined, argv);
+const tokenFile = path.join(dataDir, 'secrets', 'api-token');
+// Las sesiones de la app duran mucho: tú no conoces el token (la app entra por ti al abrir la ventana).
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Lo que se ejecuta al iniciar sesión (sin ventana), siempre con esta carpeta de datos.
 const launcher = path.join(dataDir, 'minigit.vbs');
-const startArgv = process.platform === 'win32' ? ['wscript.exe', launcher, '--background'] : [process.execPath, SCRIPT, '--background'];
+const startArgv = process.platform === 'win32' ? ['wscript.exe', launcher, '--background'] : [process.execPath, SCRIPT, `--data-dir=${dataDir}`, '--background'];
+// Para pruebas: nunca abrir el navegador ni ventanas de aviso.
+const NO_BROWSER = process.env['MINIGIT_DESKTOP_NO_BROWSER'] === '1';
+const NO_DIALOG = process.env['MINIGIT_NO_DIALOG'] === '1';
 
 const logFile = path.join(dataDir, 'minigit.log');
-const toFile = fileLogWriter(logFile);
+let toFile: (line: string) => void = () => undefined;
+try {
+  toFile = fileLogWriter(logFile);
+} catch {
+  // Sin carpeta de datos usable no hay registro; el error se dirá al arrancar.
+}
 const known: string[] = [];
 let registry: ConnectorRegistry | null = null;
 const logger: Logger = createLogger({
@@ -62,65 +76,99 @@ const logger: Logger = createLogger({
   },
 });
 
-function fail(message: string): never {
+// No puede arrancar: se dice (en una ventana si no hay consola) y se sale con error. La ventana va en un
+// proceso aparte que sobrevive a este, para que dé tiempo a leerla.
+function fail(message: string): void {
   logger.error(`Minigit no arranca: ${message}`, { event: 'desktop_failed' });
-  if (!process.stdout.isTTY && process.platform === 'win32') {
-    // Sin consola nadie vería el error: se muestra en una ventana.
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show($env:MG_MSG, 'Minigit')"],
-      { windowsHide: true, env: { ...process.env, MG_MSG: `Minigit no arranca: ${message}\n\nRegistro: ${logFile}` } },
-      () => process.exit(1),
-    );
-    setTimeout(() => process.exit(1), 60_000).unref();
-  } else {
-    console.error(`Minigit no arranca: ${message}`);
-    process.exit(1);
+  console.error(`Minigit no arranca: ${message}`);
+  if (!process.stdout.isTTY && process.platform === 'win32' && !NO_DIALOG) {
+    try {
+      const box = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', "Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show($env:MG_MSG, 'Minigit')"],
+        { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, MG_MSG: `Minigit no arranca: ${message}\n\nRegistro: ${logFile}` } },
+      );
+      box.unref();
+    } catch {
+      // Queda en el registro.
+    }
   }
-  throw new Error(message);
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), 300);
 }
 
-// Si ya hay un Minigit de escritorio en marcha con esta carpeta de datos: su puerto (y si contesta).
+const readToken = () => readFile(tokenFile, 'utf8').then((t) => t.trim());
+
+// La app de escritorio que ya está en marcha con esta carpeta de datos: su puerto. Se comprueba con el token
+// de esta carpeta (un archivo viejo puede apuntar a un puerto que ahora usa otro programa u otro Minigit).
 async function alreadyRunning(): Promise<number | null> {
   const running = await readRunning(dataDir);
   if (!running || running.pid === process.pid) return null;
+  const token = await readToken().catch(() => null);
+  if (!token) return null;
   try {
-    const res = await fetch(`http://127.0.0.1:${running.port}/healthz`, { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(`http://127.0.0.1:${running.port}/api/desktop`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) });
     return res.ok ? running.port : null;
   } catch {
     return null;
   }
 }
 
+// Espera a que la otra app termine de arrancar (al abrirla dos veces seguidas, la otra puede tardar).
+async function waitForRunning(ms: number): Promise<number | null> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const port = await alreadyRunning();
+    if (port || Date.now() >= deadline) return port;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
 async function askToOpen(port: number): Promise<void> {
-  const token = (await readFile(path.join(dataDir, 'secrets', 'api-token'), 'utf8')).trim();
   const res = await fetch(`http://127.0.0.1:${port}/api/desktop/open`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, Origin: `http://127.0.0.1:${port}` },
+    headers: { Authorization: `Bearer ${await readToken()}`, Origin: `http://127.0.0.1:${port}` },
     signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) throw new Error(`la app en marcha no abrió la ventana (${res.status}).`);
 }
 
+async function writeLauncher(): Promise<void> {
+  if (process.platform === 'win32') await writeFile(launcher, windowsLauncherFile(windowsLauncher(process.execPath, SCRIPT, dataDir)));
+}
+
+// Cada paso por separado: si uno falla (por ejemplo, el icono), los demás se hacen igual y se dice cuál falló.
 async function install(): Promise<void> {
   await mkdir(dataDir, { recursive: true });
-  const autostart = systemAutostart(startArgv);
+  const problems: string[] = [];
+  const step = async (what: string, work: () => Promise<unknown>) => {
+    try {
+      await work();
+    } catch (error) {
+      problems.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  await writeLauncher();
   if (process.platform === 'win32') {
-    await writeFile(launcher, windowsLauncher(process.execPath, SCRIPT), 'utf8');
-    const png = path.join(tmpdir(), `minigit-icono-${process.pid}.png`);
     const icon = path.join(dataDir, 'minigit.ico');
-    await new Promise<void>((resolve, reject) =>
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', TRAY_SCRIPT, '-ExportIcon', png], { windowsHide: true, timeout: 30_000 }, (error, _o, stderr) =>
-        error ? reject(new Error(`no se pudo dibujar el icono: ${String(stderr).trim()}`)) : resolve(),
-      ),
-    );
-    await writeFile(icon, pngToIco(await readFile(png)));
-    await rm(png, { force: true });
-    await windowsShortcut({ file: startMenuShortcut(), target: path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'wscript.exe'), args: `"${launcher}"`, icon, workdir: dataDir });
-    console.log(`Acceso directo: ${startMenuShortcut()}`);
+    await step('icono', async () => {
+      const png = path.join(tmpdir(), `minigit-icono-${process.pid}.png`);
+      await new Promise<void>((resolve, reject) =>
+        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', TRAY_SCRIPT, '-ExportIcon', png], { windowsHide: true, timeout: 30_000 }, (error, _o, stderr) =>
+          error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(),
+        ),
+      );
+      await writeFile(icon, pngToIco(await readFile(png)));
+      await rm(png, { force: true });
+    });
+    await step('acceso directo', async () => {
+      await windowsShortcut({ file: startMenuShortcut(), target: path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'wscript.exe'), args: `"${launcher}"`, icon, workdir: dataDir });
+      console.log(`Acceso directo en el menú Inicio: ${startMenuShortcut()}`);
+    });
   }
-  await autostart.enable();
-  console.log('Minigit arrancará al iniciar sesión. Ábrelo desde el menú Inicio (o con "npm run desktop").');
+  await step('arranque al iniciar sesión', () => systemAutostart(startArgv).enable());
+  for (const p of problems) console.error(`No se pudo crear ${p}`);
+  console.log(problems.length ? 'Instalado con avisos (arriba).' : 'Instalado: Minigit arrancará al iniciar sesión. Ábrelo desde el menú Inicio (o con "npm run desktop").');
 }
 
 async function uninstall(): Promise<void> {
@@ -129,24 +177,38 @@ async function uninstall(): Promise<void> {
   await rm(launcher, { force: true });
   const port = await alreadyRunning();
   if (port) {
-    const token = (await readFile(path.join(dataDir, 'secrets', 'api-token'), 'utf8')).trim();
-    await fetch(`http://127.0.0.1:${port}/api/desktop/quit`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Origin: `http://127.0.0.1:${port}` } }).catch(() => undefined);
+    await fetch(`http://127.0.0.1:${port}/api/desktop/quit`, { method: 'POST', headers: { Authorization: `Bearer ${await readToken()}`, Origin: `http://127.0.0.1:${port}` } }).catch(() => undefined);
   }
   console.log(`Quitado. Tus datos siguen en ${dataDir} (bórrala si ya no los quieres).`);
 }
 
 async function main(): Promise<void> {
-  if (args.has('--install')) await install();
   if (args.has('--uninstall')) return uninstall();
+  if (args.has('--install')) await install();
 
-  // Solo una app por equipo: si ya hay una, se le pide que abra su ventana.
+  // Solo una app por carpeta de datos: si ya hay una, se le pide que abra su ventana.
   const existing = await alreadyRunning();
   if (existing) {
-    if (!background) await askToOpen(existing);
+    if (!background && !NO_BROWSER) await askToOpen(existing);
     return;
   }
 
-  const port = await freePort();
+  await mkdir(dataDir, { recursive: true });
+  let lock: { release: () => void };
+  try {
+    lock = await acquireDataLock(dataDir, { waitMs: 3000 });
+  } catch (error) {
+    // Otra app arrancó a la vez y todavía no contesta: se espera a que lo haga.
+    const other = await waitForRunning(60_000);
+    if (other) {
+      if (!background && !NO_BROWSER) await askToOpen(other);
+      return;
+    }
+    throw error;
+  }
+
+  // El mismo puerto que la vez anterior si está libre (una pestaña que quedó abierta sigue valiendo).
+  const port = await freePort((await readRunning(dataDir))?.port ?? DEFAULT_DESKTOP_PORT).catch(() => freePort());
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MINIGIT_HOST: '127.0.0.1',
@@ -156,64 +218,59 @@ async function main(): Promise<void> {
     MINIGIT_POLL_MINUTES: process.env['MINIGIT_POLL_MINUTES'] ?? '2',
   };
   // Lo de un servidor no aplica aquí: nada de direcciones públicas ni token fijo.
-  for (const key of ['MINIGIT_URL', 'MINIGIT_PUBLIC_URL', 'RENDER_EXTERNAL_URL', 'MINIGIT_API_TOKEN', 'MINIGIT_TRUST_PROXY']) delete env[key];
+  for (const key of ['MINIGIT_URL', 'MINIGIT_PUBLIC_URL', 'RENDER_EXTERNAL_URL', 'RENDER_EXTERNAL_HOSTNAME', 'MINIGIT_API_TOKEN', 'MINIGIT_TRUST_PROXY', 'MINIGIT_ALLOWED_HOSTS']) delete env[key];
   const config = loadConfig(env, dataDir);
-
   for (const warning of checkTools().warnings) logger.warn(`Aviso: ${warning}`, { event: 'tools' });
-
-  let lock: { release: () => void };
-  try {
-    lock = await acquireDataLock(dataDir, { waitMs: 3000 });
-  } catch (error) {
-    // Otra app arrancó a la vez: si ya contesta, se le pide la ventana.
-    const other = await alreadyRunning();
-    if (other) {
-      if (!background) await askToOpen(other);
-      return;
-    }
-    throw error;
-  }
 
   const secrets = await loadSecrets(config);
   known.push(secrets.apiToken, secrets.hookToken);
-  const vault = new CredentialVault(path.join(dataDir, 'secrets'), systemKeyStores(path.join(dataDir, 'secrets')));
-  const opened = await StoredConnectorSetup.open({ store: vault, env: process.env });
+  const vaultDir = path.join(dataDir, 'secrets');
+  const opened = await StoredConnectorSetup.open({ store: new CredentialVault(vaultDir, systemKeyStores(vaultDir)), env: process.env });
 
   let tray: Tray | null = null;
+  let instance: MinigitInstance | null = null;
+  let scheduler: ReturnType<typeof reconcileScheduler> | null = null;
   let stopping = false;
   const stop = (code = 0): void => {
     if (stopping) return;
     stopping = true;
     logger.info('Saliendo', { event: 'stopping' });
     tray?.close();
-    void scheduler
-      .stop()
-      .catch(() => undefined)
-      .finally(() => {
-        server.close();
-        instance.close();
-        void clearRunning(dataDir).finally(() => {
-          lock.release();
-          process.exit(code);
-        });
-      });
     // Si algo no termina, se sale igualmente.
     setTimeout(() => process.exit(code), 10_000).unref();
+    void (async () => {
+      await scheduler?.stop().catch(() => undefined);
+      if (instance) {
+        instance.server.closeAllConnections?.();
+        await new Promise((r) => instance!.server.close(r));
+        instance.close();
+      }
+      await clearRunning(dataDir).catch(() => undefined);
+      lock.release();
+      process.exit(code);
+    })();
   };
+  process.once('SIGINT', () => stop(0));
+  process.once('SIGTERM', () => stop(0));
 
-  const openWindow = () => openInBrowser(`http://127.0.0.1:${port}/entrar?codigo=${instance.auth.loginCode()}`);
+  const openWindow = async () => {
+    if (!instance) return;
+    if (NO_BROWSER) return void logger.info('Ventana pedida (sin navegador en este modo)', { event: 'desktop_open' });
+    await openInBrowser(`http://127.0.0.1:${port}/entrar?codigo=${instance.auth.loginCode()}`);
+  };
   const autostart = systemAutostart(startArgv);
-  const instance = createMinigit({
+  instance = createMinigit({
     config,
     secrets,
     connectors: opened.connectors,
     logger,
     connectorSetup: opened.setup,
+    sessionTtlMs: SESSION_TTL_MS,
     notifiers: [new DesktopNotifier((title, text) => tray?.notify(title, text) ?? Promise.resolve())],
     desktop: {
       autostart: () => autostart.enabled(),
       setAutostart: async (enabled) => {
-        if (enabled && process.platform === 'win32' && !existsSync(launcher)) await writeFile(launcher, windowsLauncher(process.execPath, SCRIPT), 'utf8');
+        if (enabled) await writeLauncher();
         await (enabled ? autostart.enable() : autostart.disable());
       },
       openWindow,
@@ -222,14 +279,27 @@ async function main(): Promise<void> {
   });
   const { app, server } = instance;
   registry = instance.connectors;
-  if ((await app.accountSetup.get()).problem) logger.warn('Las credenciales guardadas no se pudieron usar: revísalas en Cuentas.', { event: 'vault' });
+  const problem = (await app.accountSetup.get()).problem;
+  if (problem) logger.warn(`Credenciales guardadas: ${problem}`, { event: 'vault' });
+
+  // Si está activado el arranque al iniciar sesión, se rehace con las rutas de ahora (Node o el proyecto
+  // pueden haberse movido o actualizado desde que se instaló).
+  if (await autostart.enabled().catch(() => false)) {
+    await writeLauncher().catch(() => undefined);
+    await autostart.enable().catch((error) => logger.warn('No se pudo actualizar el arranque al iniciar sesión', { event: 'autostart', error }));
+  }
 
   const { recovered } = await app.recoverInterrupted.execute();
   if (recovered.length) logger.warn(`Recuperados tras una parada a mitad de una operación: ${recovered.join(', ')}`, { event: 'recovered' });
-  const scheduler = reconcileScheduler(app, config, logger);
+  scheduler = reconcileScheduler(app, config, logger);
 
-  server.on('error', (error: NodeJS.ErrnoException) => fail(error.code === 'EADDRINUSE' ? `el puerto ${port} se ha ocupado al arrancar; vuelve a abrir Minigit.` : error.message));
-  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', (error: NodeJS.ErrnoException) =>
+      reject(new Error(error.code === 'EADDRINUSE' ? `el puerto ${port} se ha ocupado al arrancar; vuelve a abrir Minigit.` : error.message)),
+    );
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  server.on('error', (error) => logger.error('Error del servidor', { event: 'internal_error', error }));
   await writeRunning(dataDir, { port, pid: process.pid });
   logger.info(`Minigit de escritorio en http://127.0.0.1:${port} (datos en ${dataDir})`, { event: 'started', port, dataDir });
   scheduler.start();
@@ -245,8 +315,6 @@ async function main(): Promise<void> {
   });
   if (!background) await openWindow().catch((error) => logger.error('No se pudo abrir el navegador', { event: 'desktop_open', error }));
 
-  process.once('SIGINT', () => stop(0));
-  process.once('SIGTERM', () => stop(0));
   process.on('unhandledRejection', (error) => logger.error('Promesa rechazada sin tratar', { event: 'internal_error', error }));
   process.on('uncaughtException', (error) => {
     logger.error('Error inesperado: Minigit se cierra', { event: 'internal_error', error });
