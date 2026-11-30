@@ -125,3 +125,4 @@ Objetivo: que Minigit haga todo lo que hace GitHub Swap y más. Decisiones: lo q
 11. Este equipo: estado de cada proyecto (cambios sin subir, por delante o por detrás), pull, commit y push, descartar cambios, ignorar archivos.
 12. Este equipo: claves SSH e identidad de git (nombre y email) por cuenta y por carpeta.
 13. Ajustes: conectores y su estado, avisos por correo, puesta al día, token de acceso, información del servidor.
+14. Compartir un repositorio: enlaces con caducidad, de solo lectura o de lectura y escritura, para clonar el espejo y verlo en la web sin cuenta en ninguna plataforma (revocables, con registro de uso); e invitar a una persona en todas las plataformas a la vez.
