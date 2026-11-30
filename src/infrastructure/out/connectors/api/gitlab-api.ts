@@ -89,6 +89,11 @@ export class GitlabApi implements PlatformApiClient {
     await rest(this.#options, 'DELETE', `/projects/${project}/members/${encode(String(member['id']))}`);
   }
 
+  // Añade una clave SSH pública a la cuenta del token (POST /user/keys en las tres).
+  async addSshKey(title: string, key: string): Promise<void> {
+    await rest(this.#options, 'POST', '/user/keys', { title, key });
+  }
+
   async cancelInvitation(): Promise<void> {
     throw new ApiError(0, 'GitLab da acceso directamente a los usuarios: no hay invitación que cancelar.');
   }

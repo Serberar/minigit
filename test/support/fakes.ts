@@ -27,6 +27,8 @@ import { RepositorySettingsUseCase } from '../../src/application/use-cases/repos
 import { CollaboratorsUseCase } from '../../src/application/use-cases/collaborators.ts';
 import { IssuesUseCase } from '../../src/application/use-cases/issues.ts';
 import { LocalProjectsUseCase } from '../../src/application/use-cases/local-projects.ts';
+import { LocalIdentityUseCase } from '../../src/application/use-cases/local-identity.ts';
+import type { GitIdentity, LocalIdentityStore, SshKey } from '../../src/application/ports/out/local-identity.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
@@ -250,6 +252,10 @@ export class FakePlatformApi implements PlatformApi {
   async removeCollaborator(platform: string, _remote: string, login: string) {
     this.calls.push(`remove:${platform}:${login}`);
     if (!this.people[platform]?.delete(login)) throw new Error(`${login} no tiene acceso`);
+  }
+  async addSshKey(platform: string, title: string, key: string) {
+    this.calls.push(`ssh-key:${platform}:${title}:${key}`);
+    if (this.failing.has(platform)) throw new Error('el token no puede añadir claves');
   }
   async cancelInvitation(platform: string, _remote: string, id: string) {
     this.calls.push(`cancel:${platform}:${id}`);
@@ -544,6 +550,55 @@ export class MemoryWorkspace implements LocalWorkspace {
   }
 }
 
+// Identidades y claves en memoria.
+export class MemoryIdentityStore implements LocalIdentityStore {
+  global: GitIdentity = { name: 'Ana', email: 'ana@x' };
+  readonly folders = new Map<string, GitIdentity>();
+  readonly own = new Map<string, GitIdentity>();
+  readonly keys: SshKey[] = [];
+  readonly existing = new Set(['/casa', '/casa/trabajo', '/disco']);
+  async globalIdentity() {
+    return this.global;
+  }
+  async setGlobalIdentity(identity: GitIdentity) {
+    this.global = identity;
+  }
+  async folderIdentities() {
+    return [...this.folders].map(([folder, i]) => ({ folder, ...i }));
+  }
+  async setFolderIdentity(folder: string, identity: GitIdentity) {
+    if (!this.existing.has(folder)) throw new Error(`No existe la carpeta ${folder}.`);
+    this.folders.set(folder, identity);
+  }
+  async removeFolderIdentity(folder: string) {
+    if (!this.folders.delete(folder)) throw new Error(`No hay una identidad para ${folder}.`);
+  }
+  async projectIdentity(dir: string) {
+    return this.own.get(dir) ?? { name: '', email: '' };
+  }
+  async setProjectIdentity(dir: string, identity: GitIdentity) {
+    this.own.set(dir, identity);
+  }
+  async sshKeys() {
+    return this.keys;
+  }
+  async createSshKey(alias: string, host: string, comment: string) {
+    if (this.keys.some((k) => k.alias === alias)) throw new Error(`Ya hay un alias ${alias}.`);
+    const key = { alias, host, keyFile: `/casa/.ssh/id_ed25519_minigit_${alias}`, publicKey: `ssh-ed25519 AAAA${alias} ${comment}` };
+    this.keys.push(key);
+    return key;
+  }
+  async removeSshKey(alias: string) {
+    const i = this.keys.findIndex((k) => k.alias === alias);
+    if (i < 0) throw new Error(`No hay una clave con el alias ${alias}.`);
+    this.keys.splice(i, 1);
+  }
+  async testSshKey(alias: string) {
+    if (!this.keys.some((k) => k.alias === alias)) throw new Error(`No hay una clave con el alias ${alias}.`);
+    return { ok: alias !== 'mala', message: alias === 'mala' ? 'Permission denied (publickey).' : 'Hi ana! You have successfully authenticated.' };
+  }
+}
+
 export class FixedClock implements Clock {
   current = new Date('2026-01-01T10:00:00Z');
   now() {
@@ -590,6 +645,8 @@ export function createTestApp() {
   const migrateMirror = new MigrateMirrorUseCase(sync);
   const activity = new MemoryActivityLog();
   const workspace = new MemoryWorkspace();
+  const identity = new MemoryIdentityStore();
+  const localProjects = new LocalProjectsUseCase({ enabled: true, workspace, catalog, repositories, connectors, clock, roots: ['/disco'] });
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -616,7 +673,8 @@ export function createTestApp() {
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
-    localProjects: new LocalProjectsUseCase({ enabled: true, workspace, catalog, repositories, connectors, clock, roots: ['/disco'] }),
+    localProjects,
+    localIdentity: new LocalIdentityUseCase({ enabled: true, store: identity, workspace, projects: localProjects, connectors, api, machine: 'portátil' }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
@@ -626,5 +684,5 @@ export function createTestApp() {
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   const app = withActivity(raw, activity, clock, connectors);
-  return { app, activity, workspace, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
+  return { app, activity, workspace, identity, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }

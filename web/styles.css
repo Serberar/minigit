@@ -902,3 +902,6 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--r
 .remote-badges a.badge { text-decoration: none; }
 .path { overflow-wrap: anywhere; }
 h2 code { font-size: .55em; vertical-align: middle; }
+.people-list.keys li { align-items: flex-start; }
+.key-text { display: block; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); font-size: 12px; overflow-wrap: anywhere; white-space: normal; }
+.people-list .grow { min-width: 0; overflow-wrap: anywhere; }

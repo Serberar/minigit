@@ -19,7 +19,8 @@ export async function computerPage(_params, view) {
     view.innerHTML = `
       <div class="intro">
         <div><h2>Este equipo</h2><p>Los proyectos git de este ordenador y a qué apunta cada uno. Se busca en: ${data.roots.map((r) => `<code>${esc(r)}</code>`).join(' ')}</p></div>
-        <button class="primary" id="scan" ${scanning ? 'disabled' : ''}>${scanning ? 'Buscando…' : data.status === 'idle' ? 'Buscar proyectos' : 'Buscar de nuevo'}</button>
+        <div class="actions"><a class="button" href="#/equipo/identidad">Identidad y claves SSH</a>
+        <button class="primary" id="scan" ${scanning ? 'disabled' : ''}>${scanning ? 'Buscando…' : data.status === 'idle' ? 'Buscar proyectos' : 'Buscar de nuevo'}</button></div>
       </div>
       ${
         scanning

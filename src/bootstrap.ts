@@ -22,6 +22,9 @@ import { CollaboratorsUseCase } from './application/use-cases/collaborators.ts';
 import { IssuesUseCase } from './application/use-cases/issues.ts';
 import { LocalProjectsUseCase } from './application/use-cases/local-projects.ts';
 import { GitLocalWorkspace } from './infrastructure/out/git/local-workspace.ts';
+import { LocalIdentityUseCase } from './application/use-cases/local-identity.ts';
+import { GitLocalIdentity, type GitLocalIdentityOptions } from './infrastructure/out/git/local-identity.ts';
+import { hostname } from 'node:os';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
@@ -71,6 +74,8 @@ export interface MinigitParts {
   readonly gitProtocols?: readonly string[];
   // Registro. Por defecto, el del formato y nivel de la configuración.
   readonly logger?: Logger;
+  // Dónde están la carpeta del usuario, ~/.ssh y la configuración global de git. Por defecto, los del sistema.
+  readonly localIdentity?: GitLocalIdentityOptions;
 }
 
 // Raíz de composición: el único sitio que conoce a la vez casos de uso, conectores y adaptadores.
@@ -155,6 +160,17 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
   const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
   const createMirror = new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror, configureWebhooks, baseUrl });
   const migrateMirror = new MigrateMirrorUseCase(sync);
+  const local = isLoopback(config.host);
+  const workspace = new GitLocalWorkspace();
+  const localProjects = new LocalProjectsUseCase({
+    enabled: local,
+    workspace,
+    catalog,
+    repositories,
+    connectors,
+    clock,
+    roots: config.localRoots.length ? config.localRoots : null,
+  });
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -181,15 +197,8 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
-    localProjects: new LocalProjectsUseCase({
-      enabled: isLoopback(config.host),
-      workspace: new GitLocalWorkspace(),
-      catalog,
-      repositories,
-      connectors,
-      clock,
-      roots: config.localRoots.length ? config.localRoots : null,
-    }),
+    localProjects,
+    localIdentity: new LocalIdentityUseCase({ enabled: local, store: new GitLocalIdentity(parts.localIdentity), workspace, projects: localProjects, connectors, api: connectors, machine: hostname() }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),

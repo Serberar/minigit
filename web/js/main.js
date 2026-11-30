@@ -7,6 +7,7 @@ import { accountRepositoriesPage, accountsPage } from './views/accounts.js';
 import { activityPage } from './views/activity.js';
 import { computerPage } from './views/computer.js';
 import { projectPage } from './views/project.js';
+import { identityPage } from './views/identity.js';
 import { mirrorPage } from './views/mirror.js';
 import { panelPage } from './views/panel.js';
 import { mirrorsPage, newMirror } from './views/mirrors.js';
@@ -24,6 +25,7 @@ route('/cuentas/:platform', 'cuentas', accountRepositoriesPage);
 route('/actividad', 'actividad', activityPage);
 route('/equipo', 'equipo', computerPage);
 route('/equipo/proyecto', 'equipo', projectPage);
+route('/equipo/identidad', 'equipo', identityPage);
 route('/ajustes', 'ajustes', settingsPage);
 
 /* ---------- Sesión ---------- */

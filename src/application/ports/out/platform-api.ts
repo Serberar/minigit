@@ -121,6 +121,8 @@ export interface PlatformApi {
   addCollaborator(platform: string, remote: string, login: string, permission: Permission): Promise<'added' | 'invited'>;
   removeCollaborator(platform: string, remote: string, login: string): Promise<void>;
   cancelInvitation(platform: string, remote: string, id: string): Promise<void>;
+  // Añade una clave SSH pública a la cuenta.
+  addSshKey(platform: string, title: string, key: string): Promise<void>;
   // Issues (sin pull requests) abiertas o cerradas, las más recientes primero.
   issues(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]>;
   createIssue(platform: string, remote: string, issue: { title: string; body: string }): Promise<IssueSummary>;

@@ -355,6 +355,18 @@ describe('clientes de las API de las plataformas', () => {
   });
 
   // Issues y pull requests.
+  describe('claves SSH', () => {
+    it('las tres añaden la clave pública a la cuenta con POST /user/keys', async () => {
+      routes = { 'POST /user/keys': [201, { id: 1 }] };
+      for (const api of [new GithubApi({ base, token: 't' }), new GitlabApi({ base, token: 't' }), new ForgejoApi({ base, token: 't' })]) {
+        await api.addSshKey('Minigit (trabajo)', 'ssh-ed25519 AAAA yo@example.invalid');
+        assert.deepEqual(seen.at(-1)!.body, { title: 'Minigit (trabajo)', key: 'ssh-ed25519 AAAA yo@example.invalid' });
+      }
+      routes = { 'POST /user/keys': [422, { message: 'key is already in use' }] };
+      await assert.rejects(new GithubApi({ base, token: 't' }).addSshKey('x', 'ssh-ed25519 AAAA'), /already in use/);
+    });
+  });
+
   describe('issues y pull requests', () => {
     it('GitHub: quita las pull requests del listado de issues; cerrar como completada; fusionadas', async () => {
       routes = {

@@ -83,6 +83,10 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
     return this.#api(platform).removeCollaborator(remote, login);
   }
 
+  addSshKey(platform: string, title: string, key: string): Promise<void> {
+    return this.#api(platform).addSshKey(title, key);
+  }
+
   cancelInvitation(platform: string, remote: string, id: string): Promise<void> {
     return this.#api(platform).cancelInvitation(remote, id);
   }

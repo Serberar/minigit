@@ -44,6 +44,7 @@ const repoDir = (platform: string, owner: string, name: string) => path.join(tmp
 const settingsStore = new Map<string, any>();
 const people = new Map<string, Set<string>>();
 const issueStore = new Map<string, any[]>();
+const uploadedKeys: string[] = [];
 const apiFor = (platform: string) => ({
   account: async () => ({ login: 'ana', name: 'Ana García' }),
   issues: async (_remote: string, state: string) => (issueStore.get(platform) ?? []).filter((i) => i.state === state),
@@ -70,6 +71,7 @@ const apiFor = (platform: string) => ({
   },
   removeCollaborator: async (_remote: string, login: string) => void people.get(platform)?.delete(login),
   cancelInvitation: async () => undefined,
+  addSshKey: async (title: string, key: string) => void uploadedKeys.push(`${platform}:${title}:${key.split(' ')[0]}`),
   repositorySettings: async (remote: string) =>
     settingsStore.get(remote) ?? { name: path.basename(remote, '.git'), fullName: `ana/${path.basename(remote, '.git')}`, private: true, description: 'Proyecto de ejemplo', archived: false, defaultBranch: 'main', webUrl: '', remote },
   updateRepository: async (remote: string, patch: Record<string, unknown>) => {
@@ -115,6 +117,7 @@ const minigit = createMinigit({
   config,
   secrets,
   gitProtocols: ['file'],
+  localIdentity: { home: path.join(tmp, 'casa') },
   logger: createLogger({ format: 'text', level: 'error', write: () => undefined }),
   connectors: [new ApiConnector('github', 'GitHub'), new ApiConnector('gitlab', 'GitLab'), new LocalConnector('forgejo', 'Forgejo')],
 });
@@ -397,6 +400,33 @@ for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('
 await settle();
 const pushedSubject = (await git(repo, 'log', '-1', '--format=%s', 'refs/heads/main')).stdout.trim();
 if (pushedSubject !== 'Cambio desde Minigit') problems.push(`el commit no llegó a Minigit (${pushedSubject})`);
+// Identidad propia del proyecto, desde su página.
+const localEmail = async (dir: string) => (await git(dir, 'config', 'user.email')).stdout.trim();
+await evaluate(`(() => { const f = document.querySelector('#identity-form'); f.email.value = 'ana@proyecto.example'; f.requestSubmit(); })()`);
+for (let i = 0; i < 30 && (await localEmail(clonePath)) !== 'ana@proyecto.example'; i++) await sleep(200);
+if ((await localEmail(clonePath)) !== 'ana@proyecto.example') problems.push('no se guardó la identidad del proyecto');
+// Identidad y claves SSH: una carpeta con su identidad y una clave nueva subida a GitHub.
+await open('#/equipo/identidad');
+await evaluate(`document.querySelector('[data-act="add-folder"]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await evaluate(`(() => { const f = document.querySelector('#modal form'); f.folder.value = ${JSON.stringify(path.join(tmp, 'equipo'))}; f.email.value = 'ana@equipo.example'; f.requestSubmit(); })()`);
+const docs = path.join(tmp, 'equipo', 'documentacion');
+for (let i = 0; i < 30 && (await localEmail(docs)) !== 'ana@equipo.example'; i++) await sleep(200);
+if ((await localEmail(docs)) !== 'ana@equipo.example') problems.push('la identidad de la carpeta no llega a sus proyectos');
+await settle();
+await evaluate(`document.querySelector('[data-act="new-key"]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await shot('45-nueva-clave');
+await evaluate(`(() => { const f = document.querySelector('#modal form'); f.alias.value = 'trabajo'; f.host.value = 'github.example'; f.requestSubmit(); })()`);
+for (let i = 0; i < 50 && !(await evaluate(`!!document.querySelector('[data-upload="trabajo"]')`)); i++) await sleep(200);
+if (!existsSync(path.join(tmp, 'casa', '.ssh', 'id_ed25519_minigit_trabajo.pub'))) problems.push('no se creó la clave SSH');
+await evaluate(`document.querySelector('[data-upload="trabajo"]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+for (let i = 0; i < 30 && !uploadedKeys.length; i++) await sleep(200);
+if (!uploadedKeys.some((k) => k.startsWith('github:Minigit trabajo') && k.endsWith(':ssh-ed25519'))) problems.push(`la clave no se subió: ${JSON.stringify(uploadedKeys)}`);
+await settle();
+await shot('44-identidad');
 // Actividad: lo hecho en el navegador aparece, y el filtro por tipo funciona.
 await open('#/actividad?espejo=proyecto-antiguo');
 await shot('40-actividad');

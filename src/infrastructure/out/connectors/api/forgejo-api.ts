@@ -83,6 +83,11 @@ export class ForgejoApi implements PlatformApiClient {
     await rest(this.#options, 'DELETE', `${this.#repo(remote)}/collaborators/${encode(login)}`);
   }
 
+  // Añade una clave SSH pública a la cuenta del token (POST /user/keys en las tres).
+  async addSshKey(title: string, key: string): Promise<void> {
+    await rest(this.#options, 'POST', '/user/keys', { title, key });
+  }
+
   async cancelInvitation(): Promise<void> {
     throw new ApiError(0, 'Forgejo no usa invitaciones: el acceso se da directamente.');
   }

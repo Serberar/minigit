@@ -726,6 +726,55 @@ export interface LocalProjects {
   publish(input: { path: string; message: string }): Promise<ProjectStatusView>;
 }
 
+export interface IdentityView {
+  readonly name: string;
+  readonly email: string;
+}
+
+export interface SshKeyView {
+  readonly alias: string;
+  // Servidor (con puerto si no es el 22).
+  readonly host: string;
+  readonly keyFile: string;
+  readonly publicKey: string | null;
+  // Cómo se escribe la dirección de un repositorio con esta clave.
+  readonly cloneExample: string;
+}
+
+export interface LocalIdentityView {
+  readonly global: IdentityView;
+  readonly folders: readonly (IdentityView & { readonly folder: string })[];
+  readonly keys: readonly SshKeyView[];
+  // Plataformas a las que se puede subir una clave (con su servidor, para proponerlo al crearla).
+  readonly platforms: readonly { readonly platform: string; readonly label: string; readonly host: string; readonly canUpload: boolean }[];
+}
+
+export interface ProjectIdentityView {
+  readonly path: string;
+  // La propia del proyecto (campos vacíos: la hereda).
+  readonly own: IdentityView;
+  // La que usa git de verdad en esa carpeta.
+  readonly effective: IdentityView;
+}
+
+// Con qué nombre y correo se hacen los commits, y con qué clave SSH se conecta a cada cuenta (solo con Minigit en local).
+export interface LocalIdentity {
+  get(): Promise<LocalIdentityView>;
+  setGlobal(input: { name: string; email: string }): Promise<LocalIdentityView>;
+  // Todo lo que haya dentro de esa carpeta usa esa identidad.
+  setFolder(input: { folder: string; name: string; email: string }): Promise<LocalIdentityView>;
+  removeFolder(input: { folder: string }): Promise<LocalIdentityView>;
+  project(input: { path: string }): Promise<ProjectIdentityView>;
+  // Campos vacíos: vuelve a heredar.
+  setProject(input: { path: string; name: string; email: string }): Promise<ProjectIdentityView>;
+  createKey(input: { alias: string; host: string; email: string }): Promise<LocalIdentityView>;
+  // Sube la clave pública a la cuenta de esa plataforma.
+  uploadKey(input: { alias: string; platform: string }): Promise<{ platform: string; label: string }>;
+  testKey(input: { alias: string }): Promise<{ ok: boolean; message: string }>;
+  // Quita el alias (los archivos de la clave se quedan en el disco).
+  removeKey(input: { alias: string }): Promise<LocalIdentityView>;
+}
+
 export interface Minigit {
   readonly listConnectors: ListConnectors;
   readonly registerMirror: RegisterMirror;
@@ -743,6 +792,7 @@ export interface Minigit {
   readonly issues: Issues;
   readonly listActivity: ListActivity;
   readonly localProjects: LocalProjects;
+  readonly localIdentity: LocalIdentity;
   readonly previewResolution: PreviewResolution;
   readonly resolveDivergence: ResolveDivergence;
   readonly previewRefDeletion: PreviewRefDeletion;

@@ -199,6 +199,35 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
           return sendJson(res, 200, await p.publish({ path, message: typeof body['message'] === 'string' ? body['message'] : '' }));
       }
     }
+    // Identidad de git y claves SSH: GET /api/local/identity; POST /api/local/identity/<acción> con sus campos.
+    if (name === 'identity') {
+      const id = app.localIdentity;
+      if (action === undefined && method === 'GET') return sendJson(res, 200, await id.get());
+      if (method !== 'POST' || action === undefined) throw new HttpError(405, 'Método no permitido.');
+      const body = await readJson(req);
+      const opt = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : '');
+      switch (action) {
+        case 'global':
+          return sendJson(res, 200, await id.setGlobal({ name: opt('name'), email: opt('email') }));
+        case 'folder':
+          return sendJson(res, 200, await id.setFolder({ folder: field(body, 'folder'), name: opt('name'), email: opt('email') }));
+        case 'remove-folder':
+          return sendJson(res, 200, await id.removeFolder({ folder: field(body, 'folder') }));
+        case 'project':
+          return sendJson(res, 200, await id.project({ path: field(body, 'path') }));
+        case 'set-project':
+          return sendJson(res, 200, await id.setProject({ path: field(body, 'path'), name: opt('name'), email: opt('email') }));
+        case 'key':
+          return sendJson(res, 201, await id.createKey({ alias: field(body, 'alias'), host: field(body, 'host'), email: field(body, 'email') }));
+        case 'upload-key':
+          return sendJson(res, 200, await id.uploadKey({ alias: field(body, 'alias'), platform: field(body, 'platform') }));
+        case 'test-key':
+          return sendJson(res, 200, await id.testKey({ alias: field(body, 'alias') }));
+        case 'remove-key':
+          return sendJson(res, 200, await id.removeKey({ alias: field(body, 'alias') }));
+      }
+      throw new HttpError(404, 'Ruta no encontrada.');
+    }
     if (name === 'connect' && action === undefined && method === 'POST') {
       const body = await readJson(req);
       return sendJson(res, 200, await app.localProjects.connect({ path: field(body, 'path'), mirror: field(body, 'mirror'), mode: field(body, 'mode') }));
