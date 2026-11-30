@@ -1,3 +1,4 @@
+import type { RepositoryBrowser } from '../../src/application/ports/out/repository-browser.ts';
 import { KeyedLock } from '../../src/application/keyed-lock.ts';
 import type { Minigit } from '../../src/application/ports/in/minigit.ts';
 import type { Clock } from '../../src/application/ports/out/clock.ts';
@@ -19,6 +20,7 @@ import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-w
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/application/use-cases/resolve-divergence.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/application/use-cases/delete-ref.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
+import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
 import { PlatformPuller } from '../../src/application/platform-puller.ts';
 import { ListConnectorsUseCase } from '../../src/application/use-cases/list-connectors.ts';
@@ -332,6 +334,46 @@ export class FakeTester {
   }
 }
 
+// Repositorio de prueba para el explorador: una rama main con un commit, un README y una carpeta src.
+export class MemoryBrowser implements RepositoryBrowser {
+  readonly calls: string[] = [];
+  async refs() {
+    return [{ name: 'main', kind: 'branch' as const, commit: commitSha(SHA_A), date: '2026-01-01T00:00:00Z', subject: 'inicio', author: 'Ana' }];
+  }
+  async resolve(_name: string, ref: string) {
+    this.calls.push(`resolve:${ref}`);
+    return ref === 'main' || SHA_A.startsWith(ref) ? commitSha(SHA_A) : null;
+  }
+  async log(_name: string, _commit: string, options: { skip: number; limit: number; path: string }) {
+    this.calls.push(`log:${options.skip}:${options.limit}:${options.path}`);
+    return { commits: [{ sha: commitSha(SHA_A), subject: 'inicio', author: 'Ana', date: '2026-01-01T00:00:00Z' }], more: false };
+  }
+  async commit(_name: string, sha: string) {
+    if (sha !== SHA_A) return null;
+    return {
+      info: { sha: commitSha(SHA_A), parents: [], author: 'Ana', email: 'ana@x', date: 'd', committer: 'Ana', committedAt: 'd', message: 'inicio' },
+      files: [{ path: 'README.md', oldPath: null, status: 'A' as const, additions: 1, deletions: 0 }],
+      patch: 'diff --git a/README.md b/README.md',
+      truncated: false,
+    };
+  }
+  async tree(_name: string, _commit: string, dir: string) {
+    this.calls.push(`tree:${dir}`);
+    if (dir === '') return [{ name: 'src', path: 'src', type: 'tree' as const, size: null }, { name: 'README.md', path: 'README.md', type: 'blob' as const, size: 6 }];
+    if (dir === 'src') return [{ name: 'app.ts', path: 'src/app.ts', type: 'blob' as const, size: 3 }];
+    return null;
+  }
+  async blob(_name: string, _commit: string, file: string) {
+    this.calls.push(`blob:${file}`);
+    if (file === 'README.md') return { size: 6, binary: false, text: '# Hola', truncated: false, lfs: null };
+    if (file === 'src/app.ts') return { size: 3, binary: false, text: 'x()', truncated: false, lfs: null };
+    return null;
+  }
+  async raw(_name: string, _commit: string, file: string) {
+    return file === 'README.md' ? { size: 6, data: (async function* () { yield new TextEncoder().encode('# Hola'); })() } : null;
+  }
+}
+
 export class FixedClock implements Clock {
   current = new Date('2026-01-01T10:00:00Z');
   now() {
@@ -373,6 +415,7 @@ export function createTestApp() {
   const tester = new FakeTester();
   const reconcile = new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller });
   const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
+  const browser = new MemoryBrowser();
   const app: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -398,6 +441,7 @@ export function createTestApp() {
     testNotifications: new TestNotificationsUseCase({ tester }),
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
+    explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
   };
-  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester };
+  return { app, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }

@@ -201,6 +201,8 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     throw new HttpError(405, 'Método no permitido.');
   }
   if (action === 'webhooks' && method === 'GET') return sendJson(res, 200, await app.getWebhooks.execute({ mirror: name }));
+  // Explorador del repositorio: solo lectura, con los datos en la consulta (?ref=&path=...).
+  if (method === 'GET' && action !== undefined && EXPLORE.has(action)) return explore(app, name, action, url.searchParams, res);
 
   if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
   switch (action) {
@@ -253,6 +255,52 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       return sendJson(res, 200, await app.configureWebhooks.execute({ mirror: name }));
     default:
       throw new HttpError(404, 'Ruta no encontrada.');
+  }
+}
+
+const EXPLORE = new Set(['refs', 'log', 'commit', 'tree', 'file', 'raw']);
+
+async function explore(app: Minigit, mirror: string, action: string, query: URLSearchParams, res: ServerResponse): Promise<void> {
+  const ref = query.get('ref') ?? undefined;
+  const path = query.get('path') ?? undefined;
+  const { explore: x } = app;
+  switch (action) {
+    case 'refs':
+      return sendJson(res, 200, await x.refs({ mirror }));
+    case 'log':
+      return sendJson(res, 200, await x.log({ mirror, ref, path, skip: Number(query.get('skip') ?? 0) }));
+    case 'commit':
+      return sendJson(res, 200, await x.commit({ mirror, sha: query.get('sha') ?? '' }));
+    case 'tree':
+      return sendJson(res, 200, await x.tree({ mirror, ref, path }));
+    case 'file':
+      return sendJson(res, 200, await x.file({ mirror, ref, path: path ?? '' }));
+    default: {
+      // Descarga: siempre como archivo adjunto y sin interpretar (un HTML del repositorio no se ejecuta aquí).
+      const file = await x.raw({ mirror, ref, path: path ?? '' });
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(file.size),
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      });
+      // Si el cliente se va a mitad, se deja de leer: al salir del bucle se cierra el flujo (y git termina).
+      let gone = false;
+      res.once('close', () => (gone = true));
+      for await (const chunk of file.data) {
+        if (gone) break;
+        if (!res.write(chunk)) {
+          await new Promise((resolve) => {
+            res.once('drain', resolve);
+            res.once('close', resolve);
+          });
+        }
+      }
+      if (!gone) res.end();
+      return;
+    }
   }
 }
 

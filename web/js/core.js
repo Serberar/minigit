@@ -11,6 +11,18 @@ export function esc(s) {
 export const short = (sha) => (sha ? String(sha).slice(0, 7) : '');
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+export function bytes(n) {
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toLocaleString('es-ES', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`;
+}
+
 export function when(iso) {
   return iso ? new Date(iso).toLocaleString('es-ES') : '';
 }

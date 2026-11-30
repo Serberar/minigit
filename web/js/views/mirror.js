@@ -20,13 +20,17 @@ import {
   when,
 } from '../core.js';
 import { go } from '../router.js';
+import { codeTab, commitsTab, tagsTab } from './explore.js';
 
 export const TABS = [
   { id: 'ramas', label: 'Ramas', render: branchesTab },
+  { id: 'codigo', label: 'Código', render: codeTab },
+  { id: 'commits', label: 'Commits', render: commitsTab },
+  { id: 'etiquetas', label: 'Etiquetas', render: tagsTab },
   { id: 'configuracion', label: 'Configuración', render: settingsTab },
 ];
 
-export async function mirrorPage({ name, tab = 'ramas' }, view) {
+export async function mirrorPage({ name, tab = 'ramas', arg, query = new URLSearchParams() }, view) {
   const active = TABS.find((t) => t.id === tab) ?? TABS[0];
   const m = await api('GET', mirrorPath(name));
   const outdated = m.branches.some((b) => b.outdated);
@@ -47,7 +51,7 @@ export async function mirrorPage({ name, tab = 'ramas' }, view) {
     </div>
     <div id="tab-body" role="tabpanel"></div>`;
 
-  const reload = () => mirrorPage({ name: m.name, tab: active.id }, view);
+  const reload = () => mirrorPage({ name: m.name, tab: active.id, arg, query }, view);
   view.onclick = (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
@@ -69,7 +73,7 @@ export async function mirrorPage({ name, tab = 'ramas' }, view) {
     e.preventDefault();
     handler(e.target, m, reload);
   };
-  await active.render(m, $('#tab-body', view), reload);
+  await active.render(m, $('#tab-body', view), reload, { query, arg });
 }
 
 /* ---------- Ramas ---------- */
@@ -78,7 +82,7 @@ function branchesTab(m, body) {
   body.innerHTML =
     m.branches.length === 0
       ? `${migrationCard(m)}${pushHelp(m)}`
-      : `<div class="repo-layout"><div class="col">${m.branches.map(branchCard).join('')}</div><div class="col">${pushHelp(m)}</div></div>`;
+      : `<div class="repo-layout"><div class="col">${m.branches.map((b) => branchCard(b, m.name)).join('')}</div><div class="col">${pushHelp(m)}</div></div>`;
 }
 
 function pushHelp(m) {
@@ -106,7 +110,7 @@ function migrationCard(m) {
     </div>`;
 }
 
-function branchCard(b) {
+function branchCard(b, mirrorName) {
   const base = b.base ? `<code class="sha">${short(b.base)}</code>` : '<span class="muted">ninguno todavía</span>';
   let pending = '';
   if (b.pending) {
@@ -140,7 +144,11 @@ function branchCard(b) {
       </div>
       ${pending}
       ${history}
-      <div class="actions spaced-top"><button class="danger subtle" data-action="delete-branch" data-branch="${esc(b.branch)}">Borrar rama</button></div>
+      <div class="actions spaced-top">
+        <a class="button small" href="#/espejos/${encodeURIComponent(mirrorName)}/codigo?ref=${encodeURIComponent(b.branch)}">Código</a>
+        <a class="button small" href="#/espejos/${encodeURIComponent(mirrorName)}/commits?ref=${encodeURIComponent(b.branch)}">Commits</a>
+        <button class="danger subtle" data-action="delete-branch" data-branch="${esc(b.branch)}">Borrar rama</button>
+      </div>
     </div>`;
 }
 
@@ -256,6 +264,9 @@ const actions = {
   },
   resolve(btn, m, reload) {
     void busy(btn, async () => openResolve(m, await api('POST', `${mirrorPath(m.name)}/resolution`, { branch: btn.dataset.branch }), reload));
+  },
+  'delete-tag-name'(btn, m, reload) {
+    void busy(btn, async () => openDeleteRef(m, await api('POST', `${mirrorPath(m.name)}/delete-preview`, { kind: 'tag', name: btn.dataset.tag }), reload));
   },
   'delete-branch'(btn, m, reload) {
     void busy(btn, async () => openDeleteRef(m, await api('POST', `${mirrorPath(m.name)}/delete-preview`, { kind: 'branch', name: btn.dataset.branch }), reload));

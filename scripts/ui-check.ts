@@ -73,12 +73,41 @@ for (const f of ['README.md', 'src/app.ts']) {
   await git(work, 'add', '.');
   await git(work, 'commit', '-q', '-m', `Añade ${f}`);
 }
+await writeFile(
+  path.join(work, 'README.md'),
+  [
+    '# Web principal',
+    '',
+    'Proyecto de **ejemplo** con `código en línea` y un [enlace a la guía](docs/guia.md).',
+    '',
+    '## Cómo empezar',
+    '',
+    '1. Clona el repositorio',
+    '2. Instala las dependencias',
+    '- [x] Tarea hecha',
+    '- [ ] Tarea pendiente',
+    '',
+    '> Una cita importante.',
+    '',
+    '```js',
+    'console.log("<script>alert(1)</script>");',
+    '```',
+    '',
+    '<script>alert("esto no se ejecuta")</script>',
+  ].join('\n'),
+);
+mkdirSync(path.join(work, 'docs'), { recursive: true });
+await writeFile(path.join(work, 'docs', 'guia.md'), '# Guía\n\nTexto de la guía.\n');
+await writeFile(path.join(work, 'src', 'app.ts'), 'export function saluda(nombre: string) {\n  return `Hola, ${nombre}`;\n}\n');
+await git(work, 'add', '.');
+await git(work, 'commit', '-q', '-m', 'Mejora el README y añade la guía');
+await git(work, 'tag', '-a', 'v1.0', '-m', 'Primera versión');
 await git(work, 'checkout', '-q', '-b', 'tema/nuevo-diseno');
 await writeFile(path.join(work, 'estilo.css'), 'body { color: red }\n');
 await git(work, 'add', '.');
 await git(work, 'commit', '-q', '-m', 'Prueba un estilo nuevo');
 const repo = path.join(tmp, 'data', 'repos', 'web-principal.git');
-await git(work, 'push', '-q', repo, 'main', 'tema/nuevo-diseno');
+await git(work, 'push', '-q', repo, 'main', 'tema/nuevo-diseno', 'v1.0');
 for (const b of ['main', 'tema/nuevo-diseno']) {
   const sha = (await git(repo, 'rev-parse', `refs/heads/${b}`)).stdout.trim();
   await app.pushChange.execute({ mirror: 'web-principal', branch: b, commit: sha });
@@ -173,10 +202,32 @@ const pages: [string, string][] = [
   ['04-espejo-vacio', '#/espejos/herramientas'],
   ['04b-espejo-pendiente', '#/espejos/documentacion'],
   ['05-ajustes', '#/ajustes'],
+  ['30-codigo', '#/espejos/web-principal/codigo'],
+  ['31-archivo', '#/espejos/web-principal/codigo?ref=main&path=src/app.ts&archivo=1'],
+  ['32-commits', '#/espejos/web-principal/commits'],
+  ['34-etiquetas', '#/espejos/web-principal/etiquetas'],
+  ['35-codigo-otra-rama', '#/espejos/web-principal/codigo?ref=tema/nuevo-diseno'],
 ];
 for (const [name, hash] of pages) {
   await open(hash);
   await shot(name);
+}
+// El README: el enlace relativo lleva al archivo, y su HTML se muestra como texto.
+await open('#/espejos/web-principal/codigo');
+const guide = await evaluate(`document.querySelector('.markdown a[href*="guia"]')?.getAttribute('href')`);
+if (guide !== '#/espejos/web-principal/codigo?ref=main&path=docs%2Fguia.md&archivo=1') problems.push(`enlace relativo del README: ${guide}`);
+if (await evaluate(`document.querySelectorAll('.markdown script').length`)) problems.push('el README ha metido un <script> en la página');
+if (!(await evaluate(`document.querySelector('.markdown').textContent.includes('<script>alert("esto no se ejecuta")</script>')`))) {
+  problems.push('el HTML del README no se muestra como texto');
+}
+// Detalle del primer commit de la lista.
+await open('#/espejos/web-principal/commits');
+const firstCommit = await evaluate(`document.querySelector('.commit-list a.commit-subject')?.getAttribute('href')`);
+if (!firstCommit) problems.push('la lista de commits está vacía');
+else {
+  await open(firstCommit);
+  await shot('33-commit');
+  if (!(await evaluate(`document.querySelectorAll('.diff-file').length > 0`))) problems.push('el detalle del commit no muestra archivos');
 }
 // Ventana de nuevo espejo con el atajo "n".
 await open('#/espejos');

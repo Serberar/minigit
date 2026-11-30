@@ -14,6 +14,7 @@ route('/', 'panel', panelPage);
 route('/espejos', 'espejos', mirrorsPage);
 route('/espejos/:name', 'espejos', mirrorPage);
 route('/espejos/:name/:tab', 'espejos', mirrorPage);
+route('/espejos/:name/:tab/:arg', 'espejos', mirrorPage);
 route('/ajustes', 'ajustes', settingsPage);
 
 /* ---------- Sesión ---------- */

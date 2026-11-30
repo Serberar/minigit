@@ -38,9 +38,10 @@ Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **comm
 
 ## Interfaz
 
-La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel, Espejos y Ajustes, y cada espejo su página con pestañas (Ramas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
+La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel, Espejos y Ajustes, y cada espejo su página con pestañas (Ramas, Código, Commits, Etiquetas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
 
 - **Panel:** cuántas ramas hay sincronizadas, pendientes, en divergencia o sin replicar; lo que necesita atención con su acción a mano (reintentar, resolver, replicar); los últimos movimientos de todos los espejos y la última puesta al día. Se actualiza solo cada 30 segundos.
+- **Explorador del repositorio** (lo que hay en Minigit): carpetas y archivos de cualquier rama, etiqueta o commit, con números de línea y su README con formato (los enlaces a otros archivos funcionan; el HTML del README nunca se ejecuta); la historia por páginas, también la de una ruta; el detalle de cada commit con sus archivos y sus diferencias; las etiquetas. Los archivos binarios y los de Git LFS se descargan; los muy grandes se muestran solo al principio.
 - Búsqueda de espejos por nombre o repositorio y filtro por estado (divergencias, pendientes, sincronizados).
 - Tema claro, oscuro o el del sistema (en Ajustes, o con la tecla `t`).
 - Atajos de teclado: `/` buscar, `g p` panel, `g e` espejos, `g a` ajustes, `n` nuevo espejo, `r` actualizar, `Esc` cerrar. La lista está en Ajustes.
@@ -303,6 +304,12 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | GET, POST, DELETE | `/api/session` | Ver, iniciar (`{ token }`) o cerrar la sesión de la interfaz |
 | GET | `/api/info` | Versión, si Minigit se ejecuta en este equipo, dirección pública y almacenamiento |
 | GET | `/api/overview` | Resumen para el panel: estados, lo que necesita atención, últimos movimientos, última puesta al día |
+| GET | `/api/mirrors/:name/refs` | Ramas y etiquetas del repositorio de Minigit, con la rama por defecto |
+| GET | `/api/mirrors/:name/log?ref=&path=&skip=` | Historia (30 commits por página; `ref` rama, etiqueta o commit) |
+| GET | `/api/mirrors/:name/commit?sha=` | Un commit: datos, archivos cambiados y diferencias |
+| GET | `/api/mirrors/:name/tree?ref=&path=` | Una carpeta, con su README |
+| GET | `/api/mirrors/:name/file?ref=&path=` | Un archivo (texto hasta 1 MB, binario o de Git LFS) |
+| GET | `/api/mirrors/:name/raw?ref=&path=` | Descarga un archivo tal cual (los de Git LFS, con su contenido) |
 | GET | `/api/connectors` | Conectores disponibles y si tienen credenciales |
 | GET | `/api/mirrors` | Lista los espejos con el estado de cada rama |
 | POST | `/api/mirrors` | Crea un espejo: `{ name, targets: [{ platform, remote }] }`, o creando los repositorios: `{ name, create: { private, description?, platforms: [{ platform, owner? }] } }` |

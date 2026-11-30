@@ -63,6 +63,9 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/sqlite.test.ts](test/infrastructure/sqlite.test.ts) | El mismo contrato para los almacenes JSON y SQLite (orden, lectura, borrado, 100 guardados a la vez); SQLite: datos al reabrir, fila dañada, esquema más nuevo; paso desde JSON: de una vez, `.migrado` intactos, sin repetir, parada a medias, JSON dañado sin tocar nada |
 | [test/infrastructure/web.test.ts](test/infrastructure/web.test.ts) | Interfaz servida: tipos, sin caché, CSP; todos los módulos importados existen y no sobra ninguno; nada fuera de la interfaz (rutas raras, .ts, mayúsculas); `/api/info` solo con sesión; ninguna plataforma nombrada en la interfaz |
 | [test/application/overview.test.ts](test/application/overview.test.ts) | Resumen del panel: todo a cero, cuenta de estados, orden de lo que necesita atención (divergencias primero) con plataformas y desde cuándo, últimos movimientos del más reciente al más antiguo, ramas sin replicar, última puesta al día |
+| [test/application/explore.test.ts](test/application/explore.test.ts) | Explorador con dobles: rama por defecto, README, páginas y ruta, rutas que salen del repositorio o con caracteres raros y ramas con forma de opción rechazadas sin llegar a git, lo que no existe |
+| [test/infrastructure/explore-e2e.test.ts](test/infrastructure/explore-e2e.test.ts) | Explorador con git real y la API: etiquetas anotadas, historia por rama, ruta y página, commits con renombrados, binarios, el primero y fusiones, carpetas con README (también LEEME), texto, binario, grande y Git LFS, descarga como adjunto, errores 400/404 |
+| [test/infrastructure/markdown.test.ts](test/infrastructure/markdown.test.ts) | Markdown de los README: formato, ningún HTML ni enlace peligroso (javascript:, data:, atributos), enlaces relativos |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -94,6 +97,7 @@ Scripts que atacan un Minigit real en local (sin red: las plataformas son reposi
 | 23-resolver-divergencias | Dos resoluciones a la vez con la misma confirmación, push a Minigit y a la plataforma durante la resolución, `keep` como `__proto__`, confirmaciones enormes (`ROUNDS`) | 0 resoluciones dobles, 0 commits aceptados perdidos, 0 respuestas 5xx |
 | 24-borrar-ramas-y-etiquetas | Dos borrados a la vez, push a Minigit y a la plataforma durante el borrado, una vuelta de consulta de plataformas después, la rama por defecto, nombres raros (`ROUNDS`) | 0 borrados dobles, 0 commits perdidos, 0 ramas que reaparecen, `main` intacta, 0 respuestas 5xx |
 | 25-servidor-lfs | 20 subidas simultáneas del mismo objeto con descargas a la vez, subidas cortadas, contenido falso, objetos demasiado grandes (con y sin `Content-Length`), rutas raras, lotes de 1001 objetos, JSON muy anidado | Ningún objeto corrupto ni a medias, 0 temporales, 422/413/404, 0 respuestas 5xx |
+| 26-explorador | Rutas para salir del repositorio (codificadas, absolutas, de Windows), ramas y commits con forma de opción, un enlace simbólico a los secretos, un commit de 120.000 líneas, paginación absurda, 30 descargas cortadas, 60 peticiones a la vez | Ninguna 200 fuera del repositorio, el enlace se ve como texto, diferencias cortadas, 0 procesos git colgados, 0 secretos, 0 respuestas 5xx |
 | 17-fuzzer | Peticiones aleatorias a toda la API con operaciones git reales (`N`, `SEED`) | 0 respuestas 5xx, 0 errores internos |
 | 18-concurrencia-e-invariantes | 8 trabajadores en paralelo con push reales, migraciones, reintentos, etiquetas y sincronizaciones (`OPS`, `SEED`) | 0 errores; ninguna rama "sincronizada" distinta en las plataformas; ninguna falsa alarma |
 
@@ -117,7 +121,7 @@ Objetivo: que Minigit haga todo lo que hace GitHub Swap y más. Decisiones: lo q
 
 1. Hecho. Interfaz nueva: navegación (Panel, Espejos, Cuentas, Este equipo, Actividad, Ajustes), estilo de GitHub Swap, modo oscuro, búsqueda y filtros, accesible con teclado.
 2. Hecho. Panel: resumen de todos los espejos (sincronizados, pendientes, divergencias), última puesta al día, avisos.
-3. Explorador del repositorio de cada espejo: ramas, etiquetas, commits por rama, detalle de un commit con sus cambios, archivos y README.
+3. Hecho. Explorador del repositorio de cada espejo: ramas, etiquetas, commits por rama, detalle de un commit con sus cambios, archivos y README.
 4. Cuentas: cada conector con su estado, sus repositorios por la API y "convertir en espejo" un repositorio que ya existe (crea los demás y hace la primera migración).
 5. Ajustes del repositorio en todas las plataformas: visibilidad, descripción, nombre, archivar, rama por defecto.
 6. Colaboradores por plataforma: ver, invitar, quitar, cancelar invitaciones.

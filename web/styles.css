@@ -814,3 +814,60 @@ a.button {
   white-space: nowrap;
 }
 a.button:hover { border-color: var(--border-strong); background: var(--surface-2); }
+
+/* ---------- Explorador ---------- */
+
+.code-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 14px; }
+.ref-picker { margin: 0; font-weight: 400; }
+.ref-picker select { margin-top: 2px; min-width: 180px; }
+.path-crumbs { flex: 1; min-width: 200px; padding-bottom: 8px; overflow-wrap: anywhere; }
+.path-crumbs a { text-decoration: none; }
+.card.flush { padding: 0; overflow: hidden; }
+.pad { padding: 12px 16px; margin: 0; }
+.files-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.files-table td { padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.files-table tr:last-child td { border-bottom: none; }
+.files-table tr:hover td { background: var(--surface-2); }
+.files-table a { color: var(--text); text-decoration: none; }
+.files-table a:hover { color: var(--accent); text-decoration: underline; }
+.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.readme { margin-top: 18px; }
+.readme-title { margin-bottom: 8px; }
+.markdown { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+.markdown h2, .markdown h3, .markdown h4 { margin: 1.2em 0 .5em; }
+.markdown h2 { font-size: 22px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.markdown :first-child { margin-top: 0; }
+.markdown code { font-size: 13px; }
+.markdown blockquote { margin: 0 0 1em; padding: 0 14px; border-left: 3px solid var(--border-strong); color: var(--muted); }
+.markdown li.task { list-style: none; margin-left: -18px; }
+.markdown hr { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
+.code-block { margin: 0 0 1em; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; overflow: auto; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; }
+.file-view .file-head, .diff-file .file-head { display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }
+.file-view .markdown { padding: 16px 20px; }
+.code-lines { width: 100%; border-collapse: collapse; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; }
+.code-lines td { padding: 0 12px; vertical-align: top; }
+.code-lines .ln { width: 1%; text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--border); }
+.code-lines pre, .diff pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.code-lines tr:target td { background: var(--accent-soft); }
+.commit-list { list-style: none; margin: 0; padding: 0; }
+.commit-list li { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.commit-list li:last-child { border-bottom: none; }
+.commit-subject { color: var(--text); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.commit-subject:hover { color: var(--accent); }
+.commit-title { font-size: 19px; overflow-wrap: anywhere; }
+.commit-body { white-space: pre-wrap; font: 14px/1.6 inherit; color: var(--muted); margin: 0 0 12px; }
+a.button.small, button.small { padding: 4px 10px; font-size: 13px; }
+.add { color: var(--ok); font-weight: 600; }
+.del { color: var(--danger); font-weight: 600; }
+.diff-file { margin-bottom: 14px; }
+.diff-file > summary { cursor: pointer; list-style: none; }
+.diff-file > summary::-webkit-details-marker { display: none; }
+.diff { width: 100%; border-collapse: collapse; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; }
+.diff td { padding: 0 12px; }
+.diff tr.add td { background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.diff tr.del td { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.diff tr.hunk td { background: var(--accent-soft); color: var(--muted); }
+.diff tr.meta td { color: var(--muted); }
+.tabs { scrollbar-width: thin; }
+/* El texto de las diferencias va en el color normal: el fondo dice si se añadió o se quitó. */
+.diff tr.add, .diff tr.del { color: var(--text); font-weight: 400; }

@@ -17,6 +17,8 @@ import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.t
 import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from './application/use-cases/delete-ref.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
+import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
+import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
 import { ReconcileUseCase } from './application/use-cases/reconcile.ts';
 import { PlatformPuller } from './application/platform-puller.ts';
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from './application/use-cases/resolve-divergence.ts';
@@ -162,6 +164,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     testNotifications: new TestNotificationsUseCase({ tester: notifier }),
     reconcile,
     getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
+    explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
   };
   const auth = new HttpAuth({ apiToken: secrets.apiToken, hookToken: secrets.hookToken });
   const server = createHttpServer({

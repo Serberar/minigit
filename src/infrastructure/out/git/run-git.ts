@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
 export interface GitRun {
   readonly code: number;
@@ -68,4 +68,58 @@ export function runGit(args: readonly string[], options: GitRunOptions = {}): Pr
       },
     );
   });
+}
+
+export interface GitBytes {
+  readonly code: number;
+  readonly data: Buffer;
+  // La salida pasaba de `limit` y se cortó (git se para en ese momento).
+  readonly truncated: boolean;
+}
+
+// Como runGit, pero la salida en bytes y con un tope: para leer archivos del repositorio, que pueden ser
+// binarios o enormes. Pasado el tope se corta y se para git.
+export function runGitBytes(args: readonly string[], options: GitRunOptions & { readonly limit: number }): Promise<GitBytes> {
+  return new Promise((resolve) => {
+    const child = spawn('git', [...args], {
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+      env: gitEnv(options.env),
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let truncated = false;
+    const timer = setTimeout(() => child.kill(), options.timeoutMs ?? 120_000);
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (truncated) return;
+      const room = options.limit - size;
+      if (chunk.length > room) {
+        chunks.push(chunk.subarray(0, room));
+        size = options.limit;
+        truncated = true;
+        child.kill();
+        return;
+      }
+      chunks.push(chunk);
+      size += chunk.length;
+    });
+    child.on('error', () => undefined);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: truncated ? 0 : (code ?? 1), data: Buffer.concat(chunks), truncated });
+    });
+  });
+}
+
+// Salida de git como flujo de bytes (para descargar un archivo sin cargarlo entero en memoria).
+export function streamGit(args: readonly string[], options: GitRunOptions = {}): AsyncIterable<Uint8Array> {
+  const child = spawn('git', [...args], {
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    env: gitEnv(options.env),
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  child.on('error', () => undefined);
+  return child.stdout;
 }

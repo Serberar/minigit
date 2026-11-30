@@ -5,7 +5,7 @@ import { $, $$, errorBox } from './core.js';
 const routes = [];
 let leaving = null;
 
-// `pattern`: "/espejos/:name". `render(params, view)` pinta la página y puede devolver una función de salida.
+// `pattern`: "/espejos/:name". Los parámetros de la consulta llegan en params.query (URLSearchParams). `render(params, view)` pinta la página y puede devolver una función de salida.
 export function route(pattern, section, render) {
   const keys = [];
   const regex = new RegExp(
@@ -29,13 +29,15 @@ export function currentPath() {
 }
 
 export async function render() {
-  const path = location.hash.slice(1) || '/';
+  // La parte tras ? son parámetros de la página (rama, ruta...): no cuentan para elegirla.
+  const [path = '/', search = ''] = (location.hash.slice(1) || '/').split('?');
   const match = routes.map((r) => ({ r, m: r.regex.exec(path) })).find((x) => x.m);
   const view = $('#view');
   leaving?.();
   leaving = null;
   if (!match) return go('/');
   const params = Object.fromEntries(match.r.keys.map((k, i) => [k, decodeURIComponent(match.m[i + 1])]));
+  params.query = new URLSearchParams(search);
   for (const link of $$('#sidebar a[data-section]')) {
     const active = link.dataset.section === match.r.section;
     link.classList.toggle('active', active);
