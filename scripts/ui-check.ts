@@ -197,8 +197,8 @@ await new Promise((r) => setTimeout(r, 1500));
 await app.pushChange.execute({ mirror: 'documentacion', branch: 'main', commit: (await git(repo2, 'rev-parse', 'refs/heads/main')).stdout.trim() });
 
 // Repositorios que ya existen en la cuenta de GitHub de prueba (uno con commits).
-for (const name of ['proyecto-antiguo', 'notas']) await git(tmp, 'init', '-q', '--bare', '--initial-branch=main', repoDir('github', 'ana', name));
-await git(work, 'push', '-q', repoDir('github', 'ana', 'proyecto-antiguo'), 'main');
+for (const name of ['proyecto-antiguo', 'notas', 'blog', 'utilidades']) await git(tmp, 'init', '-q', '--bare', '--initial-branch=main', repoDir('github', 'ana', name));
+for (const name of ['proyecto-antiguo', 'blog', 'utilidades']) await git(work, 'push', '-q', repoDir('github', 'ana', name), 'main');
 // Proyectos en "este equipo": un clon que hace push a Minigit y otro que va directo a una plataforma.
 await git(tmp, 'clone', '-q', repo, path.join(tmp, 'equipo', 'web-principal'));
 await git(tmp, 'clone', '-q', repoDir('github', 'ana', 'proyecto-antiguo'), path.join(tmp, 'equipo', 'trabajo', 'proyecto-antiguo'));
@@ -331,6 +331,26 @@ else {
   const copied = existsSync(repoDir('gitlab', 'ana', 'proyecto-antiguo')) && (await git(repoDir('gitlab', 'ana', 'proyecto-antiguo'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code === 0;
   if (!copied) problems.push('la rama main no llegó al repositorio creado en GitLab');
 }
+// Convertir varios a la vez: marcar todos los que aún no son espejo y pasarlos a GitLab en segundo plano.
+await open('#/cuentas/github');
+const pickable = await evaluate(`document.querySelectorAll('#repo-list [data-pick]').length`);
+if (pickable !== 3) problems.push(`convertir varios: se esperaban 3 repositorios por convertir y hay ${pickable}`);
+await evaluate(`(() => { const all = document.querySelector('#pick-all'); all.checked = true; all.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+if ((await evaluate(`document.querySelector('#convert-picked').textContent`)) !== 'Convertir 3 marcados') problems.push('convertir varios: el botón no cuenta los marcados');
+await evaluate(`document.querySelector('#convert-picked').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await shot('09b-convertir-varios');
+await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+for (let i = 0; i < 150 && !(await evaluate(`/Conversión terminada/.test(document.querySelector('#batch h3')?.textContent ?? '')`)); i++) await sleep(200);
+await settle();
+await shot('09c-conversion-terminada');
+const batchStates = await evaluate(`[...document.querySelectorAll('#batch .people-list li')].map((li) => li.querySelector('.badge').textContent)`);
+if (JSON.stringify(batchStates) !== JSON.stringify(['Hecho', 'Hecho', 'Hecho'])) problems.push(`convertir varios: ${JSON.stringify(batchStates)}`);
+for (const name of ['blog', 'utilidades']) {
+  const ok = existsSync(repoDir('gitlab', 'ana', name)) && (await git(repoDir('gitlab', 'ana', name), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code === 0;
+  if (!ok) problems.push(`convertir varios: la rama main de ${name} no llegó a GitLab`);
+}
+if ((await evaluate(`document.querySelectorAll('#repo-list [data-pick]').length`)) !== 0) problems.push('convertir varios: al terminar, la lista sigue ofreciendo convertir');
 // Ajustes del repositorio en las plataformas del espejo convertido (las dos con API simulada).
 await open('#/espejos/proyecto-antiguo/configuracion');
 await shot('36-ajustes-repositorio');

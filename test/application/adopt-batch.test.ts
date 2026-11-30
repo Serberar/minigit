@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import type { AdoptBatchInput, AdoptRepositoryInput, AdoptRepositoryView } from '../../src/application/ports/in/minigit.ts';
+import { AdoptBatchUseCase } from '../../src/application/use-cases/adopt-batch.ts';
+import { SyncRecord } from '../../src/domain/sync-record.ts';
+import { branchName, mirrorName } from '../../src/domain/values.ts';
+import { createTestApp } from '../support/fakes.ts';
+
+const kind = (k: string) => (e: unknown) => (e as { kind?: string }).kind === k;
+const repo = (full: string, extra: Partial<AdoptBatchInput['repos'][number]> = {}) => ({
+  remote: `https://uno.example/${full}.git`,
+  fullName: full,
+  name: full.split('/').pop()!,
+  private: true,
+  ...extra,
+});
+
+// Convertir muchos repositorios en espejos de una vez. La conversión de cada uno se simula (la de verdad ya
+// tiene sus pruebas); aquí se prueba la cola: orden, nombres, saltos, fallos y cancelar.
+describe('convertir varios repositorios en espejos', () => {
+  let t: ReturnType<typeof createTestApp>;
+  let seen: AdoptRepositoryInput[];
+  let failing: Set<string>;
+  let partial: Set<string>;
+  let gate: Promise<void> | null;
+  let batch: AdoptBatchUseCase;
+  let migrated: string[];
+
+  beforeEach(() => {
+    t = createTestApp();
+    seen = [];
+    failing = new Set();
+    partial = new Set();
+    gate = null;
+    migrated = [];
+    const adopt = {
+      execute: async (input: AdoptRepositoryInput): Promise<AdoptRepositoryView> => {
+        seen.push(input);
+        await gate;
+        if (failing.has(input.name)) throw new Error(`No se pudo crear ${input.name} en DOS: sin permiso`);
+        await t.app.registerMirror.execute({ name: input.name, targets: [{ platform: input.platform, remote: input.remote }, { platform: 'dos', remote: `https://dos.example/yo/${input.name}.git` }] });
+        const ok = { platform: 'dos', label: 'DOS', result: 'ok' as const, detail: '' };
+        return {
+          mirror: { name: input.name, targets: [], pushUrl: '', createdAt: '', branches: [] },
+          repositories: [{ platform: 'dos', label: 'DOS', remote: '', created: true }],
+          webhooks: [],
+          notes: [],
+          migration: {
+            mirror: input.name,
+            source: input.platform,
+            branches: [
+              { mirror: input.name, branch: 'main', commit: 'a'.repeat(40), skipped: false, status: 'in_sync', base: null, outcomes: [ok] },
+              { mirror: input.name, branch: 'dev', commit: 'b'.repeat(40), skipped: false, status: partial.has(input.name) ? 'pending' : 'in_sync', base: null, outcomes: [ok] },
+            ],
+            tags: [ok],
+          },
+        } as AdoptRepositoryView;
+      },
+    };
+    const migrate = {
+      execute: async (input: { mirror: string; source: string }) => {
+        migrated.push(input.mirror);
+        return { mirror: input.mirror, source: input.source, branches: [], tags: [] };
+      },
+    };
+    batch = new AdoptBatchUseCase({ adopt, migrate, records: t.records, catalog: t.catalog, connectors: t.connectors, clock: t.clock });
+  });
+
+  it('convierte todos uno tras otro, en segundo plano, con la visibilidad y descripción de cada uno', async () => {
+    assert.equal(await batch.current(), null);
+    const started = await batch.start({ platform: 'uno', repos: [repo('ana/web'), repo('ana/api', { private: false, description: 'La API' })], targets: [{ platform: 'dos', owner: ' org ' }] });
+    assert.deepEqual([started.status, started.total, started.label, started.targets], ['running', 2, 'UNO', ['DOS']]);
+    await batch.whenIdle();
+    const done = (await batch.current())!;
+    assert.deepEqual([done.status, done.finished], ['done', 2]);
+    assert.deepEqual(done.items.map((i) => [i.name, i.state, i.detail]), [
+      ['web', 'ok', '2 ramas copiadas. Creado en DOS.'],
+      ['api', 'ok', '2 ramas copiadas. Creado en DOS.'],
+    ]);
+    assert.deepEqual(seen.map((s) => [s.name, s.private, s.description, s.targets]), [
+      ['web', true, '', [{ platform: 'dos', owner: 'org' }]],
+      ['api', false, 'La API', [{ platform: 'dos', owner: 'org' }]],
+    ]);
+  });
+
+  it('salta los que ya son espejo y busca un nombre libre si el pedido está usado (también entre ellos)', async () => {
+    await t.app.registerMirror.execute({ name: 'web', targets: [{ platform: 'uno', remote: 'https://uno.example/ana/web.git' }, { platform: 'dos', remote: 'https://dos.example/yo/web.git' }] });
+    // Ya en marcha: con alguna rama sincronizada.
+    await t.records.save(SyncRecord.start(mirrorName('web'), branchName('main')));
+    await batch.start({ platform: 'uno', repos: [repo('ana/web'), repo('org/web'), repo('otra/web'), repo('x/raro', { name: 'Web Nueva!' }), repo('y/.punto', { name: '...' })], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    const v = (await batch.current())!;
+    assert.deepEqual(v.items.map((i) => [i.fullName, i.state, i.name]), [
+      ['ana/web', 'skipped', 'web'],
+      ['org/web', 'ok', 'org-web'],
+      ['otra/web', 'ok', 'otra-web'],
+      ['x/raro', 'ok', 'web-nueva'],
+      ['y/.punto', 'ok', 'punto'],
+    ]);
+    assert.equal(v.items[0]!.detail, 'Ya es el espejo web.');
+  });
+
+  it('repetir la conversión completa los espejos que se crearon pero no llegaron a copiarse', async () => {
+    await t.app.registerMirror.execute({ name: 'a-medias', targets: [{ platform: 'uno', remote: 'https://uno.example/ana/a-medias.git' }, { platform: 'dos', remote: 'https://dos.example/yo/a-medias.git' }] });
+    await batch.start({ platform: 'uno', repos: [repo('ana/a-medias')], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    const v = (await batch.current())!;
+    assert.deepEqual(v.items.map((i) => [i.name, i.state]), [['a-medias', 'ok']]);
+    assert.deepEqual(migrated, ['a-medias']);
+    assert.deepEqual(seen, [], 'no se vuelve a crear');
+    assert.match(v.items[0]!.detail, /completado: Repositorio vacío/);
+  });
+
+  it('las plataformas de destino se muestran con su nombre', async () => {
+    const v = await batch.start({ platform: 'uno', repos: [repo('ana/x')], targets: [{ platform: 'dos' }, { platform: 'tres' }] });
+    assert.deepEqual(v.targets, ['DOS', 'TRES']);
+    await batch.whenIdle();
+  });
+
+  it('un repositorio que falla no para los demás; uno a medias queda con avisos', async () => {
+    failing.add('a');
+    partial.add('c');
+    await batch.start({ platform: 'uno', repos: [repo('ana/a'), repo('ana/b'), repo('ana/c')], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    const v = (await batch.current())!;
+    assert.deepEqual(v.items.map((i) => i.state), ['error', 'ok', 'warn']);
+    assert.match(v.items[0]!.detail, /sin permiso/);
+    assert.match(v.items[2]!.detail, /1 de 2 ramas sin replicar del todo \(dev\).*se reintentará solo/);
+  });
+
+  it('solo una a la vez; cancelar termina el que está en curso y no empieza más; después se puede empezar otra', async () => {
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    await batch.start({ platform: 'uno', repos: [repo('ana/a'), repo('ana/b'), repo('ana/c')], targets: [{ platform: 'dos' }] });
+    await new Promise((r) => setImmediate(r));
+    assert.equal((await batch.current())!.items[0]!.state, 'running');
+    await assert.rejects(batch.start({ platform: 'uno', repos: [repo('ana/d')], targets: [{ platform: 'dos' }] }), kind('conflict'));
+    await batch.cancel();
+    open();
+    await batch.whenIdle();
+    const v = (await batch.current())!;
+    assert.equal(v.status, 'cancelled');
+    assert.deepEqual(v.items.map((i) => i.state), ['ok', 'cancelled', 'cancelled']);
+    assert.equal(v.finished, 3);
+    await assert.rejects(batch.cancel(), kind('conflict'), 'ya no hay nada en marcha');
+    gate = null;
+    await batch.start({ platform: 'uno', repos: [repo('ana/b')], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    assert.equal((await batch.current())!.items[0]!.state, 'ok');
+  });
+
+  it('rechaza peticiones que no tienen sentido antes de empezar nada', async () => {
+    const bad: [AdoptBatchInput, string][] = [
+      [{ platform: 'cuatro', repos: [repo('a/b')], targets: [{ platform: 'dos' }] }, 'not_found'],
+      [{ platform: 'uno', repos: [], targets: [{ platform: 'dos' }] }, 'validation'],
+      [{ platform: 'uno', repos: [repo('a/b')], targets: [] }, 'validation'],
+      [{ platform: 'uno', repos: [repo('a/b')], targets: [{ platform: 'uno' }] }, 'validation'],
+      [{ platform: 'uno', repos: [repo('a/b')], targets: [{ platform: 'dos' }, { platform: 'dos' }] }, 'validation'],
+      [{ platform: 'uno', repos: [repo('a/b')], targets: [{ platform: 'nada' }] }, 'not_found'],
+      [{ platform: 'uno', repos: [{ ...repo('a/b'), remote: 'https://dos.example/a/b.git' }], targets: [{ platform: 'dos' }] }, 'validation'],
+      [{ platform: 'uno', repos: [repo('a/b'), repo('a/b')], targets: [{ platform: 'dos' }] }, 'validation'],
+      [{ platform: 'uno', repos: Array.from({ length: 501 }, (_, i) => repo(`a/r${i}`)), targets: [{ platform: 'dos' }] }, 'validation'],
+    ];
+    for (const [input, k] of bad) await assert.rejects(batch.start(input), kind(k), JSON.stringify(input).slice(0, 80));
+    assert.equal(await batch.current(), null);
+    assert.deepEqual(seen, []);
+  });
+});
+
+// Con la conversión de verdad (la de la app, que queda en la actividad).
+describe('convertir varios: con la conversión real', () => {
+  it('un repositorio vacío también se convierte: el espejo queda listo para el primer push', async () => {
+    const t = createTestApp();
+    t.repositories.setRemoteBranches({});
+    await t.app.adoptBatch.start({ platform: 'uno', repos: [repo('ana/vacio')], targets: [{ platform: 'dos' }] });
+    await (t.app.adoptBatch as AdoptBatchUseCase).whenIdle();
+    const v = (await t.app.adoptBatch.current())!;
+    assert.deepEqual(v.items.map((i) => [i.name, i.state]), [['vacio', 'ok']]);
+    assert.match(v.items[0]!.detail, /Repositorio vacío/);
+  });
+
+  it('convierte, migra y lo deja en la actividad', async () => {
+    const t = createTestApp();
+    t.repositories.setRemoteBranches({ main: 'a'.repeat(40) });
+    await t.app.adoptBatch.start({ platform: 'uno', repos: [repo('ana/web')], targets: [{ platform: 'dos' }] });
+    await (t.app.adoptBatch as AdoptBatchUseCase).whenIdle();
+    const v = (await t.app.adoptBatch.current())!;
+    assert.deepEqual(v.items.map((i) => [i.name, i.state]), [['web', 'ok']]);
+    assert.deepEqual((await t.catalog.list()).map((m) => m.targets.map((x) => x.remote)), [['https://uno.example/ana/web.git', 'https://dos.example/yo/web.git']]);
+    const activity = await t.app.listActivity.execute({});
+    assert.ok(activity.items.some((i) => i.mirror === 'web'), 'en la actividad');
+  });
+});

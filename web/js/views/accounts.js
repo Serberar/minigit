@@ -1,6 +1,7 @@
 // Cuentas: cada plataforma conectada, sus repositorios y convertir uno en espejo.
 import { $, ago, anyFailed, api, emptyState, esc, failures, openModal, plural, toast } from '../core.js';
 import { go } from '../router.js';
+import { batchCard, loadBatch, startBatch } from './adopt-batch.js';
 import { accountOf, editAccount, loadSetup, removeAccount, resetAccounts, setupIntro } from './account-setup.js';
 
 export async function accountsPage(_params, view) {
@@ -55,45 +56,100 @@ function accountCard(a, saved = null) {
 const state = { query: '', hideMirrored: false };
 
 export async function accountRepositoriesPage({ platform }, view) {
-  const [accounts, repos] = await Promise.all([api('GET', '/api/accounts'), api('GET', `/api/accounts/${encodeURIComponent(platform)}/repositories`)]);
+  const [accounts, repos, batch] = await Promise.all([
+    api('GET', '/api/accounts'),
+    api('GET', `/api/accounts/${encodeURIComponent(platform)}/repositories`),
+    loadBatch(),
+  ]);
   const account = accounts.find((a) => a.platform === platform);
+  const reload = () => accountRepositoriesPage({ platform }, view);
+  // Marcados para convertir (por dirección: sobrevive a buscar y filtrar).
+  const picked = new Set();
+  const convertible = repos.filter((r) => !r.mirror);
   view.innerHTML = `
     <nav class="crumbs" aria-label="Ruta"><a href="#/cuentas">Cuentas</a> <span aria-hidden="true">/</span> <span>${esc(account?.label ?? platform)}</span></nav>
     <div class="intro">
       <div><h2>Repositorios de ${esc(account?.account ? `@${account.account.login}` : (account?.label ?? platform))}</h2>
-      <p>${plural(repos.length, 'repositorio')} en ${esc(account?.label ?? platform)}. Convierte cualquiera en espejo: Minigit crea los repositorios en las demás plataformas y copia todo.</p></div>
+      <p>${plural(repos.length, 'repositorio')} en ${esc(account?.label ?? platform)}${convertible.length < repos.length ? `, ${repos.length - convertible.length} ya son espejos` : ''}. Marca los que quieras (o todos) y conviértelos en espejos: Minigit crea los repositorios en las demás plataformas y copia todo.</p></div>
     </div>
+    <div id="batch-slot">${batch && batch.platform === platform ? batchCard(batch) : ''}</div>
     ${
       repos.length === 0
         ? emptyState('Esta cuenta no tiene repositorios.')
         : `<div class="toolbar">
             <input id="repo-search" type="search" placeholder="Buscar repositorio… (/)" aria-label="Buscar repositorio" value="${esc(state.query)}">
             <label class="choice"><input type="checkbox" id="hide-mirrored" ${state.hideMirrored ? 'checked' : ''}> Ocultar los que ya son espejos</label>
+            ${convertible.length ? `<label class="choice"><input type="checkbox" id="pick-all"> Marcar todos los que no son espejo (${convertible.length})</label>` : ''}
+            ${convertible.length ? '<button class="primary" id="convert-picked" disabled>Convertir marcados</button>' : ''}
           </div>
           <div class="card flush"><ul class="commit-list" id="repo-list"></ul></div>`
     }`;
   const list = $('#repo-list', view);
+  const button = $('#convert-picked', view);
+  const sync = () => {
+    if (button) {
+      button.disabled = picked.size === 0;
+      button.textContent = picked.size ? `Convertir ${plural(picked.size, 'marcado', 'marcados')}` : 'Convertir marcados';
+    }
+    const all = $('#pick-all', view);
+    if (all) {
+      all.checked = picked.size > 0 && picked.size === convertible.length;
+      all.indeterminate = picked.size > 0 && picked.size < convertible.length;
+    }
+  };
   const paint = () => {
     if (!list) return;
     const q = state.query.trim().toLowerCase();
     const shown = repos.filter((r) => (!q || r.fullName.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)) && !(state.hideMirrored && r.mirror));
-    list.innerHTML = shown.length ? shown.map((r) => repoRow(r, repos.indexOf(r))).join('') : '<li class="muted pad">Ningún repositorio coincide.</li>';
+    list.innerHTML = shown.length ? shown.map((r) => repoRow(r, repos.indexOf(r), picked.has(r.remote))).join('') : '<li class="muted pad">Ningún repositorio coincide.</li>';
+    sync();
   };
   paint();
+
+  // Mientras la conversión está en marcha, su tarjeta se actualiza sola; al terminar se recarga la lista.
+  const poll = async () => {
+    if (!view.isConnected || !$('#batch-slot', view)) return;
+    const b = await loadBatch().catch(() => null);
+    if (!view.isConnected || !b || b.platform !== platform) return;
+    $('#batch-slot', view).innerHTML = batchCard(b);
+    if (b.status === 'running') setTimeout(() => void poll(), 2000);
+    else void reload();
+  };
+  if (batch?.platform === platform && batch.status === 'running') setTimeout(() => void poll(), 2000);
+
   view.oninput = (e) => {
     if (e.target.id === 'repo-search') state.query = e.target.value;
     if (e.target.id === 'hide-mirrored') state.hideMirrored = e.target.checked;
+    if (e.target.id === 'pick-all') {
+      picked.clear();
+      if (e.target.checked) for (const r of convertible) picked.add(r.remote);
+    }
+    if (e.target.matches('[data-pick]')) {
+      const r = repos[Number(e.target.dataset.pick)];
+      if (e.target.checked) picked.add(r.remote);
+      else picked.delete(r.remote);
+      return sync();
+    }
     paint();
   };
   view.onclick = (e) => {
     const btn = e.target.closest('[data-adopt]');
-    if (btn) void adopt(platform, account, repos[Number(btn.dataset.adopt)]);
+    if (btn) return void adopt(platform, account, repos[Number(btn.dataset.adopt)]);
+    if (e.target.closest('#convert-picked')) {
+      const chosen = repos.filter((r) => picked.has(r.remote));
+      return void startBatch(platform, account, chosen, suggestName, reload).catch((err) => toast(err.message, true));
+    }
+    if (e.target.closest('[data-act="batch-cancel"]')) {
+      if (!confirm('¿Cancelar la conversión? El repositorio que está en curso termina; los demás no se hacen.')) return;
+      void api('POST', '/api/adopt-batch/cancel').then(() => toast('Se para al terminar el que está en curso'), (err) => toast(err.message, true));
+    }
   };
 }
 
-function repoRow(r, i) {
+function repoRow(r, i, checked) {
   return `
     <li>
+      ${r.mirror ? '<span class="pick-gap"></span>' : `<input type="checkbox" class="pick" data-pick="${i}" ${checked ? 'checked' : ''} aria-label="Marcar ${esc(r.fullName)}">`}
       <div class="grow">
         <strong>${esc(r.fullName)}</strong>
         ${r.private ? '<span class="badge neutral">Privado</span>' : '<span class="badge neutral">Público</span>'}
@@ -101,7 +157,7 @@ function repoRow(r, i) {
         <div class="muted small">${r.description ? `${esc(r.description)} · ` : ''}${r.updatedAt ? `actualizado ${ago(r.updatedAt)}` : ''}</div>
       </div>
       ${r.webUrl ? `<a class="button small" href="${esc(r.webUrl)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
-      ${r.mirror ? `<a class="button small" href="#/espejos/${encodeURIComponent(r.mirror)}">Espejo ${esc(r.mirror)}</a>` : `<button class="primary small" data-adopt="${i}">Convertir en espejo</button>`}
+      ${r.mirror ? `<a class="button small" href="#/espejos/${encodeURIComponent(r.mirror)}">Espejo ${esc(r.mirror)}</a>` : `<button class="small" data-adopt="${i}">Convertir solo este</button>`}
     </li>`;
 }
 

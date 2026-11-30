@@ -24,6 +24,7 @@ import { LocalProjectsUseCase } from './application/use-cases/local-projects.ts'
 import { GitLocalWorkspace } from './infrastructure/out/git/local-workspace.ts';
 import { LocalIdentityUseCase } from './application/use-cases/local-identity.ts';
 import { AccountSetupUseCase } from './application/use-cases/account-setup.ts';
+import { AdoptBatchUseCase } from './application/use-cases/adopt-batch.ts';
 import type { ConnectorSetup } from './application/ports/out/connector-setup.ts';
 import { EnvironmentConnectorSetup } from './infrastructure/out/connectors/setup.ts';
 import { GitLocalIdentity, type GitLocalIdentityOptions } from './infrastructure/out/git/local-identity.ts';
@@ -218,6 +219,8 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    // Cada repositorio pasa por la conversión de uno solo ya registrada en la actividad (app, más abajo).
+    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock }),
     issues: new IssuesUseCase({ catalog, connectors, api: connectors }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: connectors }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: connectors, repositories, lock }),

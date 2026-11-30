@@ -29,6 +29,7 @@ import { IssuesUseCase } from '../../src/application/use-cases/issues.ts';
 import { LocalProjectsUseCase } from '../../src/application/use-cases/local-projects.ts';
 import { LocalIdentityUseCase } from '../../src/application/use-cases/local-identity.ts';
 import { AccountSetupUseCase } from '../../src/application/use-cases/account-setup.ts';
+import { AdoptBatchUseCase } from '../../src/application/use-cases/adopt-batch.ts';
 import type { ConnectorSetup } from '../../src/application/ports/out/connector-setup.ts';
 import type { GitIdentity, LocalIdentityStore, SshKey } from '../../src/application/ports/out/local-identity.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
@@ -756,6 +757,7 @@ export function createTestApp() {
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock }),
     issues: new IssuesUseCase({ catalog, connectors, api: api }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),

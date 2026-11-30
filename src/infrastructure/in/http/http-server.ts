@@ -326,6 +326,36 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
       return sendJson(res, 200, await app.listPlatformRepositories.execute({ platform: name }));
     }
+    if (action === 'adopt-batch' && rest.length === 0) {
+      if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+      const body = await readJson(req);
+      const repos = body['repos'];
+      const list = body['targets'];
+      if (!Array.isArray(repos)) throw new HttpError(400, 'Falta el campo "repos" (lista de repositorios).');
+      if (!Array.isArray(list)) throw new HttpError(400, 'Falta el campo "targets" (lista de plataformas).');
+      const obj = (item: unknown, what: string) => {
+        if (typeof item !== 'object' || item === null) throw new HttpError(400, `Cada ${what} debe ser un objeto.`);
+        return item as Record<string, unknown>;
+      };
+      return sendJson(
+        res,
+        202,
+        await app.adoptBatch.start({
+          platform: name,
+          repos: repos.map((item: unknown) => {
+            const r = obj(item, 'repositorio');
+            if (typeof r['private'] !== 'boolean') throw new HttpError(400, 'Cada repositorio necesita "private" (true o false).');
+            return { remote: field(r, 'remote'), fullName: field(r, 'fullName'), name: field(r, 'name'), private: r['private'], description: typeof r['description'] === 'string' ? r['description'] : '' };
+          }),
+          targets: list.map((item: unknown) => {
+            const t = obj(item, 'plataforma');
+            const owner = t['owner'];
+            if (owner !== undefined && typeof owner !== 'string') throw new HttpError(400, 'El campo "owner" debe ser texto.');
+            return { platform: field(t, 'platform'), owner };
+          }),
+        }),
+      );
+    }
     if (action === 'adopt' && rest.length === 0) {
       if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
       const body = await readJson(req);
@@ -353,6 +383,12 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
         }),
       );
     }
+    throw new HttpError(404, 'Ruta no encontrada.');
+  }
+  // Conversión de muchos repositorios en espejos, en segundo plano: GET el estado, POST /cancel la para.
+  if (resource === 'adopt-batch') {
+    if (name === undefined && method === 'GET') return sendJson(res, 200, await app.adoptBatch.current());
+    if (name === 'cancel' && action === undefined && method === 'POST') return sendJson(res, 200, await app.adoptBatch.cancel());
     throw new HttpError(404, 'Ruta no encontrada.');
   }
   if (resource === 'connectors' && name === undefined) {

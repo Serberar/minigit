@@ -17,6 +17,8 @@ interface Migration {
   readonly source: Platform;
   readonly mirror: Mirror;
   readonly labelOf: LabelOf;
+  // Un origen sin ninguna rama (repositorio vacío) no es un error: no hay nada que copiar.
+  readonly allowEmpty: boolean;
 }
 
 const BUSY_REASON = 'se está haciendo la primera migración de este espejo. Vuelve a intentarlo en unos minutos.';
@@ -32,7 +34,7 @@ export class MigrateMirrorUseCase implements MigrateMirror {
     this.#deps = deps;
   }
 
-  async execute(input: { mirror: string; source: string }): Promise<MigrationView> {
+  async execute(input: { mirror: string; source: string; allowEmpty?: boolean | undefined }): Promise<MigrationView> {
     const name = mirrorName(input.mirror);
     const source = platformId(input.source);
     const { catalog, records, connectors, lock, repositories } = this.#deps;
@@ -50,7 +52,7 @@ export class MigrateMirrorUseCase implements MigrateMirror {
       // y, si algo falla, se vacía. Un push en medio se perdería.
       await repositories.setBusy(name, BUSY_REASON);
       try {
-        return await this.#migrate({ name, source, mirror, labelOf });
+        return await this.#migrate({ name, source, mirror, labelOf, allowEmpty: input.allowEmpty ?? false });
       } finally {
         await repositories.setBusy(name, null).catch(() => undefined);
       }
@@ -88,10 +90,14 @@ export class MigrateMirrorUseCase implements MigrateMirror {
     }
   }
 
-  async #replicate({ name, source, mirror, labelOf }: Migration, onFirstSave: () => void): Promise<MigrationView> {
+  async #replicate(migration: Migration, onFirstSave: () => void): Promise<MigrationView> {
+    const { name, source, mirror, labelOf } = migration;
     const { records, git, notifier, clock, repositories } = this.#deps;
     const branches = await repositories.listBranches(name);
-    if (branches.length === 0) throw DomainError.validation(`${labelOf(source)} no tiene ninguna rama que migrar.`);
+    if (branches.length === 0) {
+      if (migration.allowEmpty) return { mirror: name, source, branches: [], tags: [] };
+      throw DomainError.validation(`${labelOf(source)} no tiene ninguna rama que migrar.`);
+    }
 
     // Cada destino recibe sus ramas de una en una; los destinos van en paralelo.
     const destinations = await Promise.all(

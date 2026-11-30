@@ -121,7 +121,8 @@ export interface RetryPending {
 // Primera migración: copia todas las ramas y etiquetas de la plataforma donde ya está el repositorio
 // al resto de plataformas del espejo, y fija la referencia común de cada rama.
 export interface MigrateMirror {
-  execute(input: { mirror: string; source: string }): Promise<MigrationView>;
+  // allowEmpty: un origen sin ramas (repositorio vacío) da una migración vacía en lugar de un error.
+  execute(input: { mirror: string; source: string; allowEmpty?: boolean | undefined }): Promise<MigrationView>;
 }
 
 // Envía todas las etiquetas del repositorio de Minigit a todas las plataformas del espejo, sin forzar.
@@ -522,6 +523,46 @@ export interface AdoptRepository {
   execute(input: AdoptRepositoryInput): Promise<AdoptRepositoryView>;
 }
 
+export interface AdoptBatchItemView {
+  readonly remote: string;
+  // Nombre del repositorio en su plataforma (propietario/nombre).
+  readonly fullName: string;
+  // Nombre del espejo (el pedido, o uno libre si ya estaba usado).
+  readonly name: string;
+  // waiting: en cola; skipped: ya era un espejo; cancelled: no se hizo porque se canceló.
+  readonly state: 'waiting' | 'running' | 'ok' | 'warn' | 'error' | 'skipped' | 'cancelled';
+  readonly detail: string;
+}
+
+export interface AdoptBatchView {
+  readonly platform: string;
+  readonly label: string;
+  readonly targets: readonly string[];
+  readonly status: 'running' | 'done' | 'cancelled';
+  readonly total: number;
+  // Cuántos ya han terminado (bien, con avisos, con error o saltados).
+  readonly finished: number;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly items: readonly AdoptBatchItemView[];
+}
+
+export interface AdoptBatchInput {
+  readonly platform: string;
+  readonly repos: readonly { readonly remote: string; readonly fullName: string; readonly name: string; readonly private: boolean; readonly description?: string | undefined }[];
+  readonly targets: readonly { readonly platform: string; readonly owner?: string | undefined }[];
+}
+
+// Convertir muchos repositorios de una cuenta en espejos de una vez: se hace en segundo plano, uno tras otro, y
+// se consulta su progreso. Solo una conversión a la vez.
+export interface AdoptBatch {
+  start(input: AdoptBatchInput): Promise<AdoptBatchView>;
+  // La que está en marcha, o la última que terminó (null si no ha habido ninguna).
+  current(): Promise<AdoptBatchView | null>;
+  // Termina el repositorio que está en curso y no empieza más.
+  cancel(): Promise<AdoptBatchView>;
+}
+
 export interface PlatformSettingsView {
   readonly platform: string;
   readonly label: string;
@@ -817,6 +858,7 @@ export interface Minigit {
   readonly listAccounts: ListAccounts;
   readonly listPlatformRepositories: ListPlatformRepositories;
   readonly adoptRepository: AdoptRepository;
+  readonly adoptBatch: AdoptBatch;
   readonly repositorySettings: RepositorySettings;
   readonly collaborators: Collaborators;
   readonly issues: Issues;

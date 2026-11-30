@@ -106,7 +106,15 @@ export class AdoptRepositoryUseCase implements AdoptRepository {
       platforms: input.targets,
       existing: { platform: input.platform, remote: input.remote },
     });
-    const migration = await this.#deps.migrateMirror.execute({ mirror: created.mirror.name, source: input.platform });
+    // Un repositorio vacío también se convierte: el espejo queda listo y se llenará con el primer push.
+    let migration;
+    try {
+      migration = await this.#deps.migrateMirror.execute({ mirror: created.mirror.name, source: input.platform, allowEmpty: true });
+    } catch (error) {
+      // El espejo ya existe: se dice claramente que falta la copia y cómo repetirla.
+      const reason = error instanceof Error ? error.message : String(error);
+      throw DomainError.conflict(`El espejo ${created.mirror.name} se ha creado, pero la primera copia desde su plataforma falló: ${reason} Repítela con "Migrar" en la pestaña Ramas del espejo, o volviendo a convertirlo.`);
+    }
     return { ...created, migration };
   }
 }
