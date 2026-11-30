@@ -25,6 +25,7 @@ import { codeTab, commitsTab, tagsTab } from './explore.js';
 import { issuesTab, pullsTab } from './issues.js';
 import { peopleTab } from './people.js';
 import { renderRepoSettings } from './repo-settings.js';
+import { shareMirror } from './share.js';
 
 export const TABS = [
   { id: 'ramas', label: 'Ramas', render: branchesTab },
@@ -50,6 +51,7 @@ export async function mirrorPage({ name, tab = 'ramas', arg, query = new URLSear
       </div>
       <div class="actions">
         ${outdated ? '<button class="primary" data-action="sync">Sincronizar</button>' : ''}
+        <button data-action="share">Compartir</button>
         <button data-action="refresh" title="Actualizar (r)">Actualizar</button>
       </div>
     </div>
@@ -63,6 +65,7 @@ export async function mirrorPage({ name, tab = 'ramas', arg, query = new URLSear
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     if (btn.dataset.action === 'refresh') return void busy(btn, reload);
+    if (btn.dataset.action === 'share') return void busy(btn, () => shareMirror(m));
     if (btn.dataset.action === 'sync') {
       return void busy(btn, async () => {
         const r = await api('POST', `${mirrorPath(m.name)}/sync`);

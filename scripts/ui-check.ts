@@ -73,7 +73,7 @@ const apiFor = (platform: string) => ({
   cancelInvitation: async () => undefined,
   addSshKey: async (title: string, key: string) => void uploadedKeys.push(`${platform}:${title}:${key.split(' ')[0]}`),
   repositorySettings: async (remote: string) =>
-    settingsStore.get(remote) ?? { name: path.basename(remote, '.git'), fullName: `ana/${path.basename(remote, '.git')}`, private: true, description: 'Proyecto de ejemplo', archived: false, defaultBranch: 'main', webUrl: '', remote },
+    settingsStore.get(remote) ?? { name: path.basename(remote, '.git'), fullName: `ana/${path.basename(remote, '.git')}`, private: true, description: 'Proyecto de ejemplo', archived: false, defaultBranch: 'main', webUrl: `https://${platform}.example/ana/${path.basename(remote, '.git')}`, remote },
   updateRepository: async (remote: string, patch: Record<string, unknown>) => {
     const next = { ...(await apiFor(platform).repositorySettings(remote)), ...patch };
     settingsStore.set(remote, next);
@@ -357,6 +357,15 @@ if (!inGitlab) problems.push('la issue creada no aparece en la sección de GitLa
 await evaluate(`document.querySelector('[data-issue-state="closed"]').click()`);
 for (let i = 0; i < 30 && (await evaluate(`document.body.textContent.includes('El menú no se abre')`)); i++) await sleep(200);
 if (await evaluate(`document.body.textContent.includes('El menú no se abre')`)) problems.push('cerrar la issue no la quita de las abiertas');
+// Compartir: la dirección de cada plataforma, lista para copiar.
+await evaluate(`document.querySelector('[data-action="share"]').click()`);
+for (let i = 0; i < 30 && !(await evaluate(`!!document.querySelector('#modal[open] .share-list')`)); i++) await sleep(100);
+await settle();
+await shot('39b-compartir');
+const shared = await evaluate(`[...document.querySelectorAll('#modal .share-list a[target="_blank"]')].map((a) => a.href)`);
+if (!shared.includes('https://github.example/ana/proyecto-antiguo')) problems.push(`compartir no muestra la página de cada plataforma: ${JSON.stringify(shared)}`);
+if (!(await evaluate(`!!document.querySelector('#modal [data-copy^="GitHub: "]')`))) problems.push('falta "Copiar todos los enlaces"');
+await evaluate(`document.querySelector('#modal').close()`);
 await open('#/espejos/proyecto-antiguo/pull-requests');
 await shot('39-pull-requests');
 if (!(await evaluate(`document.body.textContent.includes('Nuevo diseño') && document.body.textContent.includes('Borrador')`))) problems.push('las pull requests no se muestran');

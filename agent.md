@@ -76,6 +76,7 @@ Si tocas autenticación, git, el hook, la persistencia o el arranque, ejecuta co
 | [test/infrastructure/local-identity.test.ts](test/infrastructure/local-identity.test.ts) | Con git y ssh-keygen reales en carpetas temporales: identidad global sin tocar el resto, por carpeta (con espacios y nombres cortos de Windows) que llega a sus proyectos y se quita, la de un proyecto; clave con alias y puerto en un bloque propio de ~/.ssh/config con copia, sin pisar un Host ajeno, prueba que falla sin colgarse, quitar deja el archivo como estaba |
 | [test/infrastructure/local-workspace.test.ts](test/infrastructure/local-workspace.test.ts) | Búsqueda en carpetas reales: sin entrar en un repositorio ya encontrado, node_modules, ocultas ni más hondo de lo pedido; remotos, rama e identidad; fuera de local, las rutas dan 404; clonar y conectar con git real y un push desde el clon que llega a las plataformas |
 | [test/infrastructure/project-status.test.ts](test/infrastructure/project-status.test.ts) | Estado y acciones con git real: cambios, nuevos y renombrados, por delante y por detrás, ignorar un archivo con caracteres especiales, descartar solo lo que tiene cambios (también un renombrado), traer con rebase, subir aunque alguien haya subido antes, un choque que lo deja todo como estaba |
+| [test/infrastructure/share.test.ts](test/infrastructure/share.test.ts) | Compartir: la página web de un repositorio a partir de su dirección git (https sin .git ni usuario, git@host:ruta, ssh:// sin su puerto); una ruta local o algo raro no tiene página |
 | [test/infrastructure/startup.test.ts](test/infrastructure/startup.test.ts) | Bloqueo de la carpeta de datos con latido y su recuperación, comprobación de git |
 
 ## Pruebas de ataque (`scripts/ataques/`)
@@ -142,4 +143,4 @@ Objetivo: que Minigit haga todo lo que hace GitHub Swap y más. Decisiones: lo q
 11. Hecho. Este equipo: estado de cada proyecto (cambios sin subir, por delante o por detrás), pull, commit y push, descartar cambios, ignorar archivos.
 12. Hecho. Este equipo: claves SSH e identidad de git (nombre y email) por cuenta y por carpeta.
 13. Hecho. Ajustes: conectores y su estado, avisos por correo, puesta al día, token de acceso, información del servidor.
-14. Compartir un repositorio: enlaces con caducidad, de solo lectura o de lectura y escritura, para clonar el espejo y verlo en la web sin cuenta en ninguna plataforma (revocables, con registro de uso); e invitar a una persona en todas las plataformas a la vez.
+14. Hecho. Compartir un repositorio: copiar la dirección pública del repositorio en cada plataforma (una o todas), con su visibilidad y el git clone de cada una.

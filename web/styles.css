@@ -905,3 +905,5 @@ h2 code { font-size: .55em; vertical-align: middle; }
 .people-list.keys li { align-items: flex-start; }
 .key-text { display: block; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); font-size: 12px; overflow-wrap: anywhere; white-space: normal; }
 .people-list .grow { min-width: 0; overflow-wrap: anywhere; }
+.share-list li { align-items: flex-start; }
+.share-list p { margin: 4px 0 0; overflow-wrap: anywhere; }
