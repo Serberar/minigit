@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import type { Platform } from '../../domain/platform.ts';
-import { branchName, mirrorName, plainText } from '../../domain/values.ts';
+import { branchName, errorText, mirrorName, plainText } from '../../domain/values.ts';
 import type { KeyedLock } from '../keyed-lock.ts';
 import type {
   OutcomeView,
@@ -25,7 +25,6 @@ export interface RepositorySettingsDeps {
 
 // Nombre de repositorio que aceptan las forjas habituales.
 const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
-const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
 
 // Ajustes del repositorio en todas las plataformas de un espejo a la vez: visibilidad, descripción, nombre,
 // archivado y rama por defecto. Cada plataforma da su resultado; si se renombra, el espejo pasa a usar las
@@ -50,7 +49,7 @@ export class RepositorySettingsUseCase implements RepositorySettingsPort {
           const s = await api.repositorySettings(t.platform, t.remote);
           return { ...base, settings: { ...s, description: plainText(s.description, 1000), webUrl: /^https:\/\//.test(s.webUrl) ? s.webUrl : '' }, error: null };
         } catch (error) {
-          return { ...base, settings: null, error: message(error) };
+          return { ...base, settings: null, error: errorText(error) };
         }
       }),
     );
@@ -89,7 +88,7 @@ export class RepositorySettingsUseCase implements RepositorySettingsPort {
             if (s.remote && s.remote !== t.remote) renamed.set(t.platform, s.remote);
             return { platform: t.platform, label, result: 'ok' as const, detail: 'Cambiado.' };
           } catch (error) {
-            return { platform: t.platform, label, result: 'failed' as const, detail: message(error) };
+            return { platform: t.platform, label, result: 'failed' as const, detail: errorText(error) };
           }
         }),
       );

@@ -1,5 +1,5 @@
 import { DomainError } from '../../domain/errors.ts';
-import { mirrorName } from '../../domain/values.ts';
+import { errorText, mirrorName } from '../../domain/values.ts';
 import type { PushChange, SyncMirror, SyncMirrorView, SyncResultView } from '../ports/in/minigit.ts';
 import type { LocalRepositories } from '../ports/out/local-repositories.ts';
 import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
@@ -37,7 +37,7 @@ export class SyncMirrorUseCase implements SyncMirror {
       try {
         branches.push(await pushChange.execute({ mirror: name, branch: local.branch, commit: local.commit }));
       } catch (error) {
-        errors.push({ branch: local.branch, error: error instanceof Error ? error.message : String(error) });
+        errors.push({ branch: local.branch, error: errorText(error, 500) });
       }
     }
     return { mirror: name, branches, errors };

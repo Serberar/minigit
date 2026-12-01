@@ -1,7 +1,7 @@
 import type { Mirror } from '../../domain/mirror.ts';
 import type { Platform } from '../../domain/platform.ts';
 import type { SyncRecord } from '../../domain/sync-record.ts';
-import { branchName, type BranchName, type RemoteUrl } from '../../domain/values.ts';
+import { branchName, type BranchName, errorText, type RemoteUrl } from '../../domain/values.ts';
 import type { PlatformPuller } from '../platform-puller.ts';
 import type { Reconcile, ReconcileReport, ReconcileRunView, RetryPending, SyncMirror } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
@@ -52,7 +52,7 @@ export class ReconcileUseCase implements Reconcile {
       try {
         await this.#mirror(mirror, input.pollPlatforms, report);
       } catch (error) {
-        report.errors.push(`${mirror.name}: ${error instanceof Error ? error.message : String(error)}`);
+        report.errors.push(`${mirror.name}: ${errorText(error, 500)}`);
       }
     }
     this.#last = { ...report, errors: [...report.errors], at: this.#deps.clock.now().toISOString(), pollPlatforms: input.pollPlatforms };

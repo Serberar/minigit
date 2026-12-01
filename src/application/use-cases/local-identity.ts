@@ -1,5 +1,5 @@
 import { DomainError } from '../../domain/errors.ts';
-import { plainText } from '../../domain/values.ts';
+import { errorText, plainText } from '../../domain/values.ts';
 import type { IdentityView, LocalIdentity } from '../ports/in/minigit.ts';
 import type { LocalIdentityStore } from '../ports/out/local-identity.ts';
 
@@ -36,7 +36,7 @@ export class LocalIdentityUseCase implements LocalIdentity {
     try {
       await this.#deps.store.setGlobalIdentity({ name, email });
     } catch (error) {
-      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
+      throw DomainError.conflict(errorText(error));
     }
     return this.get();
   }

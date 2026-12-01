@@ -1,5 +1,5 @@
 import { DomainError } from '../../domain/errors.ts';
-import { mirrorName, plainText } from '../../domain/values.ts';
+import { errorText, mirrorName, plainText } from '../../domain/values.ts';
 import type { FolderPreviewView, LocalProjects, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
@@ -96,7 +96,7 @@ export class LocalProjectsUseCase implements LocalProjects {
     try {
       dest = await this.#deps.workspace.clone(this.#deps.repositories.pushUrl(mirror.name), input.parent.trim(), folder);
     } catch (error) {
-      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
+      throw DomainError.conflict(errorText(error));
     }
     return this.#remember(dest);
   }
@@ -151,7 +151,7 @@ export class LocalProjectsUseCase implements LocalProjects {
     try {
       p = await this.#deps.workspace.previewFolder(dir);
     } catch (error) {
-      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
+      throw DomainError.conflict(errorText(error));
     }
     const blocked = !p.exists
       ? 'Esa carpeta no existe.'
@@ -247,7 +247,7 @@ export class LocalProjectsUseCase implements LocalProjects {
     try {
       await work();
     } catch (error) {
-      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 500));
+      throw DomainError.conflict(errorText(error, 500));
     }
   }
 
@@ -256,7 +256,7 @@ export class LocalProjectsUseCase implements LocalProjects {
     try {
       s = await this.#deps.workspace.status(dir, fetch);
     } catch (error) {
-      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 500));
+      throw DomainError.conflict(errorText(error, 500));
     }
     return {
       path: dir,
@@ -302,7 +302,7 @@ export class LocalProjectsUseCase implements LocalProjects {
       this.#projects = projects;
       Object.assign(this.#state, { status: 'done', found: projects.length, current: '', finishedAt: clock.now().toISOString() });
     } catch (error) {
-      Object.assign(this.#state, { status: 'failed', error: plainText(error instanceof Error ? error.message : String(error), 300), finishedAt: clock.now().toISOString() });
+      Object.assign(this.#state, { status: 'failed', error: errorText(error), finishedAt: clock.now().toISOString() });
     }
   }
 
@@ -350,7 +350,7 @@ export class LocalProjectsUseCase implements LocalProjects {
     try {
       dest = await this.#deps.workspace.clone(remote, parent, folder, this.#deps.auth.authHeader(platform, remote));
     } catch (error) {
-      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
+      throw DomainError.conflict(errorText(error));
     }
     return this.#remember(dest);
   }

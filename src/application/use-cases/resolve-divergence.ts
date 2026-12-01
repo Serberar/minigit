@@ -2,7 +2,7 @@ import { DomainError } from '../../domain/errors.ts';
 import type { Mirror } from '../../domain/mirror.ts';
 import type { Platform } from '../../domain/platform.ts';
 import type { SyncRecord } from '../../domain/sync-record.ts';
-import { branchName, commitSha, mirrorName, plainText, type BranchName, type CommitSha, type MirrorName } from '../../domain/values.ts';
+import { branchName, type BranchName, type CommitSha, commitSha, errorText, type MirrorName, mirrorName, plainText } from '../../domain/values.ts';
 import type {
   LossView,
   PreviewResolution,
@@ -56,7 +56,7 @@ class Divergence {
         const target = { mirror: name, platform: t.platform, remote: t.remote };
         // Sin saber con certeza qué tiene cada plataforma no se puede decir qué se perdería.
         const listed = await git.listRemoteBranches(target).catch((error: unknown) => ({
-          outcome: { result: 'failed', detail: error instanceof Error ? error.message : String(error) },
+          outcome: { result: 'failed', detail: errorText(error, 500) },
           branches: new Map<string, string>(),
         }));
         if (listed.outcome.result !== 'ok') {

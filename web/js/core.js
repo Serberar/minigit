@@ -75,6 +75,13 @@ export function serverInfo() {
   return infoPromise;
 }
 
+// Abre una página web en el navegador de siempre (en la app de escritorio, no en su ventana: ahí no tienes tus
+// sesiones iniciadas).
+export async function openLink(url) {
+  if ((await serverInfo()).desktop) await api('POST', '/api/desktop/open-link', { url });
+  else window.open(url, '_blank', 'noopener');
+}
+
 /* ---------- Avisos ---------- */
 
 let toastTimer;

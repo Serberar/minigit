@@ -2,7 +2,7 @@ import { DomainError } from '../../domain/errors.ts';
 import type { Mirror } from '../../domain/mirror.ts';
 import type { Platform } from '../../domain/platform.ts';
 import type { PushOutcome } from '../../domain/sync-record.ts';
-import { branchName, mirrorName, plainText, tagName } from '../../domain/values.ts';
+import { branchName, errorText, mirrorName, plainText, tagName } from '../../domain/values.ts';
 import type { DeleteRef, PreviewRefDeletion, RefDeletionPreviewView, RefDeletionView, RefKind } from '../ports/in/minigit.ts';
 import type { RemoteTarget } from '../ports/out/remote-git.ts';
 import { safely } from '../safely.ts';
@@ -59,7 +59,7 @@ class RefLocator {
           ? git.listRemoteBranches(target).then((r) => ({ outcome: r.outcome, refs: r.branches }))
           : git.listRemoteTags(target).then((r) => ({ outcome: r.outcome, refs: r.tags }))
         ).catch((error: unknown) => ({
-          outcome: { result: 'failed', detail: error instanceof Error ? error.message : String(error) },
+          outcome: { result: 'failed', detail: errorText(error, 500) },
           refs: new Map<string, string>(),
         }));
         if (listed.outcome.result !== 'ok') {

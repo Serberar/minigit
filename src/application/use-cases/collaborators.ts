@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { platformId, type Platform } from '../../domain/platform.ts';
-import { mirrorName, plainText } from '../../domain/values.ts';
+import { errorText, mirrorName, plainText } from '../../domain/values.ts';
 import type { Mirror } from '../../domain/mirror.ts';
 import type { Collaborators, CollaboratorsView, OutcomeView, PermissionView } from '../ports/in/minigit.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
@@ -17,7 +17,6 @@ export interface CollaboratorsDeps {
 // Nombre de usuario de las forjas habituales (y nunca algo que cambie la ruta de la API).
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const PERMISSIONS: readonly PermissionView[] = ['read', 'write', 'admin'];
-const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
 
 // Las personas con acceso a los repositorios de un espejo, plataforma por plataforma, e invitar a una persona
 // en todas a la vez (con su usuario de cada plataforma, que puede ser distinto).
@@ -45,7 +44,7 @@ export class CollaboratorsUseCase implements Collaborators {
             error: null,
           };
         } catch (error) {
-          return { ...base, members: [], invitations: [], error: message(error) };
+          return { ...base, members: [], invitations: [], error: errorText(error) };
         }
       }),
     );
@@ -67,7 +66,7 @@ export class CollaboratorsUseCase implements Collaborators {
           const r = await api.addCollaborator(p.platform, mirror.remoteFor(p.platform), p.login, permission);
           return { platform: p.platform, label, result: 'ok' as const, detail: r === 'invited' ? `Invitación enviada a ${p.login}: tiene que aceptarla.` : `Acceso dado a ${p.login}.` };
         } catch (error) {
-          return { platform: p.platform, label, result: 'failed' as const, detail: message(error) };
+          return { platform: p.platform, label, result: 'failed' as const, detail: errorText(error) };
         }
       }),
     );
@@ -80,7 +79,7 @@ export class CollaboratorsUseCase implements Collaborators {
       await this.#deps.api.removeCollaborator(platform, mirror.remoteFor(platform), this.#login(input.login));
     } catch (error) {
       if (error instanceof DomainError) throw error;
-      throw DomainError.conflict(message(error));
+      throw DomainError.conflict(errorText(error));
     }
   }
 
@@ -91,7 +90,7 @@ export class CollaboratorsUseCase implements Collaborators {
     try {
       await this.#deps.api.cancelInvitation(platform, mirror.remoteFor(platform), input.id);
     } catch (error) {
-      throw DomainError.conflict(message(error));
+      throw DomainError.conflict(errorText(error));
     }
   }
 

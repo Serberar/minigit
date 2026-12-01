@@ -1,7 +1,7 @@
 // Añadir una cuenta, cambiar su token o quitarla (solo en la app de escritorio). Cada servicio dice cómo se crea
 // su token: la página (que se abre en el navegador de siempre, donde ya tienes la sesión iniciada) y los pasos.
 // Los tokens nunca vuelven del servidor: un campo de token vacío deja el que había.
-import { $, api, esc, openModal, serverInfo, toast } from '../core.js';
+import { $, api, esc, openLink, openModal, serverInfo, toast } from '../core.js';
 
 const PROTECTION = {
   dpapi: 'cifradas con la protección de datos de Windows, que solo tu usuario puede descifrar',
@@ -111,16 +111,7 @@ export function accountForm(family, existing, needsName, done) {
   showHost();
   // La página del token se abre en tu navegador de siempre (en el de la app no tienes la sesión iniciada).
   $('#modal [data-action="token-page"]').onclick = () =>
-    void openLink(tokenPage()).catch((err) => toast(err.message, true));
-}
-
-async function openLink(url) {
-  if ((await serverInfo()).desktop) {
-    await api('POST', '/api/desktop/open-link', { url });
-    toast('Abierto en tu navegador');
-  } else {
-    window.open(url, '_blank', 'noopener');
-  }
+    void openLink(tokenPage()).then(() => toast('Abierto en tu navegador'), (err) => toast(err.message, true));
 }
 
 export async function resetAccounts(done) {

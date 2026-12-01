@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { platformId } from '../../domain/platform.ts';
-import { mirrorName, plainText, type MirrorName } from '../../domain/values.ts';
+import { errorText, mirrorName, repositoryKey, type MirrorName } from '../../domain/values.ts';
 import type {
   ListAccounts,
   ListMirrors,
@@ -41,8 +41,6 @@ export interface ProjectsDeps {
 // vuelve a preguntar a cada servicio cada vez.
 const CACHE_MS = 60_000;
 // La misma dirección de repositorio escrita de otra forma (mayúsculas, .git o barra final).
-const sameRemote = (remote: string) => remote.trim().toLowerCase().replace(/\/+$/, '').replace(/\.git$/, '');
-const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
 
 // Del peor al mejor: el estado de un proyecto es el peor de los de sus servicios.
 const SEVERITY: Record<ProjectState, number> = { diverged: 4, pending: 3, outdated: 2, empty: 1, ok: 0 };
@@ -69,7 +67,7 @@ export class ProjectsUseCase implements Projects {
         try {
           return { account: a, repos: await this.#repositories(a.platform), error: null };
         } catch (error) {
-          return { account: a, repos: [] as PlatformRepositoryView[], error: message(error) };
+          return { account: a, repos: [] as PlatformRepositoryView[], error: errorText(error) };
         }
       }),
     );
@@ -82,8 +80,8 @@ export class ProjectsUseCase implements Projects {
 
     // Qué repositorio usa cada proyecto, siempre según los proyectos de ahora (la lista de un servicio se
     // guarda un momento, pero el que se acaba de pasar a Minigit ya sale en Minigit).
-    const usedBy = new Map(mirrorViews.flatMap((m) => m.targets.map((t) => [sameRemote(t.remote), m.name] as const)));
-    for (const list of lists) list.repos = list.repos.map((r) => ({ ...r, mirror: usedBy.get(sameRemote(r.remote)) ?? null }));
+    const usedBy = new Map(mirrorViews.flatMap((m) => m.targets.map((t) => [repositoryKey(t.remote), m.name] as const)));
+    for (const list of lists) list.repos = list.repos.map((r) => ({ ...r, mirror: usedBy.get(repositoryKey(r.remote)) ?? null }));
     // Repositorios que aún no están en Minigit, con el mismo nombre en otra cuenta.
     const loose = lists.flatMap(({ account, repos }) => repos.filter((r) => !r.mirror).map((r) => ({ label: account.label, platform: account.platform, name: r.name.toLowerCase() })));
     const repositories: ProjectRepositoryView[] = lists.flatMap(({ account, repos }) =>
@@ -93,7 +91,7 @@ export class ProjectsUseCase implements Projects {
         label: account.label,
         mine: Boolean(account.account) && r.owner.toLowerCase() === account.account!.login.toLowerCase(),
         hidden: hidden.has(r.remote),
-        folder: folders.byRemote.get(sameRemote(r.remote)) ?? null,
+        folder: folders.byRemote.get(repositoryKey(r.remote)) ?? null,
         alsoIn: r.mirror ? [] : [...new Set(loose.filter((x) => x.platform !== account.platform && x.name === r.name.toLowerCase()).map((x) => x.label))],
       })),
     );
@@ -130,7 +128,7 @@ export class ProjectsUseCase implements Projects {
       await api.updateRepository(platform, input.remote, pending);
       return { outcomes: [{ platform, label: connector.label, result: 'ok', detail: done }] };
     } catch (error) {
-      return { outcomes: [{ platform, label: connector.label, result: 'failed', detail: message(error) }] };
+      return { outcomes: [{ platform, label: connector.label, result: 'failed', detail: errorText(error) }] };
     }
   }
 
@@ -163,7 +161,7 @@ export class ProjectsUseCase implements Projects {
     }
     for (const p of view.projects) {
       if (p.mirror && !folders.has(p.mirror)) folders.set(p.mirror, p.path);
-      for (const r of p.remotes) if (!byRemote.has(sameRemote(r.url))) byRemote.set(sameRemote(r.url), p.path);
+      for (const r of p.remotes) if (!byRemote.has(repositoryKey(r.url))) byRemote.set(repositoryKey(r.url), p.path);
     }
     return { byMirror: folders, byRemote };
   }

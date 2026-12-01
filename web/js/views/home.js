@@ -2,7 +2,7 @@
 // aún solo están allí) y otra con los compartidos contigo. Se marcan uno o varios y arriba se elige qué hacer:
 // pasarlos a Minigit, descargarlos, archivarlos, hacerlos privados o públicos, ocultarlos..., sin entrar nunca en
 // la web de cada servicio.
-import { $, api, busy, emptyState, esc, openModal, plural, serverInfo, toast } from '../core.js';
+import { $, api, busy, emptyState, esc, openLink, openModal, plural, serverInfo, toast } from '../core.js';
 import { batchCard, loadBatch, startBatch } from './adopt-batch.js';
 import { describeFolder, folderField, wirePicker } from './folders.js';
 
@@ -391,12 +391,6 @@ export async function homePage({ query }, view) {
   };
 
   return () => clearInterval(timer);
-}
-
-// La página de un repositorio se abre en el navegador de siempre (en la app de escritorio, no en su ventana).
-async function openLink(url) {
-  if ((await serverInfo()).desktop) await api('POST', '/api/desktop/open-link', { url });
-  else window.open(url, '_blank', 'noopener');
 }
 
 // La carpeta de trabajo, la primera vez que hace falta (luego se cambia en Ajustes).

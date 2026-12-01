@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { platformId } from '../../domain/platform.ts';
-import { mirrorName, plainText } from '../../domain/values.ts';
+import { errorText, mirrorName, plainText } from '../../domain/values.ts';
 import type { AdoptBatch, AdoptBatchInput, AdoptBatchItemView, AdoptBatchView, AdoptRepository, MigrateMirror, MigrationView } from '../ports/in/minigit.ts';
 import type { SyncRecordStore } from '../ports/out/sync-record-store.ts';
 import type { Clock } from '../ports/out/clock.ts';
@@ -22,7 +22,6 @@ export interface AdoptBatchDeps {
 }
 
 const MAX_REPOS = 500;
-const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
 
 interface Item {
   remote: string;
@@ -174,7 +173,7 @@ export class AdoptBatchUseCase implements AdoptBatch {
         if (item.archived) await this.#archiveCopies(item, batch.platform);
       } catch (error) {
         item.state = 'error';
-        item.detail = message(error);
+        item.detail = errorText(error);
       }
     }
     batch.status = batch.cancel ? 'cancelled' : 'done';
@@ -192,7 +191,7 @@ export class AdoptBatchUseCase implements AdoptBatch {
       try {
         await this.#deps.api.updateRepository(t.platform, t.remote, { archived: true });
       } catch (error) {
-        failed.push(`${label} (${message(error)})`);
+        failed.push(`${label} (${errorText(error)})`);
       }
     }
     if (failed.length) {

@@ -1,5 +1,5 @@
 // Arranque de la interfaz: sesión, menú, páginas y atajos.
-import { $, api, busy, esc, serverInfo, toast, whenUnauthorized } from './core.js';
+import { $, api, busy, esc, openLink, serverInfo, toast, whenUnauthorized } from './core.js';
 import { currentPath, go, render, route } from './router.js';
 import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
@@ -81,7 +81,7 @@ function showUpdate(u) {
   banner.onclick = (e) => {
     const btn = e.target.closest('[data-update]');
     if (!btn) return;
-    if (btn.dataset.update === 'notes') return void api('POST', '/api/desktop/open-link', { url: u.page }).catch((err) => toast(err.message, true));
+    if (btn.dataset.update === 'notes') return void openLink(u.page).catch((err) => toast(err.message, true));
     if (btn.dataset.update === 'later') {
       try {
         sessionStorage.setItem('minigit.actualizacion.luego', u.available);

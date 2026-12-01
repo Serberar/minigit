@@ -1,5 +1,5 @@
 import { DomainError } from '../../domain/errors.ts';
-import { plainText } from '../../domain/values.ts';
+import { errorText, plainText } from '../../domain/values.ts';
 import type { AccountSetup, AccountSetupView } from '../ports/in/minigit.ts';
 import type { ConnectorSetup, SetupFamily } from '../ports/out/connector-setup.ts';
 import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
@@ -13,7 +13,6 @@ export interface AccountSetupDeps {
 
 // Nombre de una cuenta extra (la principal no lleva nombre).
 const ACCOUNT = /^[a-z0-9]{1,20}$/i;
-const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
 
 // Las cuentas de cada plataforma y sus credenciales, configuradas desde la interfaz (app de escritorio). Al
 // guardar se comprueba la cuenta con la plataforma; no se puede quitar una cuenta que usan los espejos.
@@ -32,7 +31,7 @@ export class AccountSetupUseCase implements AccountSetup {
     try {
       accounts = await setup.accounts();
     } catch (error) {
-      problem ??= message(error);
+      problem ??= errorText(error);
     }
     return { protection: await setup.protection().catch(() => null), problem, families: setup.families(), accounts };
   }
@@ -68,8 +67,8 @@ export class AccountSetupUseCase implements AccountSetup {
       connector = await this.#deps.setup.save(family.id, account, values, keep);
     } catch (error) {
       // Si mientras tanto se supo que lo guardado no se puede leer, es un conflicto; lo demás, datos no válidos.
-      if (this.#deps.setup.blocked()) throw DomainError.conflict(message(error));
-      throw DomainError.validation(message(error));
+      if (this.#deps.setup.blocked()) throw DomainError.conflict(errorText(error));
+      throw DomainError.validation(errorText(error));
     }
     // Se comprueba con la plataforma: lo guardado se queda aunque falle (puede que no haya red).
     const { api } = this.#deps;
@@ -78,7 +77,7 @@ export class AccountSetupUseCase implements AccountSetup {
       const who = await api.account(connector);
       return { connector, check: { ok: true, message: `Conectado como ${plainText(who.login, 100)}.` } };
     } catch (error) {
-      return { connector, check: { ok: false, message: `Guardado, pero la plataforma no lo acepta: ${message(error)}` } };
+      return { connector, check: { ok: false, message: `Guardado, pero la plataforma no lo acepta: ${errorText(error)}` } };
     }
   }
 
@@ -95,7 +94,7 @@ export class AccountSetupUseCase implements AccountSetup {
     try {
       await this.#deps.setup.remove(family.id, account);
     } catch (error) {
-      throw DomainError.conflict(message(error));
+      throw DomainError.conflict(errorText(error));
     }
     return this.get();
   }
@@ -105,7 +104,7 @@ export class AccountSetupUseCase implements AccountSetup {
     try {
       await this.#deps.setup.reset();
     } catch (error) {
-      throw DomainError.conflict(message(error));
+      throw DomainError.conflict(errorText(error));
     }
     return this.get();
   }

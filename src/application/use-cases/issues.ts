@@ -1,7 +1,7 @@
 import { DomainError } from '../../domain/errors.ts';
 import type { Mirror } from '../../domain/mirror.ts';
 import { platformId, type Platform } from '../../domain/platform.ts';
-import { mirrorName, plainText } from '../../domain/values.ts';
+import { errorText, mirrorName, plainText } from '../../domain/values.ts';
 import type { IssuesView, Issues, IssueView, PullRequestsView } from '../ports/in/minigit.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
@@ -16,7 +16,6 @@ export interface IssuesDeps {
 
 // Cuántas issues o pull requests de cada estado se muestran por plataforma.
 export const ISSUE_LIMIT = 200;
-const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
 const safeUrl = (url: string) => (/^https:\/\//.test(url) ? url : '');
 
 // Las issues y pull requests de cada plataforma de un espejo. No se sincronizan: cada plataforma tiene las suyas.
@@ -64,7 +63,7 @@ export class IssuesUseCase implements Issues {
     try {
       return issueView(await this.#deps.api.createIssue(platform, mirror.remoteFor(platform), { title, body: input.body }));
     } catch (error) {
-      throw DomainError.conflict(message(error));
+      throw DomainError.conflict(errorText(error));
     }
   }
 
@@ -76,7 +75,7 @@ export class IssuesUseCase implements Issues {
     try {
       await this.#deps.api.setIssueState(platform, mirror.remoteFor(platform), input.number, state);
     } catch (error) {
-      throw DomainError.conflict(message(error));
+      throw DomainError.conflict(errorText(error));
     }
   }
 
@@ -90,7 +89,7 @@ export class IssuesUseCase implements Issues {
         try {
           return { ...base, items: await work(t.platform, t.remote), error: null };
         } catch (error) {
-          return { ...base, items: [] as T[], error: message(error) };
+          return { ...base, items: [] as T[], error: errorText(error) };
         }
       }),
     );

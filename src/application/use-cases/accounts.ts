@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { platformId } from '../../domain/platform.ts';
-import { plainText } from '../../domain/values.ts';
+import { errorText, plainText } from '../../domain/values.ts';
 import type {
   AccountView,
   AdoptRepository,
@@ -20,7 +20,6 @@ import { labelsFrom } from '../views.ts';
 // Cuántos repositorios de una cuenta se listan como mucho.
 export const REPOSITORY_LIMIT = 500;
 
-const message = (error: unknown) => plainText(error instanceof Error ? error.message : String(error), 300);
 
 // Las cuentas: cada conector con sus credenciales y, si puede usar la API, a qué cuenta pertenece el token.
 export class ListAccountsUseCase implements ListAccounts {
@@ -42,7 +41,7 @@ export class ListAccountsUseCase implements ListAccounts {
             const a = await api.account(c.id);
             account = { login: plainText(a.login, 100), name: plainText(a.name, 200) };
           } catch (e) {
-            error = message(e);
+            error = errorText(e);
           }
         }
         return { platform: c.id, label: c.label, configured: c.configured, automate, account, error };
@@ -68,7 +67,7 @@ export class ListPlatformRepositoriesUseCase implements ListPlatformRepositories
     try {
       repos = await api.listRepositories(platform, REPOSITORY_LIMIT);
     } catch (error) {
-      throw DomainError.conflict(message(error));
+      throw DomainError.conflict(errorText(error));
     }
     const mirrors = await catalog.list();
     return repos
@@ -113,7 +112,7 @@ export class AdoptRepositoryUseCase implements AdoptRepository {
       migration = await this.#deps.migrateMirror.execute({ mirror: created.mirror.name, source: input.platform, allowEmpty: true });
     } catch (error) {
       // El espejo ya existe: se dice claramente que falta la copia y cómo repetirla.
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorText(error, 500);
       throw DomainError.conflict(`El espejo ${created.mirror.name} se ha creado, pero la primera copia desde su plataforma falló: ${reason} Repítela con "Migrar" en la pestaña Ramas del espejo, o volviendo a convertirlo.`);
     }
     return { ...created, migration };

@@ -1,7 +1,7 @@
 import { DomainError } from '../../domain/errors.ts';
 import { MIN_TARGETS } from '../../domain/mirror.ts';
 import { platformId } from '../../domain/platform.ts';
-import { mirrorName, plainText, remoteUrl } from '../../domain/values.ts';
+import { errorText, mirrorName, plainText, remoteUrl } from '../../domain/values.ts';
 import type {
   CreatedRepositoryView,
   CreateMirror,
@@ -72,7 +72,7 @@ export class CreateMirrorUseCase implements CreateMirror {
       } catch (error) {
         const done = repositories.filter((r) => r.created).map((r) => `${r.label} (${r.remote})`);
         throw DomainError.conflict(
-          `No se pudo crear el repositorio en ${labelOf(p.platform)}: ${plainText(error instanceof Error ? error.message : String(error))}` +
+          `No se pudo crear el repositorio en ${labelOf(p.platform)}: ${errorText(error)}` +
             (done.length ? ` Ya se crearon: ${done.join(', ')}; al repetir se reutilizarán.` : ''),
         );
       }

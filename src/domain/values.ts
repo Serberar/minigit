@@ -109,6 +109,11 @@ export function plainText(raw: string, limit = PLAIN_TEXT_LIMIT): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
+// El mensaje de un error cualquiera (de una plataforma, de git...) como texto plano y acotado.
+export function errorText(error: unknown, limit = 300): string {
+  return plainText(error instanceof Error ? error.message : String(error), limit);
+}
+
 // Identidad de un repositorio remoto, para saber si dos direcciones son el mismo: sin protocolo ni usuario,
 // sin barra final ni ".git", y sin distinguir mayúsculas (las forjas no las distinguen en las rutas).
 // Así https://host/u/r.git, https://host/u/r/ y git@host:u/r son el mismo repositorio.
