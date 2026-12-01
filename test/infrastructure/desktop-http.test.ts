@@ -73,7 +73,7 @@ describe('HTTP de la app de escritorio', () => {
     assert.equal(ok.headers.get('location'), '/');
     const cookie = ok.headers.get('set-cookie')!.split(';')[0]!;
     assert.match(cookie, /^minigit_session=/);
-    assert.equal((await fetch(`${base}/api/overview`, { headers: { Cookie: cookie } })).status, 200, 'la sesión vale');
+    assert.equal((await fetch(`${base}/api/mirrors`, { headers: { Cookie: cookie } })).status, 200, 'la sesión vale');
     const again = await fetch(`${base}/entrar?codigo=${code}`, { redirect: 'manual' });
     assert.equal(again.headers.get('set-cookie'), null, 'el código ya se gastó');
     assert.equal((await fetch(`${base}/entrar`, { method: 'POST', redirect: 'manual' })).status, 405);

@@ -5,21 +5,16 @@ import type { RepositoryBrowser } from '../../src/application/ports/out/reposito
 import { KeyedLock } from '../../src/application/keyed-lock.ts';
 import type { Minigit } from '../../src/application/ports/in/minigit.ts';
 import type { Clock } from '../../src/application/ports/out/clock.ts';
-import type { ConnectorCatalog, ConnectorInfo, WebhookEvent, WebhookRequest } from '../../src/application/ports/out/connector-catalog.ts';
+import type { ConnectorCatalog, ConnectorInfo } from '../../src/application/ports/out/connector-catalog.ts';
 import type { LocalBranch, LocalRepositories } from '../../src/application/ports/out/local-repositories.ts';
 import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catalog.ts';
 import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
-import type { WebhookSecrets } from '../../src/application/ports/out/webhook-secrets.ts';
-import type { CreatedRepository, PlatformApi, RepositoryRequest, WebhookRequest as WebhookSetup , RemoteRepository , RepositoryPatch, RepositorySettings , Permission , IssueSummary, PullRequestSummary } from '../../src/application/ports/out/platform-api.ts';
-import { ConfigureWebhooksUseCase } from '../../src/application/use-cases/configure-webhooks.ts';
+import type { CreatedRepository, PlatformApi, RepositoryRequest, RemoteRepository , RepositoryPatch, RepositorySettings , Permission , IssueSummary, PullRequestSummary } from '../../src/application/ports/out/platform-api.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
-import { TestNotificationsUseCase } from '../../src/application/use-cases/test-notifications.ts';
 import type { SyncRecordStore } from '../../src/application/ports/out/sync-record-store.ts';
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
-import { GetWebhooksUseCase } from '../../src/application/use-cases/get-webhooks.ts';
-import { ReceiveWebhookUseCase } from '../../src/application/use-cases/receive-webhook.ts';
 import { PreviewResolutionUseCase, ResolveDivergenceUseCase } from '../../src/application/use-cases/resolve-divergence.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from '../../src/application/use-cases/delete-ref.ts';
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from '../../src/application/use-cases/accounts.ts';
@@ -35,7 +30,6 @@ import type { ConnectorSetup } from '../../src/application/ports/out/connector-s
 import type { HiddenRepositories } from '../../src/application/ports/out/hidden-repositories.ts';
 import type { WorkFolderStore } from '../../src/application/ports/out/work-folder.ts';
 import type { GitIdentity, LocalIdentityStore } from '../../src/application/ports/out/local-identity.ts';
-import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
 import { PlatformPuller } from '../../src/application/platform-puller.ts';
@@ -204,11 +198,6 @@ export class MemoryConnectors implements ConnectorCatalog {
   accepts(platform: string, remote: string) {
     return remote.startsWith(`https://${platform}.example/`);
   }
-  // Formato de prueba: el secreto va tal cual en x-firma; el cuerpo es el evento en JSON.
-  parseWebhook(_platform: string, { headers, body, secret }: WebhookRequest): WebhookEvent {
-    if (headers['x-firma'] !== secret) return { kind: 'unauthorized' };
-    return JSON.parse(body) as WebhookEvent;
-  }
 }
 
 // API de plataformas en memoria: crea repositorios https://<plataforma>.example/<dueño>/<nombre>.git.
@@ -307,30 +296,6 @@ export class FakePlatformApi implements PlatformApi {
     this.existing.add(remote);
     return { remote, created };
   }
-  async removeWebhook(platform: string, w: { remote: string; url: string }) {
-    this.calls.push(`unhook:${platform}:${w.url}`);
-    if (this.failing.has(platform)) throw new Error('sin permiso');
-    return 'removed' as const;
-  }
-  async ensureWebhook(platform: string, w: WebhookSetup) {
-    this.calls.push(`hook:${platform}:${w.url}:${w.secret}`);
-    if (this.failing.has(platform)) throw new Error('sin permiso');
-    return 'created' as const;
-  }
-}
-
-export class MemoryWebhookSecrets implements WebhookSecrets {
-  async secretFor(mirror: string, platform: string) {
-    return `secreto-${mirror}-${platform}`;
-  }
-  readonly forgotten: string[] = [];
-  async forget(mirror: string) {
-    this.forgotten.push(mirror);
-  }
-  readonly renamed: string[] = [];
-  async rename(from: string, to: string) {
-    this.renamed.push(`${from}->${to}`);
-  }
 }
 
 type Scripted = PushResult | 'throw';
@@ -428,15 +393,6 @@ export class RecordingNotifier implements Notifier {
 }
 
 // Canales de aviso de prueba: devuelve lo programado o falla.
-export class FakeTester {
-  results: string[] = [];
-  failure: string | null = null;
-  async test() {
-    if (this.failure) throw new Error(this.failure);
-    return this.results;
-  }
-}
-
 // Repositorio de prueba para el explorador: una rama main con un commit, un README y una carpeta src.
 export class MemoryBrowser implements RepositoryBrowser {
   readonly calls: string[] = [];
@@ -729,21 +685,16 @@ export function createTestApp() {
   const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
   const pushChange = new PushChangeUseCase(sync);
   const pushTags = new PushTagsUseCase(sync);
-  const secrets = new MemoryWebhookSecrets();
   const puller = new PlatformPuller({ repositories, git, connectors, notifier, lock, pushChange, pushTags });
-  const receiveWebhook = new ReceiveWebhookUseCase({ catalog, records, connectors, notifier, secrets, puller });
   const retryPending = new RetryPendingUseCase(sync);
   const syncMirror = new SyncMirrorUseCase({ catalog, records, repositories, pushChange });
   const api = new FakePlatformApi();
-  const baseUrl = 'https://minigit.example';
   const registerMirror = new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock });
-  const configureWebhooks = new ConfigureWebhooksUseCase({ catalog, connectors, secrets, api, baseUrl });
-  const manage = { catalog, records, repositories, connectors, secrets, api, lock, pushChange, baseUrl };
-  const tester = new FakeTester();
+  const manage = { catalog, records, repositories, connectors, api, lock, pushChange };
   const reconcile = new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller });
   const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
   const browser = new MemoryBrowser();
-  const createMirror = new CreateMirrorUseCase({ catalog, connectors, api, registerMirror, configureWebhooks, baseUrl });
+  const createMirror = new CreateMirrorUseCase({ catalog, connectors, api, registerMirror });
   const migrateMirror = new MigrateMirrorUseCase(sync);
   const activity = new MemoryActivityLog();
   const workspace = new MemoryWorkspace();
@@ -766,16 +717,11 @@ export function createTestApp() {
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
     syncMirror,
-    receiveWebhook,
-    getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets, baseUrl }),
     createMirror,
-    configureWebhooks,
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
-    testNotifications: new TestNotificationsUseCase({ tester }),
     reconcile,
-    getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
     accountSetup: new AccountSetupUseCase({ setup, catalog, api }),
@@ -804,5 +750,5 @@ export function createTestApp() {
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   const app = withActivity(raw, activity, clock, connectors);
-  return { app, activity, workspace, workFolder, identity, setup, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
+  return { app, activity, workspace, workFolder, identity, setup, catalog, records, repositories, connectors, git, notifier, clock, api, browser };
 }

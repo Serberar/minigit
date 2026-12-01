@@ -10,7 +10,6 @@ import type {
   RepositoryPatch,
   RepositoryRequest,
   RepositorySettings,
-  WebhookRequest,
 } from '../../../../application/ports/out/platform-api.ts';
 
 // Lo que sabe hacer con su API el conector de una plataforma.
@@ -28,8 +27,6 @@ export interface PlatformApiClient {
   updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
   listRepositories(limit: number): Promise<RemoteRepository[]>;
   createRepository(request: RepositoryRequest): Promise<CreatedRepository>;
-  ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'>;
-  removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'>;
 }
 
 export class ApiError extends Error {

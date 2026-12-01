@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { builtInConnectors, ConnectorRegistry } from '../../src/infrastructure/out/connectors/connector-registry.ts';
-import { hmacHex } from '../../src/infrastructure/out/connectors/webhooks.ts';
 
 const env = {
   GITHUB_TOKEN: 'gh-secreto',
@@ -61,55 +60,6 @@ describe('conectores incluidos', () => {
   });
 });
 
-describe('avisos (webhooks) de cada plataforma', () => {
-  const secret = 'secreto-compartido';
-  const push = JSON.stringify({ ref: 'refs/heads/main', before: 'a'.repeat(40), after: 'b'.repeat(40) });
-  const sign = (body: string) => hmacHex(secret, body);
-  const parse = (platform: string, headers: Record<string, string>, body = push) =>
-    registry.parseWebhook(platform, { headers, body, secret });
-
-  it('GitHub: firma HMAC en X-Hub-Signature-256', () => {
-    assert.deepEqual(parse('github', { 'x-github-event': 'push', 'x-hub-signature-256': `sha256=${sign(push)}` }), {
-      kind: 'branch',
-      branch: 'main',
-      commit: 'b'.repeat(40),
-    });
-    assert.deepEqual(parse('github', { 'x-github-event': 'push', 'x-hub-signature-256': `sha256=${'0'.repeat(64)}` }), { kind: 'unauthorized' });
-    assert.deepEqual(parse('github', { 'x-github-event': 'push' }), { kind: 'unauthorized' });
-    const ping = '{"zen":"x"}';
-    assert.deepEqual(parse('github', { 'x-github-event': 'ping', 'x-hub-signature-256': `sha256=${sign(ping)}` }, ping), { kind: 'ping' });
-    assert.equal(parse('github', { 'x-github-event': 'issues', 'x-hub-signature-256': `sha256=${sign(push)}` }).kind, 'ignored');
-    const form = `payload=${encodeURIComponent(push)}`;
-    assert.equal(parse('github', { 'x-github-event': 'push', 'x-hub-signature-256': `sha256=${sign(form)}` }, form).kind, 'branch');
-    const deleted = JSON.stringify({ ref: 'refs/heads/vieja', after: '0'.repeat(40), deleted: true });
-    assert.deepEqual(parse('github', { 'x-github-event': 'push', 'x-hub-signature-256': `sha256=${sign(deleted)}` }, deleted), {
-      kind: 'branch',
-      branch: 'vieja',
-      commit: null,
-    });
-    const tag = JSON.stringify({ ref: 'refs/tags/v1', after: 'c'.repeat(40) });
-    assert.deepEqual(parse('github', { 'x-github-event': 'push', 'x-hub-signature-256': `sha256=${sign(tag)}` }, tag), { kind: 'tag' });
-  });
-
-  it('GitLab: secreto tal cual en X-Gitlab-Token', () => {
-    assert.equal(parse('gitlab', { 'x-gitlab-event': 'Push Hook', 'x-gitlab-token': secret }).kind, 'branch');
-    assert.equal(parse('gitlab', { 'x-gitlab-event': 'Tag Push Hook', 'x-gitlab-token': secret }).kind, 'branch');
-    assert.deepEqual(parse('gitlab', { 'x-gitlab-event': 'Push Hook', 'x-gitlab-token': 'otro' }), { kind: 'unauthorized' });
-    assert.equal(parse('gitlab', { 'x-gitlab-event': 'Issue Hook', 'x-gitlab-token': secret }).kind, 'ignored');
-  });
-
-  it('Forgejo (y Gitea): firma HMAC en hexadecimal', () => {
-    assert.equal(parse('forgejo', { 'x-forgejo-event': 'push', 'x-forgejo-signature': sign(push) }).kind, 'branch');
-    assert.equal(parse('forgejo', { 'x-gitea-event': 'push', 'x-gitea-signature': sign(push) }).kind, 'branch');
-    assert.deepEqual(parse('forgejo', { 'x-forgejo-event': 'push', 'x-forgejo-signature': sign('otro cuerpo') }), { kind: 'unauthorized' });
-  });
-
-  it('una plataforma sin conector no se acepta', () => {
-    assert.deepEqual(parse('desconocida', {}), { kind: 'unauthorized' });
-  });
-});
-
-// Varias cuentas de una misma plataforma: GITHUB_TOKEN_<NOMBRE>, GITLAB_URL_<NOMBRE>...
 describe('varias cuentas por plataforma', () => {
   const multi = new ConnectorRegistry(
     builtInConnectors({

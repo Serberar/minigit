@@ -1,7 +1,6 @@
 # Integración continua de Minigit.
 # - pruebas: tipos y todos los tests (git y git-lfs reales) en Linux y Windows; en Windows, además,
 #   construye Minigit.exe, lo prueba y lo deja para descargar.
-# - imagen: construye la imagen de Docker y la arranca como en Render (prueba de humo).
 # - ataques: los scripts de ataque que comprueban sus propias invariantes; cada semana y a mano.
 name: CI
 
@@ -55,14 +54,6 @@ jobs:
           path: capturas
           if-no-files-found: ignore
 
-  imagen:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prueba de humo de la imagen
-        run: bash scripts/smoke-docker.sh minigit:ci
-
   ataques:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -75,7 +66,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Scripts de ataque con invariantes
-        run: npm run ataques -- 22 23 24 25
+        run: npm run ataques -- 22 23 24 25 27
 
   # Contra las plataformas de verdad: solo con los secretos del repositorio definidos (si no, se saltan).
   # Los secretos de Actions no pueden empezar por GITHUB_: el token de GitHub va en MINIGIT_REAL_GITHUB_TOKEN.

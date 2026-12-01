@@ -3,27 +3,22 @@ import { MIN_TARGETS } from '../../domain/mirror.ts';
 import { platformId } from '../../domain/platform.ts';
 import { mirrorName, plainText, remoteUrl } from '../../domain/values.ts';
 import type {
-  ConfigureWebhooks,
   CreatedRepositoryView,
   CreateMirror,
   CreateMirrorInput,
   CreateMirrorView,
-  OutcomeView,
   RegisterMirror,
 } from '../ports/in/minigit.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
 import type { PlatformApi } from '../ports/out/platform-api.ts';
 import { labelsFrom } from '../views.ts';
-import { publicBaseUrl } from './configure-webhooks.ts';
 
 export interface CreateMirrorDeps {
   readonly catalog: MirrorCatalog;
   readonly connectors: ConnectorCatalog;
   readonly api: PlatformApi;
   readonly registerMirror: RegisterMirror;
-  readonly configureWebhooks: ConfigureWebhooks;
-  readonly baseUrl: string;
 }
 
 const OWNER = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
@@ -31,7 +26,7 @@ const OWNER = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 // Crear un espejo desde cero: el repositorio se crea en cada plataforma por su API (si ya existía, se usa),
-// se registra el espejo con esas direcciones y se configuran los webhooks.
+// se registra el espejo con esas direcciones.
 // Si una plataforma no puede crear su repositorio, no se registra nada y se dice qué se creó ya, para poder
 // repetirlo (los que ya existen se reutilizan).
 export class CreateMirrorUseCase implements CreateMirror {
@@ -42,7 +37,7 @@ export class CreateMirrorUseCase implements CreateMirror {
   }
 
   async execute(input: CreateMirrorInput): Promise<CreateMirrorView> {
-    const { catalog, connectors, api, registerMirror, configureWebhooks, baseUrl } = this.#deps;
+    const { catalog, connectors, api, registerMirror } = this.#deps;
     const name = mirrorName(input.name);
     const labelOf = labelsFrom(connectors);
     const description = plainText(input.description ?? '', 300);
@@ -86,12 +81,6 @@ export class CreateMirrorUseCase implements CreateMirror {
     const targets = [...(existing ? [existing] : []), ...repositories.map((r) => ({ platform: r.platform, remote: r.remote }))];
     const mirror = await registerMirror.execute({ name, targets });
     const notes: string[] = [];
-    let webhooks: OutcomeView[] = [];
-    if (publicBaseUrl(baseUrl)) {
-      webhooks = await configureWebhooks.execute({ mirror: name });
-    } else {
-      notes.push('Sin dirección pública (MINIGIT_PUBLIC_URL) no se han configurado los webhooks: los push hechos directamente en una plataforma no llegarán solos.');
-    }
-    return { mirror, repositories, webhooks, notes };
+    return { mirror, repositories, notes };
   }
 }

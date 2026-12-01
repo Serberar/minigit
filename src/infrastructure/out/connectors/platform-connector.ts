@@ -1,6 +1,4 @@
-import type { WebhookEvent, WebhookRequest } from '../../../application/ports/out/connector-catalog.ts';
 import type { PlatformApiClient } from './api/rest.ts';
-import type { WebhookFormat } from './webhooks.ts';
 
 // Un conector de plataforma. Añadir una plataforma nueva es escribir uno de estos y registrarlo en la raíz:
 // el núcleo de Minigit no cambia.
@@ -15,8 +13,6 @@ export interface PlatformConnector {
   authHeader(remote: string): string | null;
   // Valores que nunca deben aparecer en mensajes.
   readonly secrets: readonly string[];
-  // Verifica y traduce un aviso (webhook) de la plataforma.
-  parseWebhook(request: WebhookRequest): WebhookEvent;
   // Cliente de la API de la plataforma, si hay credenciales para usarla.
   readonly api: PlatformApiClient | null;
 }
@@ -30,7 +26,6 @@ export interface TokenConnectorOptions {
   readonly hosts: readonly string[];
   readonly user: string | undefined;
   readonly token: string | undefined;
-  readonly webhooks: WebhookFormat;
   // Crea el cliente de la API con el token (solo se llama si hay token).
   readonly api?: (token: string) => PlatformApiClient;
 }
@@ -44,7 +39,6 @@ export class TokenConnector implements PlatformConnector {
   readonly #hostnames: ReadonlySet<string>;
   readonly #user: string | undefined;
   readonly #token: string | undefined;
-  readonly #webhooks: WebhookFormat;
   readonly api: PlatformApiClient | null;
 
   constructor(options: TokenConnectorOptions) {
@@ -55,7 +49,6 @@ export class TokenConnector implements PlatformConnector {
     this.#hostnames = new Set(options.hosts.map((h) => h.toLowerCase().replace(/:\d+$/, '')));
     this.#user = options.user?.trim() || undefined;
     this.#token = options.token?.trim() || undefined;
-    this.#webhooks = options.webhooks;
     this.api = this.#token && options.api ? options.api(this.#token) : null;
   }
 
@@ -80,10 +73,6 @@ export class TokenConnector implements PlatformConnector {
       return this.#hostnames.has(url.hostname.toLowerCase()) && validPath(url.pathname);
     }
     return false;
-  }
-
-  parseWebhook(request: WebhookRequest): WebhookEvent {
-    return this.#webhooks.parse(request);
   }
 
   authHeader(remote: string): string | null {

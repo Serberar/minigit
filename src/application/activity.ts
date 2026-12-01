@@ -36,7 +36,7 @@ export function withActivity(app: Minigit, log: ActivityLog, clock: Clock, conne
     createMirror: {
       execute: async (input) => {
         const r = await app.createMirror.execute(input);
-        await note('mirror', r.mirror.name, `Espejo ${r.mirror.name} creado y sus repositorios en ${r.repositories.map((x) => x.label).join(', ')}`, resultOf(r.webhooks), [...r.notes, ...detailsOf(r.webhooks)]);
+        await note('mirror', r.mirror.name, `Espejo ${r.mirror.name} creado y sus repositorios en ${r.repositories.map((x) => x.label).join(', ')}`, 'ok', [...r.notes]);
         return r;
       },
     },
@@ -44,7 +44,7 @@ export function withActivity(app: Minigit, log: ActivityLog, clock: Clock, conne
       execute: async (input) => {
         const r = await app.adoptRepository.execute(input);
         const bad = r.migration.branches.flatMap((b) => b.outcomes);
-        await note('mirror', r.mirror.name, `Repositorio de ${labelOf(input.platform)} convertido en el espejo ${r.mirror.name}`, resultOf([...r.webhooks, ...bad]), [`Origen: ${input.remote}`, ...r.notes, ...detailsOf([...r.webhooks, ...bad])]);
+        await note('mirror', r.mirror.name, `Repositorio de ${labelOf(input.platform)} convertido en el espejo ${r.mirror.name}`, resultOf(bad), [`Origen: ${input.remote}`, ...r.notes, ...detailsOf(bad)]);
         return r;
       },
     },

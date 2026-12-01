@@ -19,7 +19,7 @@ export interface PlatformPullerDeps {
   readonly pushTags: PushTags;
 }
 
-// Trae a Minigit un cambio hecho directamente en una plataforma (lo usan los webhooks y la consulta
+// Trae a Minigit un cambio hecho directamente en una plataforma (lo usa la consulta
 // periódica de las plataformas). Si es un avance limpio sobre la rama de Minigit, la adopta y la replica en
 // las demás; si la plataforma va por detrás, le envía lo de Minigit; si tiene otra historia, queda como
 // divergencia sin sobrescribir nada.

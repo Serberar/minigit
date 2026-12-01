@@ -24,7 +24,7 @@ export interface ReconcileDeps {
 // Puesta al día periódica de todos los espejos:
 // 1. Reintenta los cambios pendientes cuando les toca (espera creciente; las divergencias no, necesitan una decisión).
 // 2. Replica lo que llegó a Minigit sin replicarse (servidor parado, aviso perdido).
-// 3. Si se pide, consulta las plataformas por si alguna cambió sin avisar (webhook perdido o sin configurar).
+// 3. Si se pide, consulta las plataformas por si alguna cambió (un push o un merge hecho directamente en ella).
 // Un fallo en un espejo no impide los demás.
 export class ReconcileUseCase implements Reconcile {
   readonly #deps: ReconcileDeps;

@@ -8,7 +8,6 @@ describe('configuración', () => {
     assert.equal(c.host, '127.0.0.1');
     assert.equal(c.port, 4000);
     assert.equal(c.gitTimeoutMs, 600_000);
-    assert.equal(c.trustProxy, false);
     assert.equal(c.apiToken, undefined);
     assert.equal(c.reconcileMs, 60_000);
     assert.equal(c.pollMs, 600_000);
@@ -52,29 +51,9 @@ describe('configuración', () => {
     assert.equal(c.logLevel, 'debug');
   });
 
-  it('avisos por correo: solo con SMTP_HOST, y entonces valida remitente y destinatarios', () => {
-    assert.equal(loadConfig({}, '/srv').email, null);
-    const ok = loadConfig({ SMTP_HOST: 'smtp.example.com', SMTP_FROM: 'minigit@example.com', MINIGIT_NOTIFY_EMAIL: 'a@example.com, b@example.com' }, '/srv').email;
-    assert.deepEqual([ok?.port, ok?.secure, ok?.to], [587, 'starttls', ['a@example.com', 'b@example.com']]);
-    assert.equal(loadConfig({ SMTP_HOST: 'x.com', SMTP_PORT: '465', SMTP_FROM: 'm@x.com', MINIGIT_NOTIFY_EMAIL: 'a@x.com' }, '/srv').email?.secure, 'tls');
-    for (const env of [
-      { SMTP_HOST: 'x.com', MINIGIT_NOTIFY_EMAIL: 'a@x.com' },
-      { SMTP_HOST: 'x.com', SMTP_FROM: 'm@x.com' },
-      { SMTP_HOST: 'x.com', SMTP_FROM: 'm@x.com', MINIGIT_NOTIFY_EMAIL: 'no es correo' },
-      { SMTP_HOST: 'x.com', SMTP_FROM: 'm@x.com', MINIGIT_NOTIFY_EMAIL: 'a@x.com', SMTP_SECURE: 'quizas' },
-    ]) {
-      assert.throws(() => loadConfig(env, '/srv'), Error, JSON.stringify(env));
-    }
-  });
-
-  it('admite el host de Render y los configurados', () => {
-    const c = loadConfig(
-      { RENDER_EXTERNAL_HOSTNAME: 'minigit.onrender.com', MINIGIT_ALLOWED_HOSTS: 'Git.Midominio.com, otro.example:8080', MINIGIT_TRUST_PROXY: '1' },
-      '/srv',
-    );
-    assert.ok(c.allowedHosts.includes('minigit.onrender.com'));
+  it('admite los nombres de host configurados', () => {
+    const c = loadConfig({ MINIGIT_ALLOWED_HOSTS: 'Git.Midominio.com, otro.example:8080' }, '/srv');
     assert.ok(c.allowedHosts.includes('git.midominio.com'));
     assert.ok(c.allowedHosts.includes('otro.example'));
-    assert.equal(c.trustProxy, true);
   });
 });

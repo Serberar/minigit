@@ -1,4 +1,4 @@
-import type { ConnectorCatalog, ConnectorInfo, WebhookEvent, WebhookRequest } from '../../../application/ports/out/connector-catalog.ts';
+import type { ConnectorCatalog, ConnectorInfo } from '../../../application/ports/out/connector-catalog.ts';
 import type {
   AccountInfo,
   Collaborator,
@@ -12,7 +12,6 @@ import type {
   RepositorySettings,
   PlatformApi,
   RepositoryRequest,
-  WebhookRequest as WebhookSetup,
 } from '../../../application/ports/out/platform-api.ts';
 import type { PlatformApiClient } from './api/rest.ts';
 import { forgejoConnectors } from './forgejo.ts';
@@ -45,11 +44,6 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
   accepts(platform: string, remote: string): boolean {
     return this.#connectors.get(platform)?.accepts(remote) ?? false;
-  }
-
-  parseWebhook(platform: string, request: WebhookRequest): WebhookEvent {
-    const connector = this.#connectors.get(platform);
-    return connector ? connector.parseWebhook(request) : { kind: 'unauthorized' };
   }
 
   canAutomate(platform: string): boolean {
@@ -106,14 +100,6 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository> {
     return this.#api(platform).createRepository(request);
-  }
-
-  ensureWebhook(platform: string, request: WebhookSetup): Promise<'created' | 'updated'> {
-    return this.#api(platform).ensureWebhook(request);
-  }
-
-  removeWebhook(platform: string, request: { remote: string; url: string }): Promise<'removed' | 'absent'> {
-    return this.#api(platform).removeWebhook(request);
   }
 
   #api(platform: string): PlatformApiClient {

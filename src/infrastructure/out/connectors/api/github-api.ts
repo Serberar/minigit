@@ -1,13 +1,9 @@
-import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
+import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
 import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
 
 interface Repo {
   clone_url: string;
-}
-interface Hook {
-  id: number;
-  config?: { url?: string };
 }
 
 // API REST de GitHub: https://docs.github.com/en/rest
@@ -158,27 +154,6 @@ export class GithubApi implements PlatformApiClient {
     }
   }
 
-  async ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'> {
-    const repo = repositoryPath(request.remote).split('/').map(encode).join('/');
-    const hooks = await rest<Hook[]>(this.#options, 'GET', `/repos/${repo}/hooks?per_page=100`);
-    // Al actualizar hay que volver a mandar el secreto: si no, GitHub lo borra.
-    const config = { url: request.url, content_type: 'json', secret: request.secret, insecure_ssl: '0' };
-    const existing = hooks.find((h) => h.config?.url === request.url);
-    if (existing) {
-      await rest(this.#options, 'PATCH', `/repos/${repo}/hooks/${existing.id}`, { active: true, events: ['push'], config });
-      return 'updated';
-    }
-    await rest(this.#options, 'POST', `/repos/${repo}/hooks`, { name: 'web', active: true, events: ['push'], config });
-    return 'created';
-  }
-
-  async removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'> {
-    const repo = repositoryPath(request.remote).split('/').map(encode).join('/');
-    const hooks = await rest<Hook[]>(this.#options, 'GET', `/repos/${repo}/hooks?per_page=100`);
-    const existing = hooks.filter((h) => h.config?.url === request.url);
-    for (const h of existing) await rest(this.#options, 'DELETE', `/repos/${repo}/hooks/${h.id}`);
-    return existing.length ? 'removed' : 'absent';
-  }
 }
 
 function settingsOf(r: Record<string, any>): RepositorySettings {

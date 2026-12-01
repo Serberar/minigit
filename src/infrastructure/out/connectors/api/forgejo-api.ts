@@ -1,13 +1,9 @@
-import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
+import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
 import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Repo {
   clone_url: string;
-}
-interface Hook {
-  id: number;
-  config?: { url?: string };
 }
 
 // API REST de Forgejo (v1, compatible con Gitea): https://forgejo.org/docs/latest/user/api-usage/
@@ -141,26 +137,6 @@ export class ForgejoApi implements PlatformApiClient {
     }
   }
 
-  async ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'> {
-    const repo = repositoryPath(request.remote).split('/').map(encode).join('/');
-    const hooks = await rest<Hook[]>(this.#options, 'GET', `/repos/${repo}/hooks`);
-    const config = { url: request.url, content_type: 'json', secret: request.secret };
-    const existing = hooks.find((h) => h.config?.url === request.url);
-    if (existing) {
-      await rest(this.#options, 'PATCH', `/repos/${repo}/hooks/${existing.id}`, { active: true, events: ['push'], config });
-      return 'updated';
-    }
-    await rest(this.#options, 'POST', `/repos/${repo}/hooks`, { type: 'forgejo', active: true, events: ['push'], config });
-    return 'created';
-  }
-
-  async removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'> {
-    const repo = repositoryPath(request.remote).split('/').map(encode).join('/');
-    const hooks = await rest<Hook[]>(this.#options, 'GET', `/repos/${repo}/hooks`);
-    const existing = hooks.filter((h) => h.config?.url === request.url);
-    for (const h of existing) await rest(this.#options, 'DELETE', `/repos/${repo}/hooks/${h.id}`);
-    return existing.length ? 'removed' : 'absent';
-  }
 }
 
 function settingsOf(r: Record<string, any>): RepositorySettings {

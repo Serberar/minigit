@@ -46,10 +46,10 @@ describe('app de escritorio de principio a fin', () => {
     await rm(tmp, { recursive: true, force: true, maxRetries: 5 });
   });
 
-  it('arranca en este equipo, dice que es la app de escritorio y no consulta webhooks', async () => {
+  it('arranca en este equipo y dice que es la app de escritorio', async () => {
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
     const info = (await (await fetch(`${base}/api/info`, { headers: auth() })).json()) as Record<string, unknown>;
-    assert.deepEqual([info['local'], info['desktop'], info['publicUrl']], [true, true, null]);
+    assert.deepEqual([info['local'], info['desktop']], [true, true]);
     const settings = (await (await fetch(`${base}/api/settings`, { headers: auth() })).json()) as any;
     assert.equal(settings.reconcile.pollMinutes, 2);
     assert.equal(settings.dataDir, dataDir);

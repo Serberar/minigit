@@ -166,18 +166,8 @@ export class LoginThrottle {
   }
 }
 
-// Dirección del cliente para limitar intentos. Detrás del proxy del despliegue (trustProxy), todas las
-// conexiones vienen del proxy: la dirección real es la última de X-Forwarded-For, la que añade el proxy.
-// Sin proxy de confianza no se mira esa cabecera, porque el cliente podría inventarla.
-export function clientAddress(req: IncomingMessage, trustProxy: boolean): string {
-  if (trustProxy) {
-    const forwarded = String(req.headers['x-forwarded-for'] ?? '')
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean);
-    const last = forwarded.at(-1);
-    if (last) return last;
-  }
+// Dirección del cliente para limitar intentos (X-Forwarded-For no se mira: el cliente podría inventarla).
+export function clientAddress(req: IncomingMessage): string {
   return req.socket.remoteAddress ?? 'desconocido';
 }
 

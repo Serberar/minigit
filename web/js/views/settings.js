@@ -4,8 +4,6 @@ import { ago, api, busy, bytes, esc, plural, toast, when } from '../core.js';
 import { getTheme, setTheme } from '../theme.js';
 import { SHORTCUTS } from '../shortcuts.js';
 
-const SECURE = { tls: 'TLS', starttls: 'STARTTLS', none: 'sin cifrar' };
-
 export async function settingsPage(_params, view) {
   let [s, connectors] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/connectors')]);
   let [desktop, me, work] = await Promise.all([
@@ -18,7 +16,7 @@ export async function settingsPage(_params, view) {
   const reconcileFacts = (r) => `
     <dl class="facts">
       <dt>Cada</dt><dd>${r.everySeconds} s: reintenta lo pendiente y replica lo que llegó sin replicarse</dd>
-      <dt>Consulta las plataformas</dt><dd>${r.pollMinutes ? `cada ${r.pollMinutes} min` : 'nunca (solo con los webhooks)'}</dd>
+      <dt>Consulta las plataformas</dt><dd>${r.pollMinutes ? `cada ${r.pollMinutes} min` : 'nunca'}</dd>
       <dt>Última vuelta</dt><dd>${r.last ? `${ago(r.last.at)}: ${r.last.retried} reintentos, ${r.last.synced} ramas replicadas, ${r.last.pulled} cambios traídos` : '<span class="muted">aún ninguna desde que arrancó</span>'}</dd>
     </dl>
     ${r.last?.errors.length ? `<p class="note">Problemas en la última vuelta:</p><ul class="history">${r.last.errors.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
@@ -79,16 +77,7 @@ export async function settingsPage(_params, view) {
       </div>
       <div class="card">
         <h3>Avisos</h3>
-        ${
-          s.email
-            ? `<dl class="facts">
-                <dt>Por correo a</dt><dd>${s.email.to.map((x) => esc(x)).join(', ')}</dd>
-                <dt>Desde</dt><dd>${esc(s.email.from)}</dd>
-                <dt>Servidor</dt><dd><code>${esc(s.email.host)}:${s.email.port}</code> (${SECURE[s.email.secure] ?? esc(s.email.secure)})</dd>
-              </dl>`
-            : '<p class="muted">Sin correo: los avisos (cambios pendientes, divergencias, fallos) van al registro y a la actividad. Para recibirlos por correo, define SMTP_HOST, SMTP_FROM y MINIGIT_NOTIFY_EMAIL.</p>'
-        }
-        <div class="actions spaced-top"><button data-action="test-notify">Probar avisos</button></div>
+        <p class="muted">Si un cambio no llega a alguna de tus cuentas, o una tiene cambios distintos, Minigit te avisa junto al reloj y lo apunta en <a href="#/actividad">Actividad</a>.</p>
       </div>
       <div class="card">
         <h3>Apariencia</h3>
@@ -110,22 +99,12 @@ export async function settingsPage(_params, view) {
           <dt>En marcha</dt><dd title="${esc(when(s.startedAt))}">desde ${ago(s.startedAt)}</dd>
           <dt>Dónde se ejecuta</dt><dd>${s.local ? 'En este equipo: «Este equipo» está disponible.' : 'En un servidor: «Este equipo» está desactivado.'}</dd>
           <dt>Dirección</dt><dd><code>${esc(s.serverUrl)}</code></dd>
-          <dt>Dirección pública</dt><dd>${s.publicUrl ? `<code>${esc(s.publicUrl)}</code>` : `<span class="muted">${s.desktop ? 'no hace falta: la app consulta las plataformas cada pocos minutos' : 'sin definir (MINIGIT_PUBLIC_URL): sin webhooks automáticos'}</span>`}</dd>
           <dt>Datos</dt><dd><code class="path">${esc(s.dataDir)}</code></dd>
           <dt>Disco</dt><dd>${s.diskHealthy ? '<span class="badge ok">Se puede escribir</span>' : '<span class="badge err">No se puede escribir</span>'}</dd>
           <dt>Almacenamiento</dt><dd>${s.storage === 'sqlite' ? 'SQLite (minigit.db)' : 'Archivos JSON'}</dd>
           <dt>Programas</dt><dd>Node ${esc(s.node)} · git ${esc(s.git)}</dd>
           <dt>Registro</dt><dd>${esc(s.log.format)}, nivel ${esc(s.log.level)}</dd>
         </dl>
-      </div>
-      <div class="card">
-        <h3>Token de acceso</h3>
-        <p>${
-          s.token.source === 'env'
-            ? 'Viene de la variable MINIGIT_API_TOKEN. Para cambiarlo, cambia la variable y reinicia Minigit.'
-            : `Generado por Minigit y guardado en <code class="path">${esc(s.token.file)}</code>. Para cambiarlo, borra ese archivo (o define MINIGIT_API_TOKEN) y reinicia Minigit.`
-        }</p>
-        <p class="muted small">Sirve para entrar en esta interfaz y para la API. Al cambiarlo, todas las sesiones tienen que volver a entrar.</p>
       </div>
       <div class="card">
         <h3>Límites</h3>
@@ -183,12 +162,6 @@ export async function settingsPage(_params, view) {
         const r = await api('POST', '/api/local/pick-folder', { title: 'Elige tu carpeta de trabajo' });
         if (!r.supported) return toast('Este sistema no tiene la ventana para elegir carpeta: escribe la ruta.', true);
         if (r.path) view.querySelector('#work-form').path.value = r.path;
-      });
-    }
-    if (btn.dataset.action === 'test-notify') {
-      void busy(btn, async () => {
-        const r = await api('POST', '/api/notifications/test');
-        toast(r.results.join(' '));
       });
     }
     if (btn.dataset.action === 'quit') {

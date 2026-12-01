@@ -1,7 +1,6 @@
 import { accountEnv, accountId, accountLabel, accountsIn } from './accounts.ts';
 import { hostOf, TokenConnector } from './platform-connector.ts';
 import { GithubApi } from './api/github-api.ts';
-import { githubWebhooks } from './webhooks.ts';
 
 // GitHub: token de acceso con permiso de escritura en el contenido de los repositorios. GITHUB_URL solo para
 // GitHub Enterprise Server (su API está en /api/v3 salvo que se indique GITHUB_API_URL).
@@ -16,7 +15,6 @@ export function githubConnector(env: NodeJS.ProcessEnv, account: string | null =
     hosts: [host],
     user: 'x-access-token',
     token: v('TOKEN'),
-    webhooks: githubWebhooks,
     api: (token) => new GithubApi({ base: v('API_URL')?.trim() || defaultApi, token }),
   });
 }

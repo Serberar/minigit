@@ -36,7 +36,6 @@ for (const platform of platforms) {
     const id = randomBytes(4).toString('hex');
     const branch = `minigit-prueba-${id}`;
     const tag = `minigit-prueba-${id}`;
-    const hookUrl = `https://minigit.invalid/webhooks/prueba/${id}`;
     let tmp: string;
     let reposDir: string;
     let bare: string;
@@ -88,7 +87,6 @@ for (const platform of platforms) {
         const sha = tags.get(t);
         if (sha) await git.deleteRemoteRef(target(), `refs/tags/${t}`, sha);
       }
-      if (registry.canAutomate(platform.id)) await registry.removeWebhook(platform.id, { remote: platform.repo, url: hookUrl }).catch(() => undefined);
       await rm(tmp, { recursive: true, force: true });
     });
 
@@ -154,15 +152,11 @@ for (const platform of platforms) {
       assert.ok(existsSync(path.join(reposDir, 'otro.git', 'lfs', 'objects', oid.slice(0, 2), oid.slice(2, 4), oid)), 'el archivo llegó');
     });
 
-    it('usa la API: reconoce el repositorio existente y crea, actualiza y quita un webhook', { skip: !registry.canAutomate(platform.id) && 'sin token para la API' }, async () => {
+    it('usa la API: reconoce el repositorio existente', { skip: !registry.canAutomate(platform.id) && 'sin token para la API' }, async () => {
       const parts = new URL(platform.repo).pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '').split('/');
       const name = parts.pop()!;
       const repo = await registry.createRepository(platform.id, { owner: parts.join('/'), name, private: true, description: '' });
       assert.equal(repo.created, false, 'no crea otro');
-      assert.equal(await registry.ensureWebhook(platform.id, { remote: platform.repo, url: hookUrl, secret: randomBytes(24).toString('hex') }), 'created');
-      assert.equal(await registry.ensureWebhook(platform.id, { remote: platform.repo, url: hookUrl, secret: randomBytes(24).toString('hex') }), 'updated');
-      assert.equal(await registry.removeWebhook(platform.id, { remote: platform.repo, url: hookUrl }), 'removed');
-      assert.equal(await registry.removeWebhook(platform.id, { remote: platform.repo, url: hookUrl }), 'absent');
     });
 
     it('borra la rama con lease', async () => {

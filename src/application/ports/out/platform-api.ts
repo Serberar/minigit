@@ -97,12 +97,6 @@ export interface AccountInfo {
   readonly name: string;
 }
 
-export interface WebhookRequest {
-  readonly remote: string;
-  readonly url: string;
-  readonly secret: string;
-}
-
 // Operaciones con la API de cada plataforma, a través de su conector. Lanzan un error con un mensaje claro
 // si la plataforma lo rechaza (por ejemplo, el token no tiene permiso).
 export interface PlatformApi {
@@ -129,8 +123,4 @@ export interface PlatformApi {
   pullRequests(platform: string, remote: string, state: 'open' | 'closed', limit: number): Promise<PullRequestSummary[]>;
   // Crea el repositorio; si ya existe, devuelve el existente.
   createRepository(platform: string, request: RepositoryRequest): Promise<CreatedRepository>;
-  // Crea el webhook de push del repositorio, o actualiza el que ya apunta a esa dirección.
-  ensureWebhook(platform: string, request: WebhookRequest): Promise<'created' | 'updated'>;
-  // Quita el webhook que apunta a esa dirección, si lo hay.
-  removeWebhook(platform: string, request: { remote: string; url: string }): Promise<'removed' | 'absent'>;
 }

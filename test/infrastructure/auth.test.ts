@@ -55,12 +55,9 @@ describe('autenticación HTTP', () => {
     assert.ok(!new HttpAuth({ apiToken: API, hookToken: HOOK }).allowsApi(request({ cookie: other })));
   });
 
-  it('detrás de un proxy de confianza, la dirección del cliente es la última de X-Forwarded-For', () => {
-    const req = (xff?: string) =>
-      ({ headers: xff === undefined ? {} : { 'x-forwarded-for': xff }, socket: { remoteAddress: '10.0.0.1' } }) as unknown as IncomingMessage;
-    assert.equal(clientAddress(req('1.1.1.1, 2.2.2.2'), true), '2.2.2.2', 'la primera la puede inventar el cliente');
-    assert.equal(clientAddress(req('1.1.1.1, 2.2.2.2'), false), '10.0.0.1', 'sin proxy de confianza no se mira la cabecera');
-    assert.equal(clientAddress(req(), true), '10.0.0.1');
+  it('la dirección del cliente es la de la conexión: X-Forwarded-For no se mira (el cliente podría inventarla)', () => {
+    const req = { headers: { 'x-forwarded-for': '1.1.1.1' }, socket: { remoteAddress: '10.0.0.1' } } as unknown as IncomingMessage;
+    assert.equal(clientAddress(req), '10.0.0.1');
   });
 
   it('limita los intentos fallidos de inicio de sesión', () => {

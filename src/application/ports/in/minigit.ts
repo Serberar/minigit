@@ -143,38 +143,6 @@ export interface SyncMirror {
   execute(input: { mirror: string }): Promise<SyncMirrorView>;
 }
 
-// Aviso de una plataforma (webhook) tal como llegó por HTTP.
-export interface WebhookInput {
-  readonly mirror: string;
-  readonly platform: string;
-  // Cabeceras en minúsculas.
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: string;
-}
-
-// accepted: verificado; el cambio se trae y se replica en segundo plano. ignored: verificado pero no hay nada
-// que hacer (prueba, borrado, otro evento). Un aviso con firma no válida lanza un error 'unauthorized'.
-export interface WebhookResultView {
-  readonly status: 'accepted' | 'ignored';
-  readonly detail: string;
-}
-
-export interface ReceiveWebhook {
-  execute(input: WebhookInput): Promise<WebhookResultView>;
-}
-
-// Cómo configurar en cada plataforma el webhook de un espejo.
-export interface WebhookConfigView {
-  readonly platform: string;
-  readonly label: string;
-  readonly url: string;
-  readonly secret: string;
-}
-
-export interface GetWebhooks {
-  execute(input: { mirror: string }): Promise<WebhookConfigView[]>;
-}
-
 export interface CreateMirrorInput {
   readonly name: string;
   // Nombre de los repositorios en las plataformas, si no es el del espejo (por ejemplo, con las mayúsculas del
@@ -198,19 +166,12 @@ export interface CreatedRepositoryView {
 export interface CreateMirrorView {
   readonly mirror: MirrorView;
   readonly repositories: readonly CreatedRepositoryView[];
-  // Resultado de configurar los webhooks (vacío si Minigit no tiene dirección pública).
-  readonly webhooks: readonly OutcomeView[];
   readonly notes: readonly string[];
 }
 
-// Crea los repositorios en cada plataforma por su API, registra el espejo y configura los webhooks.
+// Crea los repositorios en cada plataforma por su API y registra el espejo.
 export interface CreateMirror {
   execute(input: CreateMirrorInput): Promise<CreateMirrorView>;
-}
-
-// Crea o actualiza en cada plataforma el webhook que avisa a Minigit.
-export interface ConfigureWebhooks {
-  execute(input: { mirror: string }): Promise<OutcomeView[]>;
 }
 
 // Resultado de editar o renombrar un espejo.
@@ -218,8 +179,6 @@ export interface ManageResultView {
   readonly mirror: MirrorView;
   // Ramas reenviadas a las plataformas actuales.
   readonly branches: readonly SyncResultView[];
-  // Webhooks creados, actualizados o quitados en las plataformas (si hay API y dirección pública).
-  readonly webhooks: readonly OutcomeView[];
   readonly notes: readonly string[];
 }
 
@@ -228,20 +187,15 @@ export interface EditMirror {
   execute(input: { mirror: string; targets: readonly TargetInput[] }): Promise<ManageResultView>;
 }
 
-// Cambia el nombre de un espejo: repositorio, estado, secretos, hooks y webhooks.
+// Cambia el nombre de un espejo: repositorio, estado y hooks.
 export interface RenameMirror {
   execute(input: { mirror: string; name: string }): Promise<ManageResultView>;
 }
 
-// Borra un espejo de Minigit. Los repositorios de las plataformas no se tocan; sus webhooks se quitan.
+// Borra un espejo de Minigit. Los repositorios de las plataformas no se tocan.
 // confirm tiene que ser el nombre del espejo.
 export interface DeleteMirror {
-  execute(input: { mirror: string; confirm: string }): Promise<{ deleted: string; webhooks: OutcomeView[]; notes: string[] }>;
-}
-
-// Manda un aviso de prueba por los canales configurados (correo).
-export interface TestNotifications {
-  execute(): Promise<{ results: string[] }>;
+  execute(input: { mirror: string; confirm: string }): Promise<{ deleted: string; notes: string[] }>;
 }
 
 export interface ReconcileReport {
@@ -263,39 +217,6 @@ export interface Reconcile {
   lastRun(): ReconcileRunView | null;
 }
 
-// Una rama que necesita atención: pendiente, en divergencia o con commits sin replicar.
-export interface AttentionView {
-  readonly mirror: string;
-  readonly branch: string;
-  readonly status: SyncStatus;
-  readonly outdated: boolean;
-  readonly commit: string | null;
-  // Plataformas donde falló (nombre visible).
-  readonly failed: readonly string[];
-  // Desde cuándo (el último intento), si se sabe.
-  readonly since: string | null;
-}
-
-export interface RecentEventView extends SyncEventView {
-  readonly mirror: string;
-  readonly branch: string;
-}
-
-export interface OverviewView {
-  readonly mirrors: number;
-  readonly branches: { readonly in_sync: number; readonly pending: number; readonly diverged: number; readonly outdated: number };
-  // Primero las divergencias, luego lo pendiente y lo sin replicar.
-  readonly attention: readonly AttentionView[];
-  // Los últimos movimientos de todas las ramas de todos los espejos, del más reciente al más antiguo.
-  readonly recent: readonly RecentEventView[];
-  readonly reconcile: ReconcileRunView | null;
-  readonly connectors: { readonly total: number; readonly configured: number };
-}
-
-// Resumen de todo para el panel de la interfaz.
-export interface GetOverview {
-  execute(): Promise<OverviewView>;
-}
 
 // Al arrancar: deja en buen estado lo que una parada a mitad de una operación pudiera haber dejado.
 export interface RecoverInterrupted {
@@ -474,7 +395,7 @@ export interface AccountView {
   readonly label: string;
   // Tiene credenciales para git.
   readonly configured: boolean;
-  // Puede usar la API de la plataforma (crear repositorios, listarlos, webhooks...).
+  // Puede usar la API de la plataforma (crear repositorios, listarlos...).
   readonly automate: boolean;
   // La cuenta del token, si se pudo consultar.
   readonly account: { readonly login: string; readonly name: string } | null;
@@ -906,7 +827,6 @@ export interface Minigit {
   readonly getMirror: GetMirror;
   readonly pushChange: PushChange;
   readonly retryPending: RetryPending;
-  readonly getOverview: GetOverview;
   readonly explore: ExploreRepository;
   readonly listAccounts: ListAccounts;
   readonly listPlatformRepositories: ListPlatformRepositories;
@@ -928,13 +848,9 @@ export interface Minigit {
   readonly pushTags: PushTags;
   readonly recoverInterrupted: RecoverInterrupted;
   readonly syncMirror: SyncMirror;
-  readonly receiveWebhook: ReceiveWebhook;
-  readonly getWebhooks: GetWebhooks;
   readonly createMirror: CreateMirror;
-  readonly configureWebhooks: ConfigureWebhooks;
   readonly editMirror: EditMirror;
   readonly renameMirror: RenameMirror;
   readonly deleteMirror: DeleteMirror;
-  readonly testNotifications: TestNotifications;
   readonly reconcile: Reconcile;
 }

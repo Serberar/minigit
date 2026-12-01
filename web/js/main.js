@@ -33,11 +33,11 @@ route('/ajustes', 'ajustes', settingsPage);
 
 let afterLogin = '/';
 
+// Sin sesión (caducó, o se abrió la dirección a mano): se dice cómo volver a entrar.
 function showLogin() {
   if (!$('#app').hidden) afterLogin = currentPath();
   $('#app').hidden = true;
   $('#login').hidden = false;
-  $('#login input').focus();
 }
 
 async function showApp() {
@@ -123,24 +123,6 @@ $('#check-update').addEventListener('click', (e) =>
 );
 
 whenUnauthorized(showLogin);
-
-$('#login-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const form = e.target;
-  const token = String(new FormData(form).get('token') ?? '');
-  void busy(form.querySelector('[type=submit]'), async () => {
-    await api('POST', '/api/session', { token });
-    form.reset();
-    if (afterLogin && afterLogin !== '/') location.hash = afterLogin;
-    await showApp();
-  });
-});
-
-$('#logout').addEventListener('click', async () => {
-  await api('DELETE', '/api/session').catch(() => undefined);
-  location.hash = '';
-  showLogin();
-});
 
 $('#menu-toggle').addEventListener('click', () => {
   const open = document.body.classList.toggle('menu-open');

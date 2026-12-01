@@ -38,7 +38,7 @@ describe('git por HTTP', () => {
     await new Promise((resolve) => probe.close(resolve));
     base = `http://127.0.0.1:${port}`;
 
-    const config = loadConfig({ MINIGIT_PORT: String(port), MINIGIT_DATA_DIR: 'data', MINIGIT_PUBLIC_URL: base, MINIGIT_MAX_PUSH_MB: '1' }, tmp);
+    const config = loadConfig({ MINIGIT_PORT: String(port), MINIGIT_DATA_DIR: 'data', MINIGIT_MAX_PUSH_MB: '1' }, tmp);
     secrets = await loadSecrets(config);
     ({ server } = createMinigit({
       config,
@@ -57,7 +57,7 @@ describe('git por HTTP', () => {
       headers: { Authorization: `Bearer ${secrets.apiToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'demo', targets: [{ platform: 'github', remote: remotes.github }, { platform: 'gitlab', remote: remotes.gitlab }] }),
     });
-    assert.equal(((await created.json()) as { pushUrl: string }).pushUrl, `${base}/git/demo.git`, 'la dirección para hacer push es la pública');
+    assert.equal(created.status, 201);
 
     work = path.join(tmp, 'trabajo');
     await git(tmp, 'init', '-q', '--initial-branch=main', work);

@@ -172,7 +172,6 @@ function historyItem(e) {
 /* ---------- Configuración ---------- */
 
 async function settingsTab(m, body, reload) {
-  const hooks = await api('GET', `${mirrorPath(m.name)}/webhooks`).catch(() => []);
   body.innerHTML = `
     <div id="repo-settings" class="spaced-bottom"><p class="muted loading">Consultando las plataformas…</p></div>
     <div class="repo-layout">
@@ -185,7 +184,6 @@ async function settingsTab(m, body, reload) {
             <button data-action="tags">Reenviar etiquetas</button>
           </div>
         </div>
-        ${webhooksCard(hooks)}
       </div>
       <div class="col">
         <div class="card danger-zone">
@@ -201,30 +199,6 @@ async function settingsTab(m, body, reload) {
   await renderRepoSettings(m, slot, reload).catch((err) => {
     slot.innerHTML = `<div class="result err">${esc(err.message)}</div>`;
   });
-}
-
-// Lo que hay que configurar en cada plataforma para que avise a Minigit de los push hechos directamente en ella.
-function webhooksCard(hooks) {
-  if (!hooks.length) return '';
-  return `
-    <div class="card">
-      <h3>Avisos de las plataformas</h3>
-      <p class="muted">Para que un push hecho directamente en una plataforma llegue a las demás, cada plataforma necesita un webhook de push con esta dirección y su secreto (tipo de contenido JSON). Minigit puede crearlos por ti; sin ellos, consulta las plataformas cada pocos minutos.</p>
-      ${hooks
-        .map(
-          (h) => `
-        <div class="acc-row">
-          <div class="grow">
-            <div class="label">${esc(h.label)}</div>
-            <div class="path">${esc(h.url)}</div>
-            <div class="small">Secreto: <code class="secret" data-secret="${esc(h.secret)}">••••••••</code>
-              <button class="link" data-action="reveal">Mostrar</button></div>
-          </div>
-        </div>`,
-        )
-        .join('')}
-      <div class="acc-foot"><button data-action="configure-webhooks">Configurarlos automáticamente</button></div>
-    </div>`;
 }
 
 /* ---------- Acciones ---------- */
@@ -252,12 +226,6 @@ const actions = {
   copy(btn) {
     void navigator.clipboard?.writeText(btn.dataset.text).then(() => toast('Copiado'));
   },
-  reveal(btn) {
-    const code = btn.parentElement.querySelector('code.secret');
-    const shown = btn.textContent === 'Ocultar';
-    code.textContent = shown ? '••••••••' : code.dataset.secret;
-    btn.textContent = shown ? 'Mostrar' : 'Ocultar';
-  },
   retry(btn, m, reload) {
     void busy(btn, async () => {
       const r = await api('POST', `${mirrorPath(m.name)}/retry`, { branch: btn.dataset.branch });
@@ -270,14 +238,6 @@ const actions = {
       const r = await api('POST', `${mirrorPath(m.name)}/tags`);
       const failed = r.outcomes.filter((o) => o.result !== 'ok');
       toast(failed.length === 0 ? 'Etiquetas enviadas a todas las plataformas' : `No se pudieron enviar a ${failed.map((o) => o.label).join(', ')}: ${failed[0].detail}`, failed.length > 0);
-    });
-  },
-  'configure-webhooks'(btn, m, reload) {
-    void busy(btn, async () => {
-      const r = await api('POST', `${mirrorPath(m.name)}/webhooks`);
-      const failed = r.filter((o) => o.result !== 'ok');
-      toast(failed.length === 0 ? 'Webhooks configurados en todas las plataformas' : failed.map((o) => `${o.label}: ${o.detail}`).join(' · '), failed.length > 0);
-      await reload();
     });
   },
   resolve(btn, m, reload) {
@@ -383,7 +343,7 @@ const actions = {
   'delete-mirror'(_btn, m) {
     openModal(
       `<h2>Borrar ${esc(m.name)}</h2>
-      <p class="muted">Se borran de Minigit su repositorio, su estado y sus secretos, y se quitan los webhooks de las plataformas. Los repositorios de las plataformas no se tocan.</p>
+      <p class="muted">Se borran de Minigit su repositorio y su estado. Los repositorios de las plataformas no se tocan.</p>
       <form>
         <label>Escribe <code>${esc(m.name)}</code> para confirmar <input name="confirm" required autocomplete="off"></label>
         <div class="modal-actions">

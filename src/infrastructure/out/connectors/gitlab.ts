@@ -1,7 +1,6 @@
 import { accountEnv, accountId, accountLabel, accountsIn } from './accounts.ts';
 import { hostOf, TokenConnector } from './platform-connector.ts';
 import { GitlabApi } from './api/gitlab-api.ts';
-import { gitlabWebhooks } from './webhooks.ts';
 
 // GitLab (gitlab.com o una instancia propia con GITLAB_URL): token con el permiso write_repository.
 export function gitlabConnector(env: NodeJS.ProcessEnv, account: string | null = null): TokenConnector {
@@ -14,7 +13,6 @@ export function gitlabConnector(env: NodeJS.ProcessEnv, account: string | null =
     hosts: [host],
     user: 'oauth2',
     token: v('TOKEN'),
-    webhooks: gitlabWebhooks,
     api: (token) => new GitlabApi({ base: v('API_URL')?.trim() || `https://${host}/api/v4`, token }),
   });
 }

@@ -180,12 +180,12 @@ export function outcomeList(outcomes) {
 
 // Si en una respuesta con resultados por plataforma falló alguno (las notas solo informan).
 export function anyFailed(r) {
-  return [...(r.webhooks ?? []), ...(r.outcomes ?? []), ...(r.branches ?? []).flatMap((x) => x.outcomes ?? []), ...(r.migration?.branches ?? []).flatMap((x) => x.outcomes ?? [])].some((o) => o.result !== 'ok');
+  return [...(r.outcomes ?? []), ...(r.branches ?? []).flatMap((x) => x.outcomes ?? []), ...(r.migration?.branches ?? []).flatMap((x) => x.outcomes ?? [])].some((o) => o.result !== 'ok');
 }
 
 // Resumen de lo que falló en una respuesta con resultados por plataforma.
 export function failures(r) {
-  const failed = [...(r.webhooks ?? []), ...(r.outcomes ?? []), ...(r.branches ?? []).flatMap((x) => x.outcomes ?? [])].filter(
+  const failed = [...(r.outcomes ?? []), ...(r.branches ?? []).flatMap((x) => x.outcomes ?? [])].filter(
     (o) => o.result !== 'ok',
   );
   return [...(r.notes ?? []), ...failed.map((o) => `${o.label}: ${o.detail}`)].join(' · ');

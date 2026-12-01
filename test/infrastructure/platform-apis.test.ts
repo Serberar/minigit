@@ -51,7 +51,6 @@ describe('clientes de las API de las plataformas', () => {
   });
 
   const repo = { owner: null, name: 'nuevo', private: true, description: 'Mi proyecto' };
-  const hook = { remote: 'https://github.com/yo/nuevo.git', url: 'https://minigit.example/webhooks/nuevo/github', secret: 's3cr3t' };
 
   describe('GitHub', () => {
     const api = () => new GithubApi({ base, token: 'gh-token' });
@@ -78,25 +77,6 @@ describe('clientes de las API de las plataformas', () => {
     it('un 422 que no es "ya existe" se informa tal cual', async () => {
       routes = { 'GET /user': [200, { login: 'yo' }], 'POST /user/repos': [422, { message: 'nombre no válido' }] };
       await assert.rejects(api().createRepository(repo), /GitHub respondió 422: "nombre no válido"/);
-    });
-
-    it('crea el webhook de push con su secreto, o actualiza el existente sin perderlo', async () => {
-      routes = { 'GET /repos/yo/nuevo/hooks?per_page=100': [200, []], 'POST /repos/yo/nuevo/hooks': [201, { id: 1 }] };
-      assert.equal(await api().ensureWebhook(hook), 'created');
-      assert.deepEqual(seen[1]!.body, {
-        name: 'web',
-        active: true,
-        events: ['push'],
-        config: { url: hook.url, content_type: 'json', secret: 's3cr3t', insecure_ssl: '0' },
-      });
-
-      seen.length = 0;
-      routes = {
-        'GET /repos/yo/nuevo/hooks?per_page=100': [200, [{ id: 7, config: { url: hook.url } }]],
-        'PATCH /repos/yo/nuevo/hooks/7': [200, { id: 7 }],
-      };
-      assert.equal(await api().ensureWebhook(hook), 'updated');
-      assert.equal(seen[1]!.body.config.secret, 's3cr3t');
     });
 
     it('los errores no muestran el token y no se siguen redirecciones', async () => {
@@ -133,18 +113,6 @@ describe('clientes de las API de las plataformas', () => {
       assert.deepEqual(await api().createRepository(repo), { remote: 'https://gitlab.com/yo/nuevo.git', created: false });
     });
 
-    it('webhook con el secreto como token, también en subgrupos', async () => {
-      const remote = 'https://gitlab.com/g/sub/nuevo.git';
-      routes = { 'GET /projects/g%2Fsub%2Fnuevo/hooks?per_page=100': [200, []], 'POST /projects/g%2Fsub%2Fnuevo/hooks': [201, { id: 1 }] };
-      assert.equal(await api().ensureWebhook({ ...hook, remote }), 'created');
-      assert.deepEqual(seen[1]!.body, { url: hook.url, token: 's3cr3t', push_events: true, tag_push_events: true, enable_ssl_verification: true });
-      seen.length = 0;
-      routes = {
-        'GET /projects/g%2Fsub%2Fnuevo/hooks?per_page=100': [200, [{ id: 9, url: hook.url }]],
-        'PUT /projects/g%2Fsub%2Fnuevo/hooks/9': [200, { id: 9 }],
-      };
-      assert.equal(await api().ensureWebhook({ ...hook, remote }), 'updated');
-    });
   });
 
   describe('Forgejo', () => {
@@ -163,15 +131,6 @@ describe('clientes de las API de las plataformas', () => {
       assert.deepEqual(await api().createRepository({ ...repo, owner: 'equipo' }), { remote: 'https://codeberg.org/equipo/nuevo.git', created: false });
     });
 
-    it('webhook de tipo forgejo con su secreto, o actualiza el existente', async () => {
-      const remote = 'https://codeberg.org/yo/nuevo.git';
-      routes = { 'GET /repos/yo/nuevo/hooks': [200, []], 'POST /repos/yo/nuevo/hooks': [201, { id: 1 }] };
-      assert.equal(await api().ensureWebhook({ ...hook, remote }), 'created');
-      assert.deepEqual(seen[1]!.body, { type: 'forgejo', active: true, events: ['push'], config: { url: hook.url, content_type: 'json', secret: 's3cr3t' } });
-      seen.length = 0;
-      routes = { 'GET /repos/yo/nuevo/hooks': [200, [{ id: 3, config: { url: hook.url } }]], 'PATCH /repos/yo/nuevo/hooks/3': [200, { id: 3 }] };
-      assert.equal(await api().ensureWebhook({ ...hook, remote }), 'updated');
-    });
   });
 
   // Cuentas y listados de repositorios, con páginas.

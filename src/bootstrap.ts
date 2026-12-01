@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { KeyedLock } from './application/keyed-lock.ts';
 import type { Minigit } from './application/ports/in/minigit.ts';
 import { GetMirrorUseCase } from './application/use-cases/get-mirror.ts';
-import { GetWebhooksUseCase } from './application/use-cases/get-webhooks.ts';
-import { ConfigureWebhooksUseCase } from './application/use-cases/configure-webhooks.ts';
 import { CreateMirrorUseCase } from './application/use-cases/create-mirror.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from './application/use-cases/manage-mirror.ts';
 import { ListConnectorsUseCase } from './application/use-cases/list-connectors.ts';
@@ -14,7 +12,6 @@ import { MigrateMirrorUseCase } from './application/use-cases/migrate-mirror.ts'
 import { PushChangeUseCase } from './application/use-cases/push-change.ts';
 import { PushTagsUseCase } from './application/use-cases/push-tags.ts';
 import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.ts';
-import { ReceiveWebhookUseCase } from './application/use-cases/receive-webhook.ts';
 import { DeleteRefUseCase, PreviewRefDeletionUseCase } from './application/use-cases/delete-ref.ts';
 import { AdoptRepositoryUseCase, ListAccountsUseCase, ListPlatformRepositoriesUseCase } from './application/use-cases/accounts.ts';
 import { RepositorySettingsUseCase } from './application/use-cases/repository-settings.ts';
@@ -30,7 +27,6 @@ import type { ConnectorSetup } from './application/ports/out/connector-setup.ts'
 import { EnvironmentConnectorSetup } from './infrastructure/out/connectors/setup.ts';
 import { GitLocalIdentity, type GitLocalIdentityOptions } from './infrastructure/out/git/local-identity.ts';
 import { runGit } from './infrastructure/out/git/run-git.ts';
-import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
 import { GitRepositoryBrowser } from './infrastructure/out/git/repository-browser.ts';
 import { ReconcileUseCase } from './application/use-cases/reconcile.ts';
@@ -52,10 +48,8 @@ import { BareRepositoryProvisioner } from './infrastructure/out/git/bare-reposit
 import { GitRemote } from './infrastructure/out/git/git-remote.ts';
 import { readFileSync } from 'node:fs';
 import type { Notifier } from './application/ports/out/notifier.ts';
-import { TestNotificationsUseCase } from './application/use-cases/test-notifications.ts';
 import { CompositeNotifier } from './infrastructure/out/notify/composite-notifier.ts';
 import { ConsoleNotifier } from './infrastructure/out/notify/console-notifier.ts';
-import { EmailNotifier } from './infrastructure/out/notify/email-notifier.ts';
 import { openSqliteStorage } from './infrastructure/out/sqlite/open-storage.ts';
 import { SqliteMirrorCatalog, SqliteSyncRecordStore } from './infrastructure/out/sqlite/sqlite-stores.ts';
 import { SqliteActivityLog } from './infrastructure/out/sqlite/sqlite-activity-log.ts';
@@ -66,7 +60,6 @@ import type { MirrorCatalog } from './application/ports/out/mirror-catalog.ts';
 import type { SyncRecordStore } from './application/ports/out/sync-record-store.ts';
 import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
 import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
-import { JsonWebhookSecrets } from './infrastructure/out/persistence/json-webhook-secrets.ts';
 import { JsonHiddenRepositories } from './infrastructure/out/persistence/json-hidden-repositories.ts';
 import { JsonWorkFolder } from './infrastructure/out/persistence/json-work-folder.ts';
 
@@ -137,7 +130,6 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     reposDir,
     serverUrl: config.serverUrl,
     hookHeaderFile: secrets.hookHeaderFile,
-    publicUrl: config.publicUrl,
   });
   const git = new GitRemote({
     reposDir,
@@ -146,36 +138,22 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     ...(parts.gitProtocols ? { allowedProtocols: parts.gitProtocols } : {}),
   });
   const channels: Notifier[] = [new ConsoleNotifier((message, fields) => logger.warn(message, fields))];
-  if (config.email) {
-    const { host, port, secure, user, password, from, to, caFile } = config.email;
-    channels.push(
-      new EmailNotifier({
-        smtp: { host, port, secure, user, password, from, ca: caFile ? readFileSync(caFile, 'utf8') : undefined },
-        to,
-        link: config.publicUrl ?? config.serverUrl,
-        logError: (message: string) => logger.error(message, { event: 'email_failed' }),
-      }),
-    );
-  }
   const clock = new SystemClock();
   channels.push(new ActivityNotifier(activity, clock), ...(parts.notifiers ?? []));
   const notifier = new CompositeNotifier(channels);
   const lock = new KeyedLock();
   const sync = { catalog, records, repositories, git, connectors, notifier, clock, lock };
 
-  const webhookSecrets = new JsonWebhookSecrets(config.dataDir);
-  const baseUrl = config.publicUrl ?? config.serverUrl;
   const registerMirror = new RegisterMirrorUseCase({ catalog, repositories, connectors, clock, lock });
-  const configureWebhooks = new ConfigureWebhooksUseCase({ catalog, connectors, secrets: webhookSecrets, api: connectors, baseUrl });
   const pushChange = new PushChangeUseCase(sync);
-  const manage = { catalog, records, repositories, connectors, secrets: webhookSecrets, api: connectors, lock, pushChange, baseUrl };
+  const manage = { catalog, records, repositories, connectors, api: connectors, lock, pushChange };
   const pushTags = new PushTagsUseCase(sync);
   const puller = new PlatformPuller({ repositories, git, connectors, notifier, lock, pushChange, pushTags });
   const retryPending = new RetryPendingUseCase(sync);
   const syncMirror = new SyncMirrorUseCase({ catalog, records, repositories, pushChange });
   const reconcile = new ReconcileUseCase({ catalog, records, repositories, git, clock, retryPending, syncMirror, puller });
   const listMirrors = new ListMirrorsUseCase({ catalog, records, repositories, connectors });
-  const createMirror = new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror, configureWebhooks, baseUrl });
+  const createMirror = new CreateMirrorUseCase({ catalog, connectors, api: connectors, registerMirror });
   const migrateMirror = new MigrateMirrorUseCase(sync);
   const local = isLoopback(config.host);
   const workspace = new GitLocalWorkspace();
@@ -205,16 +183,11 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     pushTags,
     recoverInterrupted: new RecoverInterruptedUseCase({ catalog, records, repositories }),
     syncMirror,
-    receiveWebhook: new ReceiveWebhookUseCase({ catalog, records, connectors, notifier, secrets: webhookSecrets, puller }),
-    getWebhooks: new GetWebhooksUseCase({ catalog, connectors, secrets: webhookSecrets, baseUrl }),
     createMirror,
-    configureWebhooks,
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
     deleteMirror: new DeleteMirrorUseCase(manage),
-    testNotifications: new TestNotificationsUseCase({ tester: notifier }),
     reconcile,
-    getOverview: new GetOverviewUseCase({ listMirrors, records, catalog, connectors, reconcile }),
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
     accountSetup: new AccountSetupUseCase({ setup: parts.connectorSetup?.(connectors) ?? new EnvironmentConnectorSetup(), catalog, api: connectors }),
@@ -256,12 +229,10 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     node: process.version,
     git: await (gitVersion ??= runGit(['--version']).then((r) => r.stdout.trim().replace(/^git version /, ''))),
     serverUrl: config.serverUrl,
-    publicUrl: config.publicUrl,
     dataDir: config.dataDir,
     storage: config.storage,
     diskHealthy: await health(),
     reconcile: { everySeconds: config.reconcileMs / 1000, pollMinutes: config.pollMs / 60_000, last: app.reconcile.lastRun() },
-    email: config.email ? { host: config.email.host, port: config.email.port, secure: config.email.secure, from: config.email.from, to: config.email.to } : null,
     token: { source: secrets.apiTokenFile ? 'file' : 'env', file: secrets.apiTokenFile },
     limits: { maxPushBytes: config.maxPushBytes, gitTimeoutSeconds: config.gitTimeoutMs / 1000 },
     log: { format: config.logFormat, level: config.logLevel },
@@ -273,11 +244,10 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     webDir: WEB_DIR,
     auth,
     allowedHosts: config.allowedHosts,
-    trustProxy: config.trustProxy,
-    git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes, baseUrl },
+    git: { projectRoot: reposDir, maxPushBytes: config.maxPushBytes, baseUrl: config.serverUrl },
     health,
     settings,
-    info: { version: VERSION, local: isLoopback(config.host), publicUrl: config.publicUrl, storage: config.storage, desktop: Boolean(parts.desktop) },
+    info: { version: VERSION, local: isLoopback(config.host), storage: config.storage, desktop: Boolean(parts.desktop) },
     ...(parts.desktop ? { desktop: parts.desktop } : {}),
     logError: (error: unknown) => logger.error('Error interno', { event: 'internal_error', error }),
     // Las comprobaciones de salud de la plataforma llegan cada pocos segundos: solo en el nivel debug.

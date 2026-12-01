@@ -1,8 +1,7 @@
-import type { NotificationTester } from '../../../application/ports/out/notification-tester.ts';
 import type { Incident, Notifier, SyncIssue } from '../../../application/ports/out/notifier.ts';
 
-// Reparte cada aviso entre varios notificadores (consola, correo...). Si uno falla, los demás siguen.
-export class CompositeNotifier implements Notifier, NotificationTester {
+// Reparte cada aviso entre varios notificadores (consola, actividad, junto al reloj...). Si uno falla, los demás siguen.
+export class CompositeNotifier implements Notifier {
   readonly #notifiers: readonly Notifier[];
 
   constructor(notifiers: readonly Notifier[]) {
@@ -17,11 +16,5 @@ export class CompositeNotifier implements Notifier, NotificationTester {
     await Promise.allSettled(this.#notifiers.map((n) => n.incident(incident)));
   }
 
-  async test(): Promise<string[]> {
-    const results: string[] = [];
-    for (const n of this.#notifiers) {
-      if ('test' in n && typeof n.test === 'function') results.push(await (n.test as () => Promise<string>)());
-    }
-    return results;
-  }
+
 }

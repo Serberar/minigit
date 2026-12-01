@@ -1,6 +1,6 @@
 // App de escritorio: Minigit en este equipo, en segundo plano, con un icono en la bandeja (Windows) y su
 // interfaz en el navegador. Sin servidor en internet: cada equipo tiene su Minigit, y las plataformas son lo
-// que comparten. Sin webhooks (no hay dirección pública): consulta las plataformas cada pocos minutos.
+// que comparten. Consulta las plataformas cada pocos minutos para ver los cambios hechos directamente en ellas.
 //
 //   node src/desktop.ts               arranca (o, si ya está en marcha, abre su ventana)
 //   node src/desktop.ts --background  arranca sin abrir el navegador (al iniciar sesión)
@@ -304,11 +304,11 @@ async function main(): Promise<void> {
     MINIGIT_HOST: '127.0.0.1',
     MINIGIT_PORT: String(port),
     MINIGIT_DATA_DIR: dataDir,
-    // Sin webhooks: los cambios hechos en las plataformas se ven consultándolas.
+    // Los cambios hechos directamente en las plataformas se ven consultándolas.
     MINIGIT_POLL_MINUTES: process.env['MINIGIT_POLL_MINUTES'] ?? '2',
   };
-  // Lo de un servidor no aplica aquí: nada de direcciones públicas ni token fijo.
-  for (const key of ['MINIGIT_URL', 'MINIGIT_PUBLIC_URL', 'RENDER_EXTERNAL_URL', 'RENDER_EXTERNAL_HOSTNAME', 'MINIGIT_API_TOKEN', 'MINIGIT_TRUST_PROXY', 'MINIGIT_ALLOWED_HOSTS']) delete env[key];
+  // La app decide su dirección, su token y a qué nombres responde: nada de eso se toma del entorno.
+  for (const key of ['MINIGIT_URL', 'MINIGIT_API_TOKEN', 'MINIGIT_ALLOWED_HOSTS']) delete env[key];
   const config = loadConfig(env, dataDir);
   for (const warning of checkTools().warnings) logger.warn(`Aviso: ${warning}`, { event: 'tools' });
 

@@ -1,13 +1,9 @@
-import type { CreatedRepository, RepositoryRequest, WebhookRequest } from '../../../../application/ports/out/platform-api.ts';
+import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
 import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Project {
   http_url_to_repo: string;
-}
-interface Hook {
-  id: number;
-  url?: string;
 }
 
 // API REST de GitLab (v4): https://docs.gitlab.com/api/
@@ -147,27 +143,6 @@ export class GitlabApi implements PlatformApiClient {
     }
   }
 
-  async ensureWebhook(request: WebhookRequest): Promise<'created' | 'updated'> {
-    const project = encode(repositoryPath(request.remote));
-    const hooks = await rest<Hook[]>(this.#options, 'GET', `/projects/${project}/hooks?per_page=100`);
-    // El token viaja tal cual en X-Gitlab-Token, que es lo que verifica el conector de GitLab.
-    const hook = { url: request.url, token: request.secret, push_events: true, tag_push_events: true, enable_ssl_verification: true };
-    const existing = hooks.find((h) => h.url === request.url);
-    if (existing) {
-      await rest(this.#options, 'PUT', `/projects/${project}/hooks/${existing.id}`, hook);
-      return 'updated';
-    }
-    await rest(this.#options, 'POST', `/projects/${project}/hooks`, hook);
-    return 'created';
-  }
-
-  async removeWebhook(request: { remote: string; url: string }): Promise<'removed' | 'absent'> {
-    const project = encode(repositoryPath(request.remote));
-    const hooks = await rest<Hook[]>(this.#options, 'GET', `/projects/${project}/hooks?per_page=100`);
-    const existing = hooks.filter((h) => h.url === request.url);
-    for (const h of existing) await rest(this.#options, 'DELETE', `/projects/${project}/hooks/${h.id}`);
-    return existing.length ? 'removed' : 'absent';
-  }
 }
 
 function projectSettings(p: Record<string, any>): RepositorySettings {

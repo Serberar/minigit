@@ -15,8 +15,6 @@ export interface HttpServerOptions {
   readonly throttle?: LoginThrottle;
   // Push y clone por HTTP(S) en /git/<espejo>.git. Sin esto, esas rutas no existen.
   readonly git?: GitHttpOptions;
-  // Detrás del proxy de un despliegue: la dirección del cliente se toma de X-Forwarded-For.
-  readonly trustProxy?: boolean;
   readonly logError?: (error: unknown) => void;
   // Registro de cada petición atendida (sin la consulta de la URL, que podría llevar datos).
   readonly logRequest?: (request: RequestLog) => void;
@@ -58,7 +56,6 @@ export interface ServerInfo {
   readonly version: string;
   // Minigit escucha solo en este equipo: la interfaz ofrece las funciones que trabajan en el ordenador.
   readonly local: boolean;
-  readonly publicUrl: string | null;
   readonly storage: string;
   // La app de escritorio (sus cuentas, arranque y salida se manejan desde la interfaz).
   readonly desktop?: boolean;
@@ -76,8 +73,6 @@ export interface RequestLog {
 
 interface Context {
   readonly options: HttpServerOptions;
-  // Bytes reservados por los avisos que se están leyendo.
-  webhookBytes: number;
   readonly throttle: LoginThrottle;
   readonly allowedHosts: ReadonlySet<string>;
   readonly logError: (error: unknown) => void;
@@ -104,8 +99,6 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 const STATUS_BY_KIND: Readonly<Record<string, number>> = { validation: 400, not_found: 404, conflict: 409, unauthorized: 401 };
 // Las plataformas mandan avisos de hasta unos pocos megas (las más generosas, 25).
-const MAX_WEBHOOK_BODY = 26 * 1024 * 1024;
-const MAX_WEBHOOK_BYTES_IN_FLIGHT = 64 * 1024 * 1024;
 
 class HttpError extends Error {
   readonly status: number;
@@ -121,7 +114,6 @@ class HttpError extends Error {
 export function createHttpServer(options: HttpServerOptions): Server {
   const ctx: Context = {
     options,
-    webhookBytes: 0,
     throttle: options.throttle ?? new LoginThrottle(),
     allowedHosts: new Set(options.allowedHosts.map((h) => h.toLowerCase())),
     logError: options.logError ?? ((error: unknown) => console.error('[minigit]', error)),
@@ -130,7 +122,7 @@ export function createHttpServer(options: HttpServerOptions): Server {
     if (options.logRequest) {
       const started = performance.now();
       // Se toma ahora: cuando la respuesta se cierra, el socket puede no existir ya.
-      const client = clientAddress(req, options.trustProxy ?? false);
+      const client = clientAddress(req);
       let logged = false;
       const log = (): void => {
         if (logged) return;
@@ -178,7 +170,6 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   }
 
   const parts = url.pathname.split('/').filter(Boolean).map(decodeSegment);
-  if (parts[0] === 'webhooks') return webhook(ctx, req, res, method, parts);
   // Entrada con un código de un solo uso (la app de escritorio abre así el navegador). Valga o no, se vuelve a
   // la interfaz: sin código válido, pide el token como siempre.
   if (parts[0] === 'entrar' && parts.length === 1 && ctx.options.desktop) {
@@ -204,10 +195,6 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
 
   authorize(ctx, req, auth.allowsApi(req), 'api', 'Inicia sesión con el token de acceso.');
 
-  if (resource === 'notifications' && name === 'test' && action === undefined) {
-    if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
-    return sendJson(res, 200, await app.testNotifications.execute());
-  }
   // Cuentas de las plataformas configuradas desde la interfaz (app de escritorio).
   if (resource === 'setup' && name === 'accounts') {
     if (action === undefined && method === 'GET') return sendJson(res, 200, await app.accountSetup.get());
@@ -282,7 +269,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   }
   if (resource === 'info' && name === undefined) {
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
-    return sendJson(res, 200, ctx.options.info ?? { version: '', local: false, publicUrl: null, storage: '' });
+    return sendJson(res, 200, ctx.options.info ?? { version: '', local: false, storage: '' });
   }
   // Este equipo (solo con Minigit en local): GET el estado y los proyectos encontrados; POST /scan busca.
   if (resource === 'local') {
@@ -356,10 +343,6 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
     const q = url.searchParams;
     return sendJson(res, 200, await app.listActivity.execute({ mirror: q.get('mirror') || undefined, kind: q.get('kind') || undefined, before: q.get('before') || undefined, limit: Number(q.get('limit') ?? 50) }));
-  }
-  if (resource === 'overview' && name === undefined) {
-    if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
-    return sendJson(res, 200, await app.getOverview.execute());
   }
   // Cuentas: GET /api/accounts, GET /api/accounts/:plataforma/repositories, POST /api/accounts/:plataforma/adopt.
   if (resource === 'accounts') {
@@ -482,7 +465,6 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     }
     throw new HttpError(405, 'Método no permitido.');
   }
-  if (action === 'webhooks' && method === 'GET') return sendJson(res, 200, await app.getWebhooks.execute({ mirror: name }));
   // Issues y pull requests de cada plataforma (?state=open|closed); crear una issue y cerrarla o reabrirla.
   if (action === 'issues' || action === 'pulls') {
     const state = url.searchParams.get('state') ?? 'open';
@@ -604,8 +586,6 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       return sendJson(res, 200, await app.syncMirror.execute({ mirror: name }));
     case 'rename':
       return sendJson(res, 200, await app.renameMirror.execute({ mirror: name, name: field(await readJson(req), 'name') }));
-    case 'webhooks':
-      return sendJson(res, 200, await app.configureWebhooks.execute({ mirror: name }));
     default:
       throw new HttpError(404, 'Ruta no encontrada.');
   }
@@ -669,7 +649,7 @@ async function session(ctx: Context, req: IncomingMessage, res: ServerResponse, 
   }
   if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
 
-  const who = `api:${clientAddress(req, ctx.options.trustProxy ?? false)}`;
+  const who = `api:${clientAddress(req)}`;
   if (ctx.throttle.blocked(who)) throw new HttpError(429, 'Demasiados intentos fallidos. Espera unos minutos.');
   const token = field(await readJson(req, MAX_LOGIN_BODY), 'token');
   if (!auth.isValidToken(token)) {
@@ -687,7 +667,7 @@ async function session(ctx: Context, req: IncomingMessage, res: ServerResponse, 
 // equivocarse con el token en la web no debe dejar de replicar los push.
 function authorize(ctx: Context, req: IncomingMessage, allowed: boolean, scope: 'api' | 'hook', message: string): void {
   const presented = ctx.options.auth.presentsCredentials(req);
-  const who = `${scope}:${clientAddress(req, ctx.options.trustProxy ?? false)}`;
+  const who = `${scope}:${clientAddress(req)}`;
   if (presented && ctx.throttle.blocked(who)) throw new HttpError(429, 'Demasiados intentos fallidos. Espera unos minutos.');
   if (allowed) return;
   if (presented) ctx.throttle.fail(who);
@@ -698,44 +678,13 @@ function authorize(ctx: Context, req: IncomingMessage, allowed: boolean, scope: 
 // contraseña (la contraseña es el token de acceso). Los fallos cuentan para el bloqueo, en su propia cuenta.
 function authorizeGit(ctx: Context, req: IncomingMessage, res: ServerResponse): boolean {
   const presented = ctx.options.auth.presentsCredentials(req);
-  const who = `git:${clientAddress(req, ctx.options.trustProxy ?? false)}`;
+  const who = `git:${clientAddress(req)}`;
   if (presented && ctx.throttle.blocked(who)) throw new HttpError(429, 'Demasiados intentos fallidos. Espera unos minutos.');
   if (ctx.options.auth.allowsGit(req)) return true;
   if (presented) ctx.throttle.fail(who);
   res.setHeader('WWW-Authenticate', 'Basic realm="Minigit", charset="UTF-8"');
   send(res, 401, 'text/plain; charset=utf-8', 'Usa como contraseña el token de acceso de Minigit.\n');
   return false;
-}
-
-// Aviso de una plataforma: /webhooks/<espejo>/<plataforma>. No lleva el token de Minigit: lo autentica la
-// firma de la plataforma, que verifica su conector. No hay bloqueo por dirección: las plataformas envían
-// desde direcciones compartidas, y bloquearlas por las firmas falsas de otro cortaría los avisos legítimos.
-// Adivinar un secreto de 256 bits es imposible, así que no hace falta.
-// Como llegan sin autenticar, se limita la memoria que pueden ocupar los avisos que se están leyendo a la vez
-// (los normales son de pocos KB: un push de muchas ramas, con un aviso por rama, cabe de sobra).
-async function webhook(ctx: Context, req: IncomingMessage, res: ServerResponse, method: string, parts: string[]): Promise<void> {
-  const [, mirror, platform, ...rest] = parts;
-  if (!mirror || !platform || rest.length > 0) throw new HttpError(404, 'Ruta no encontrada.');
-  if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
-  const declared = Number(req.headers['content-length'] ?? 0);
-  if (declared > MAX_WEBHOOK_BODY) throw new HttpError(413, 'El aviso es demasiado grande.');
-  const reserve = declared > 0 ? declared : MAX_WEBHOOK_BODY;
-  if (ctx.webhookBytes + reserve > MAX_WEBHOOK_BYTES_IN_FLIGHT) {
-    res.setHeader('Retry-After', '5');
-    throw new HttpError(503, 'Demasiados avisos a la vez. Reinténtalo en unos segundos.');
-  }
-  ctx.webhookBytes += reserve;
-  try {
-    const body = await readText(req, MAX_WEBHOOK_BODY);
-    const headers: Record<string, string> = {};
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value !== undefined) headers[key.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value;
-    }
-    const result = await ctx.options.app.receiveWebhook.execute({ mirror, platform, headers, body });
-    return sendJson(res, result.status === 'accepted' ? 202 : 200, result);
-  } finally {
-    ctx.webhookBytes -= reserve;
-  }
 }
 
 // Llamado por el hook post-receive. Responde siempre en texto, que el usuario ve en su `git push`.
