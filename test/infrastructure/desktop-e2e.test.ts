@@ -19,7 +19,7 @@ describe('app de escritorio de principio a fin', () => {
   let base: string;
   let token: string;
   const env = () => {
-    const e: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir, MINIGIT_DESKTOP_NO_BROWSER: '1', MINIGIT_NO_DIALOG: '1' };
+    const e: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir, MINIGIT_DESKTOP_PORT: '7400', MINIGIT_DESKTOP_NO_BROWSER: '1', MINIGIT_NO_DIALOG: '1' };
     // Las cuentas del entorno de quien lanza las pruebas no deben colarse.
     for (const k of Object.keys(e)) if (/^(GITHUB|GITLAB|FORGEJO)_/.test(k)) delete e[k];
     return e;

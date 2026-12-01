@@ -29,7 +29,7 @@ describe('app de escritorio: intentos de romperla', () => {
   });
 
   const env = (dataDir: string): NodeJS.ProcessEnv => {
-    const e: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir, MINIGIT_NO_DIALOG: '1', MINIGIT_DESKTOP_NO_BROWSER: '1' };
+    const e: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir, MINIGIT_NO_DIALOG: '1', MINIGIT_DESKTOP_PORT: '7300', MINIGIT_DESKTOP_NO_BROWSER: '1' };
     for (const k of Object.keys(e)) if (/^(GITHUB|GITLAB|FORGEJO)_/.test(k)) delete e[k];
     return e;
   };

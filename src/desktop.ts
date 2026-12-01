@@ -296,7 +296,9 @@ async function main(): Promise<void> {
   }
 
   // El mismo puerto que la vez anterior si está libre (una pestaña que quedó abierta sigue valiendo).
-  const port = await freePort((await readRunning(dataDir))?.port ?? DEFAULT_DESKTOP_PORT).catch(() => freePort());
+  // MINIGIT_DESKTOP_PORT: el primer puerto a probar (para las pruebas, que arrancan varias apps a la vez).
+  const firstPort = Number(process.env['MINIGIT_DESKTOP_PORT']) || DEFAULT_DESKTOP_PORT;
+  const port = await freePort((await readRunning(dataDir))?.port ?? firstPort).catch(() => freePort());
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MINIGIT_HOST: '127.0.0.1',

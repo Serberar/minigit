@@ -18,7 +18,7 @@ if (!existsSync(exe)) {
 const tmp = await mkdtemp(path.join(tmpdir(), 'minigit exe '));
 const dataDir = path.join(tmp, 'datos');
 const appDir = path.join(tmp, 'app');
-const env: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir, MINIGIT_APP_DIR: appDir, MINIGIT_DESKTOP_NO_BROWSER: '1', MINIGIT_NO_DIALOG: '1' };
+const env: NodeJS.ProcessEnv = { ...process.env, MINIGIT_DATA_DIR: dataDir, MINIGIT_APP_DIR: appDir, MINIGIT_DESKTOP_PORT: '7500', MINIGIT_DESKTOP_NO_BROWSER: '1', MINIGIT_NO_DIALOG: '1' };
 for (const k of Object.keys(env)) if (/^(GITHUB|GITLAB|FORGEJO)_/.test(k)) delete env[k];
 const problems: string[] = [];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
