@@ -153,3 +153,5 @@ Objetivo: que Minigit haga todo lo que hace GitHub Swap y más. Decisiones: lo q
 13. Hecho. Ajustes: conectores y su estado, avisos por correo, puesta al día, token de acceso, información del servidor.
 14. Hecho. Compartir un repositorio: copiar la dirección pública del repositorio en cada plataforma (una o todas), con su visibilidad y el git clone de cada una.
 15. Hecho. App de escritorio: en segundo plano en cada equipo (sin Render), icono en la bandeja de Windows con avisos, arranque al iniciar sesión, una sola por equipo, entrada sin token, cuentas configurables desde la interfaz con las credenciales cifradas (DPAPI, Llavero, Secret Service o archivo).
+16. Hecho. Minigit.exe: un solo ejecutable (aplicaciones de un solo ejecutable de Node: esbuild, postject, rcedit) con la app, la interfaz y el icono dentro; instalar copia a Programs y actualiza; doble clic sin consola; scripts/exe-check.ts lo prueba de verdad y la CI lo construye en Windows.
+17. Hecho. Convertir muchos repositorios en espejos a la vez, en segundo plano.

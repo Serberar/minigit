@@ -173,7 +173,9 @@ export function systemAutostart(argv: readonly string[], platform: NodeJS.Platfo
 
 // Windows: lanzador que arranca la app sin ventana de consola (wscript). Pasa sus argumentos (por ejemplo
 // --background) a la app. Las rutas de Windows no pueden llevar comillas dobles.
-export function windowsLauncher(node: string, script: string, dataDir: string): string {
+// `command`: el programa y sus argumentos (Minigit.exe, o node y el script). Siempre con --hidden: la app
+// sabe así que no tiene ventana (y que un error se dice en una ventana de aviso).
+export function windowsLauncher(command: readonly string[], dataDir: string): string {
   const q = (s: string) => `""${s.replace(/"/g, '')}""`;
   return [
     "' Generado por Minigit: arranca la app de escritorio sin ventana.",
@@ -182,9 +184,14 @@ export function windowsLauncher(node: string, script: string, dataDir: string): 
     'For i = 0 To WScript.Arguments.Count - 1',
     '  If WScript.Arguments(i) = "--background" Then args = args & " --background"',
     'Next',
-    `CreateObject("WScript.Shell").Run "${q(node)} ${q(script)} ${q(`--data-dir=${dataDir}`)}" & args, 0, False`,
+    `CreateObject("WScript.Shell").Run "${[...command, `--data-dir=${dataDir}`].map(q).join(' ')} --hidden" & args, 0, False`,
     '',
   ].join('\r\n');
+}
+
+// Dónde se instala el .exe (para el usuario, sin permisos de administrador).
+export function installedExePath(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+  return path.join(env['LOCALAPPDATA']?.trim() || path.join(home, 'AppData', 'Local'), 'Programs', 'Minigit', 'Minigit.exe');
 }
 
 // El archivo del lanzador: wscript lee como ANSI los .vbs sin BOM, y una ruta con tildes o eñes no

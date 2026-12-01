@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFile, stat } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 
 export type TrayCommand = 'open' | 'sync' | 'quit';
 
@@ -10,8 +9,6 @@ export interface Tray {
   close(): void;
 }
 
-const SCRIPT = fileURLToPath(new URL('./windows-tray.ps1', import.meta.url));
-
 // Una línea de aviso: sin saltos de línea ni tabuladores (separan los campos) y no muy larga.
 export function trayLine(title: string, text: string): string {
   const clean = (s: string, max: number) => s.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
@@ -20,14 +17,15 @@ export function trayLine(title: string, text: string): string {
 
 // Icono en la bandeja de Windows (un PowerShell aparte con el icono y su menú). En otros sistemas no hay
 // icono: la app se maneja desde su página. Si el icono no puede arrancar, la app sigue funcionando igual.
-export function startTray(options: { messages: string; onCommand: (command: TrayCommand) => void; onError: (error: unknown) => void; platform?: NodeJS.Platform }): Tray {
+// script: la ruta de windows-tray.ps1 (la da quien arranca la app: con el .exe está en otra carpeta).
+export function startTray(options: { script: string; messages: string; onCommand: (command: TrayCommand) => void; onError: (error: unknown) => void; platform?: NodeJS.Platform }): Tray {
   const platform = options.platform ?? process.platform;
   if (platform !== 'win32') return { notify: async () => undefined, close: () => undefined };
   let child: ChildProcess | null = null;
   try {
     child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT, '-ParentPid', String(process.pid), '-Messages', options.messages],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', options.script, '-ParentPid', String(process.pid), '-Messages', options.messages],
       { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
     );
   } catch (error) {

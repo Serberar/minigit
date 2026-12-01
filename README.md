@@ -105,6 +105,25 @@ Solo se puede hacer antes de sincronizar ninguna rama del espejo.
 
 Minigit también funciona como app de escritorio, sin servidor en internet: cada equipo tiene su Minigit en segundo plano y las plataformas son lo que comparten. Haces push a tu Minigit local y él lo replica en todas; los demás equipos ven el cambio al consultar las plataformas (cada 2 minutos; `MINIGIT_POLL_MINUTES` lo cambia).
 
+### Minigit.exe
+
+Un solo ejecutable con todo dentro (Node, la app, la interfaz y el icono): no hace falta tener Node instalado, solo git.
+
+```bash
+npm run exe          # construye dist/Minigit.exe (unos 90 MB)
+npm run exe:check    # lo prueba de verdad en carpetas temporales (arranca, sirve la interfaz, doble clic, sale)
+dist\Minigit.exe --install
+```
+
+- **`Minigit.exe --install`** lo copia a `%LOCALAPPDATA%\Programs\Minigit\Minigit.exe` (sin permisos de administrador), crea los accesos directos (menú Inicio y escritorio), activa el arranque al iniciar sesión y lo abre. Volver a instalar una versión nueva también actualiza: para la que está en marcha, sustituye el archivo y la vuelve a abrir.
+- **Doble clic**: se abre sin ventana de consola (se ve un instante y se cierra) y queda en segundo plano con su icono en la bandeja. Si ya estaba abierta, solo abre su ventana.
+- `Minigit.exe --uninstall` quita accesos directos y arranque (los datos se quedan); `--version` dice la versión.
+- Los archivos que la app lee del disco (la interfaz web, el script del icono) van dentro del ejecutable y se extraen una vez por versión a `%LOCALAPPDATA%\Minigit\app\<versión>`; al cambiar de versión, la carpeta anterior se borra.
+- No va firmado: si lo pasas a otro equipo por internet, Windows (SmartScreen) avisa la primera vez ("Más información" → "Ejecutar de todas formas"). En la integración continua se construye y prueba en Windows en cada cambio, y queda para descargar.
+- Se construye con las aplicaciones de un solo ejecutable de Node (esbuild junta el código, postject lo inyecta en una copia de `node.exe` y rcedit le pone el icono): son dependencias de desarrollo, no de la app.
+
+Sin el .exe, con Node 24 instalado y desde el proyecto:
+
 ```bash
 npm run desktop:install   # accesos directos (menú Inicio y escritorio) y arranque al iniciar sesión (y la abre)
 npm run desktop           # la abre (si ya está en marcha, abre su ventana)
@@ -119,7 +138,7 @@ npm run desktop:uninstall # quita los accesos directos y el arranque, y la para 
 - **Credenciales cifradas en el equipo** (AES-256-GCM en `secrets/credentials.enc`). La clave la guarda el sistema: en Windows con DPAPI (solo tu usuario de Windows la puede descifrar), en macOS en el Llavero y en Linux en el llavero del escritorio (Secret Service, con `secret-tool`). Si no hay ninguno, en un archivo legible solo por tu usuario, y Cuentas lo dice. Si lo guardado no se puede leer (otra clave, archivo dañado; al arrancar se reintenta por si el almacén del sistema tarda), Minigit arranca igual con lo que haya en el entorno, y Cuentas lo dice y no deja guardar encima (se perderían): o se vuelve a abrir la app para reintentarlo, o se pulsa "Empezar de nuevo". Tampoco deja cambiar el servidor de una cuenta si sus espejos dejarían de funcionar. Las claves SSH siguen en tu `~/.ssh`.
 - **Mientras está cerrada no replica**: un push a su repositorio local entra igual y, al volver a abrirla, se replica solo (igual que tras una parada del servidor).
 - **Datos** en `%LOCALAPPDATA%\Minigit` (Windows), `~/Library/Application Support/Minigit` (macOS) o `~/.local/share/minigit` (Linux); `MINIGIT_DATA_DIR` o `--data-dir=<carpeta>` la cambian (el arranque al iniciar sesión guarda la carpeta elegida y se rehace en cada arranque, por si Node o el proyecto se han movido). El registro está en `minigit.log` dentro de esa carpeta (como mucho 2 archivos de 5 MB). Si no puede arrancar sin consola, lo dice en una ventana.
-- Necesita Node 24 y git instalados.
+- Con el .exe solo necesita git instalado; sin él, Node 24 y git.
 
 El mismo código sigue sirviendo para un servidor (Render): las cuentas salen entonces de las variables de entorno y no se configuran desde la interfaz.
 

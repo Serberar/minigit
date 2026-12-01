@@ -1,5 +1,6 @@
 # Integración continua de Minigit.
-# - pruebas: tipos y todos los tests (git y git-lfs reales) en Linux y Windows.
+# - pruebas: tipos y todos los tests (git y git-lfs reales) en Linux y Windows; en Windows, además,
+#   construye Minigit.exe, lo prueba y lo deja para descargar.
 # - imagen: construye la imagen de Docker y la arranca como en Render (prueba de humo).
 # - ataques: los scripts de ataque que comprueban sus propias invariantes; cada semana y a mano.
 name: CI
@@ -33,6 +34,17 @@ jobs:
         run: git lfs version
       - run: npm ci
       - run: npm run check
+      - name: Minigit.exe (construir y probar el ejecutable)
+        if: runner.os == 'Windows'
+        run: |
+          npm run exe
+          npm run exe:check
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: Minigit.exe
+          path: dist/Minigit.exe
+          if-no-files-found: error
       - name: Interfaz en un navegador
         if: runner.os == 'Linux'
         run: npm run ui -- capturas

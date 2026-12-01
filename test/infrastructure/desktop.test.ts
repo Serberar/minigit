@@ -82,8 +82,13 @@ describe('app de escritorio: lo que necesita del sistema', () => {
   });
 
   it('el lanzador de Windows arranca sin ventana y solo pasa --background', () => {
-    const vbs = windowsLauncher('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\Ana María\\minigit\\src\\desktop.ts', 'D:\\Mis datos\\Minigit');
-    assert.match(vbs, /CreateObject\("WScript\.Shell"\)\.Run """C:\\Program Files\\nodejs\\node\.exe"" ""C:\\Users\\Ana María\\minigit\\src\\desktop\.ts"" ""--data-dir=D:\\Mis datos\\Minigit""" & args, 0, False/);
+    const vbs = windowsLauncher(['C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\Ana María\\minigit\\src\\desktop.ts'], 'D:\\Mis datos\\Minigit');
+    assert.ok(
+      vbs.includes('CreateObject("WScript.Shell").Run """C:\\Program Files\\nodejs\\node.exe"" ""C:\\Users\\Ana María\\minigit\\src\\desktop.ts"" ""--data-dir=D:\\Mis datos\\Minigit"" --hidden" & args, 0, False'),
+      vbs,
+    );
+    // Con el .exe, el programa es él solo.
+    assert.ok(windowsLauncher(['C:\\Users\\ana\\AppData\\Local\\Programs\\Minigit\\Minigit.exe'], 'D:\\x').includes('.Run """C:\\Users\\ana\\AppData\\Local\\Programs\\Minigit\\Minigit.exe"" ""--data-dir=D:\\x"" --hidden" & args'));
     assert.match(vbs, /If WScript\.Arguments\(i\) = "--background" Then/);
     assert.ok(vbs.includes('\r\n'), 'finales de línea de Windows');
   });
@@ -160,7 +165,7 @@ describe('app de escritorio: lo que necesita del sistema', () => {
 
   it('el script de la bandeja va con BOM (PowerShell 5.1 lee así los acentos) y fuera de Windows no hay icono', async () => {
     assert.deepEqual([...readFileSync(TRAY).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
-    const tray = startTray({ messages: path.join(tmp, 'm'), onCommand: () => assert.fail(), onError: () => assert.fail(), platform: 'linux' });
+    const tray = startTray({ script: TRAY, messages: path.join(tmp, 'm'), onCommand: () => assert.fail(), onError: () => assert.fail(), platform: 'linux' });
     await tray.notify('a', 'b');
     tray.close();
     assert.ok(!existsSync(path.join(tmp, 'm')));
@@ -193,10 +198,10 @@ describe('app de escritorio: lo que necesita del sistema', () => {
       const script = path.join(dir, 'app.mjs');
       await writeFile(script, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, JSON.stringify(process.argv.slice(2)));`);
       const vbs = path.join(dir, 'lanzador.vbs');
-      await writeFile(vbs, windowsLauncherFile(windowsLauncher(process.execPath, script, path.join(dir, 'datos ñ'))));
+      await writeFile(vbs, windowsLauncherFile(windowsLauncher([process.execPath, script], path.join(dir, 'datos ñ'))));
       await new Promise((r) => execFile('wscript.exe', [vbs, '--background', '--otra'], { windowsHide: true }, r));
       for (let i = 0; i < 100 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 100));
-      assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')), [`--data-dir=${path.join(dir, 'datos ñ')}`, '--background']);
+      assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')), [`--data-dir=${path.join(dir, 'datos ñ')}`, '--hidden', '--background']);
     });
 
     it('dibuja el icono y crea un acceso directo', async () => {
@@ -213,7 +218,7 @@ describe('app de escritorio: lo que necesita del sistema', () => {
 
     it('el icono de la bandeja arranca, sigue en marcha y se cierra', async () => {
       const errors: unknown[] = [];
-      const tray = startTray({ messages: path.join(tmp, 'tray.msg'), onCommand: () => undefined, onError: (e) => errors.push(e) });
+      const tray = startTray({ script: TRAY, messages: path.join(tmp, 'tray.msg'), onCommand: () => undefined, onError: (e) => errors.push(e) });
       await tray.notify('Minigit', 'Prueba de aviso');
       // PowerShell tarda en arrancar (más si el equipo está ocupado): se espera a que lea el aviso.
       for (let i = 0; i < 75 && existsSync(path.join(tmp, 'tray.msg')); i++) await new Promise((r) => setTimeout(r, 200));
