@@ -20,7 +20,7 @@ export async function projectPage({ query }, view) {
           <h2>${esc(name)} ${s.branch ? `<code>${esc(s.branch)}</code>` : ''}</h2>
           <p class="muted desc path">${esc(path)}${s.upstream ? ` · sigue a <code>${esc(s.upstream)}</code>` : ' · sin rama remota'}</p>
         </div>
-        <div class="actions"><button data-act="refresh">Actualizar</button></div>
+        <div class="actions"><button data-act="open-folder">Abrir carpeta</button><button data-act="refresh">Actualizar</button></div>
       </div>
       ${s.offline ? '<p class="note">No se pudo consultar el remoto: es el último estado conocido.</p>' : ''}
       <div class="repo-layout">
@@ -84,6 +84,8 @@ export async function projectPage({ query }, view) {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     switch (btn.dataset.act) {
+      case 'open-folder':
+        return void busy(btn, () => api('POST', '/api/local/open-folder', { path }));
       case 'refresh':
         return void run(btn, () => post('status'));
       case 'pull':

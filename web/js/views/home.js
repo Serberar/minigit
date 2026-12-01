@@ -4,6 +4,7 @@
 // la web de cada servicio.
 import { $, api, busy, emptyState, esc, openModal, plural, serverInfo, toast } from '../core.js';
 import { batchCard, loadBatch, startBatch } from './adopt-batch.js';
+import { describeFolder, folderField, wirePicker } from './folders.js';
 
 // Preferencias de esta ventana (no son datos: se pueden perder sin problema).
 const store = {
@@ -36,7 +37,6 @@ const TARGET = {
 
 // Nombre de proyecto a partir del de un repositorio (minúsculas y solo los caracteres válidos).
 const suggestName = (name) => name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[._-]+/, '').slice(0, 64) || 'proyecto';
-const quote = (s) => (/\s/.test(s) ? `"${s}"` : s);
 
 export async function homePage({ query }, view) {
   const info = await serverInfo().catch(() => ({ local: false }));
@@ -137,6 +137,7 @@ export async function homePage({ query }, view) {
       ${groups}
       <div class="bulk-bar" id="bulk-bar">
         <label class="choice"><input type="checkbox" id="pick-all" ${items.length ? '' : 'disabled'}> <span id="pick-count">Marcar todos (${items.length})</span></label>
+        <button type="button" class="link-button small" data-bulk="clear" id="clear-picks" hidden>Quitar marcas</button>
         <div class="bulk-actions" id="bulk-actions"></div>
       </div>
       ${items.length ? `<div class="card flush"><ul class="project-list">${items.map((x) => (x.targets ? mirrorRow(x) : repoRow(x))).join('')}</ul></div>` : '<p class="muted pad">Ningún proyecto coincide.</p>'}`;
@@ -188,20 +189,17 @@ export async function homePage({ query }, view) {
         </div>
       </li>`;
 
-  // Las acciones para lo marcado. Las que no valen para nada de lo marcado salen desactivadas, con el motivo.
+  // Las acciones para lo marcado: solo se ven las que valen para algo de lo marcado (con cuántos, si no son todos).
   const ACTIONS = [
-    { id: 'adopt', label: 'Pasar a Minigit', primary: true, for: (x) => !x.targets, why: 'Solo para repositorios que aún no están en Minigit' },
-    { id: 'download', label: 'Descargar', local: true, for: (x) => !x.folder, why: 'Ya están en este ordenador' },
-    { id: 'open-folder', label: 'Abrir carpeta', local: true, for: (x) => Boolean(x.folder), why: 'No están en este ordenador' },
-    { id: 'link', label: 'Conectar una carpeta', local: true, one: true, for: (x) => Boolean(x.targets) && !x.folder, why: 'Marca un solo proyecto de Minigit sin carpeta' },
-    { id: 'web', label: 'Abrir en la web', for: (x) => !x.targets && Boolean(x.webUrl), why: 'Solo para repositorios de una cuenta (los de Minigit: entra en su página)' },
-    { id: 'archive', label: 'Archivar', for: (x) => x.archived !== true, why: 'Ya están archivados' },
-    { id: 'unarchive', label: 'Desarchivar', for: (x) => x.archived === true, why: 'No hay ninguno archivado' },
-    { id: 'private', label: 'Hacer privado', for: (x) => x.private !== true, why: 'Ya son privados' },
-    { id: 'public', label: 'Hacer público', for: (x) => x.private !== false, why: 'Ya son públicos' },
-    { id: 'hide', label: 'Ocultar', for: (x) => !x.targets && !x.hidden, why: 'Solo para repositorios de una cuenta que no estén ocultos' },
-    { id: 'show', label: 'Mostrar', for: (x) => !x.targets && x.hidden, why: 'No hay ninguno oculto' },
-    { id: 'retry', label: 'Reintentar', for: (x) => Boolean(x.targets) && (x.state === 'pending' || x.state === 'outdated'), why: 'No hay cambios pendientes de copiar' },
+    { id: 'adopt', label: 'Pasar a Minigit', primary: true, for: (x) => !x.targets },
+    { id: 'download', label: 'Descargar', local: true, for: (x) => !x.folder },
+    { id: 'web', label: 'Abrir en la web', for: (x) => !x.targets && Boolean(x.webUrl) },
+    { id: 'archive', label: 'Archivar', for: (x) => x.archived !== true },
+    { id: 'unarchive', label: 'Desarchivar', for: (x) => x.archived === true },
+    { id: 'private', label: 'Hacer privado', for: (x) => x.private !== true },
+    { id: 'public', label: 'Hacer público', for: (x) => x.private !== false },
+    { id: 'hide', label: 'Ocultar', for: (x) => !x.targets && !x.hidden },
+    { id: 'show', label: 'Mostrar', for: (x) => !x.targets && x.hidden },
   ];
 
   const syncPicked = () => {
@@ -210,16 +208,18 @@ export async function homePage({ query }, view) {
     const count = $('#pick-count', view);
     if (count) count.textContent = items.length ? `${plural(items.length, 'marcado')}` : `Marcar todos (${visibleItems().length})`;
     $('#bulk-bar', view)?.classList.toggle('active', items.length > 0);
+    const clear = $('#clear-picks', view);
+    if (clear) clear.hidden = items.length === 0;
     if (bar) {
       bar.innerHTML = items.length
         ? `${ACTIONS.filter((a) => !a.local || info.local)
-            .map((a) => {
-              const ok = items.filter(a.for);
-              const enabled = ok.length > 0 && (!a.one || items.length === 1);
-              const n = ok.length > 1 && ok.length < items.length ? ` (${ok.length})` : '';
-              return `<button class="small${a.primary && enabled ? ' primary' : ''}" data-bulk="${a.id}" ${enabled ? '' : `disabled title="${esc(a.why)}"`}>${esc(a.label)}${n}</button>`;
+            .map((a) => [a, items.filter(a.for)])
+            .filter(([, ok]) => ok.length > 0)
+            .map(([a, ok]) => {
+              const n = ok.length < items.length ? ` (${ok.length})` : '';
+              return `<button class="small${a.primary ? ' primary' : ''}" data-bulk="${a.id}">${esc(a.label)}${n}</button>`;
             })
-            .join('')}<button class="small subtle" data-bulk="clear">Quitar marcas</button>`
+            .join('')}`
         : '<span class="muted small">Marca uno o varios para ver qué puedes hacer con ellos.</span>';
     }
     const all = $('#pick-all', view);
@@ -316,11 +316,11 @@ export async function homePage({ query }, view) {
     });
 
   const runBulk = async (btn) => {
-    const action = ACTIONS.find((a) => a.id === btn.dataset.bulk);
     if (btn.dataset.bulk === 'clear') {
       picked.clear();
       return paint();
     }
+    const action = ACTIONS.find((a) => a.id === btn.dataset.bulk);
     const items = pickedItems().filter(action.for);
     if (!items.length) return;
     const names = (list) => (list.length <= 3 ? list.map((x) => x.name).join(', ') : `${list.length} proyectos`);
@@ -341,13 +341,6 @@ export async function homePage({ query }, view) {
         if (!confirm(`¿Descargar ${names(items)} en ${work.path}?`)) return;
         return each(btn, items, 'Descargando', (x) => api('POST', '/api/local/download', x.targets ? { mirror: x.name } : { platform: x.platform, remote: x.remote }));
       }
-      case 'open-folder':
-        if (items.length > 5 && !confirm(`¿Abrir ${items.length} carpetas?`)) return;
-        return busy(btn, async () => {
-          for (const x of items) await api('POST', '/api/local/open-folder', { path: x.folder });
-        });
-      case 'link':
-        return linkFolder(items[0], reload);
       case 'web':
         if (items.length > 5 && !confirm(`¿Abrir ${items.length} páginas?`)) return;
         for (const x of items) await openLink(x.webUrl);
@@ -369,13 +362,6 @@ export async function homePage({ query }, view) {
         picked.clear();
         paint();
         return toast(action.id === 'hide' ? `${plural(items.length, 'repositorio oculto', 'repositorios ocultos')}` : 'Vuelven a verse');
-      case 'retry':
-        return busy(btn, async () => {
-          await api('POST', '/api/reconcile');
-          toast('Reintentado');
-          picked.clear();
-          await reload(false);
-        });
     }
   };
 
@@ -436,88 +422,6 @@ function chooseWorkFolder(current) {
     if (current?.home) form.path.value = `${current.home}${current.home.includes('\\') ? '\\' : '/'}Proyectos`;
     wirePicker(form, 'Elige tu carpeta de trabajo');
   });
-}
-
-/* ---------- Carpetas: Hazlo por mí ---------- */
-
-// Un campo de ruta con su botón "Elegir carpeta…" (la ventana del sistema). Sin esa ventana, se escribe la ruta.
-const folderField = (label, help) => `
-  <label>${label} ${help ? `<small>${help}</small>` : ''}
-    <span class="folder-pick"><input name="path" required autocomplete="off" spellcheck="false" placeholder="C:\\Users\\tú\\Proyectos\\mi-proyecto"><button type="button" data-action="pick">Elegir carpeta…</button></span>
-  </label>`;
-
-function wirePicker(form, title, onPath) {
-  const button = $('[data-action="pick"]', form);
-  button.onclick = () =>
-    void busy(button, async () => {
-      const r = await api('POST', '/api/local/pick-folder', { title });
-      if (!r.supported) return toast('Este sistema no tiene la ventana para elegir carpeta: escribe la ruta.', true);
-      if (!r.path) return;
-      form.path.value = r.path;
-      await onPath?.(r.path);
-    });
-  let timer;
-  form.path.oninput = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => void onPath?.(form.path.value.trim()), 500);
-  };
-}
-
-// Qué va a pasar con la carpeta elegida, en palabras normales.
-async function describeFolder(form, path) {
-  const box = $('#folder-preview', form);
-  const submit = $('[type=submit]', form);
-  if (!path) {
-    box.innerHTML = '';
-    return null;
-  }
-  box.innerHTML = '<p class="muted small">Mirando la carpeta…</p>';
-  try {
-    const p = await api('POST', '/api/local/preview-folder', { path });
-    submit.disabled = Boolean(p.blocked);
-    box.innerHTML = p.blocked
-      ? `<p class="note">${esc(p.blocked)}</p>`
-      : `${
-          p.isRepo
-            ? `<p class="small">Esta carpeta ya usa git${p.branch ? ` (rama <code>${esc(p.branch)}</code>)` : ''}. Su <code>origin</code> pasará a ser Minigit${p.remotes.some((r) => r.name === 'origin') ? ' (el de ahora se guarda como "plataforma")' : ''} y se subirán sus ramas.${p.files ? ` Tiene ${plural(p.files, 'cambio')} sin guardar: no se tocan.` : ''}</p>`
-            : `<p class="small">Esta carpeta aún no usa git. Se guardará en un primer commit con <strong>${plural(p.files, 'archivo')}</strong>${p.sample.length ? ` (${p.sample.slice(0, 4).map(esc).join(', ')}${p.files > 4 ? '…' : ''})` : ''} y se subirá.</p>
-               <label>Mensaje del primer commit <input name="message" value="Primer commit" maxlength="200"></label>`
-        }
-        ${p.warnings.map((w) => `<p class="note">${esc(w)}</p>`).join('')}`;
-    return p;
-  } catch (err) {
-    box.innerHTML = `<p class="note">${esc(err.message)}</p>`;
-    submit.disabled = true;
-    return null;
-  }
-}
-
-function linkFolder(m, done) {
-  openModal(
-    `<h3>Conectar una carpeta a ${esc(m.name)}</h3>
-    <p class="muted">Elige la carpeta de este ordenador donde trabajas en este proyecto. Minigit la conecta: a partir de ahí, tus <code>git push</code> van a Minigit y él los copia a todos tus servicios.</p>
-    <form>
-      ${folderField('Carpeta del proyecto', '')}
-      <div id="folder-preview"></div>
-      <details class="small"><summary>Prefiero hacerlo yo</summary>
-        <p class="muted">En la carpeta del proyecto (si aún no usa git, antes <code>git init</code>, <code>git add .</code> y <code>git commit -m "Primer commit"</code>):</p>
-        <pre class="cmd">git remote rename origin plataforma
-git remote add origin ${esc(quote(m.pushUrl))}
-git push -u origin --all
-git push origin --tags</pre>
-      </details>
-      <div class="modal-actions"><button type="button" data-action="close">Cancelar</button><button type="submit" class="primary">Hazlo por mí</button></div>
-    </form>`,
-    {
-      onSubmit: async (fd) => {
-        await api('POST', '/api/local/link-folder', { path: String(fd.get('path') ?? '').trim(), mirror: m.name, message: String(fd.get('message') ?? '') });
-        toast(`Carpeta conectada a ${m.name}`);
-        await done();
-      },
-    },
-  );
-  const form = $('#modal form');
-  wirePicker(form, `Elige la carpeta de ${m.name}`, (path) => describeFolder(form, path));
 }
 
 /* ---------- Nuevo proyecto ---------- */

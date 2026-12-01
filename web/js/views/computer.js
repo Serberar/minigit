@@ -1,5 +1,6 @@
 // Este equipo (solo con Minigit en local): los proyectos git del ordenador y a qué apuntan.
 import { ago, api, busy, esc, openModal, toast } from '../core.js';
+import { linkFolder } from './folders.js';
 
 const state = { query: '' };
 
@@ -18,7 +19,7 @@ export async function computerPage(_params, view) {
     view.innerHTML = `
       <div class="intro">
         <div><h2>Este equipo</h2><p>Los proyectos git de este ordenador y a qué apunta cada uno. Se busca en: ${data.roots.map((r) => `<code>${esc(r)}</code>`).join(' ')}</p></div>
-        <div class="actions"><button class="primary" id="scan" ${scanning ? 'disabled' : ''}>${scanning ? 'Buscando…' : data.status === 'idle' ? 'Buscar proyectos' : 'Buscar de nuevo'}</button></div>
+        <div class="actions"><button data-act="link-folder" title="Una carpeta de este ordenador (con o sin git) que quieres que vaya a un proyecto de Minigit">Conectar una carpeta</button><button class="primary" id="scan" ${scanning ? 'disabled' : ''}>${scanning ? 'Buscando…' : data.status === 'idle' ? 'Buscar proyectos' : 'Buscar de nuevo'}</button></div>
       </div>
       ${
         scanning
@@ -73,6 +74,18 @@ export async function computerPage(_params, view) {
   void follow();
 
   view.onclick = (e) => {
+    const opener = e.target.closest('[data-open-folder]');
+    if (opener) return void busy(opener, () => api('POST', '/api/local/open-folder', { path: opener.dataset.openFolder }));
+    if (e.target.closest('[data-act="link-folder"]')) {
+      return void api('GET', '/api/mirrors')
+        .then((mirrors) =>
+          linkFolder(mirrors, async () => {
+            data = await api('GET', '/api/local/projects');
+            paint();
+          }),
+        )
+        .catch((err) => toast(err.message, true));
+    }
     const connect = e.target.closest('[data-connect]');
     if (connect) return void connectProject(data.projects.find((p) => p.path === connect.dataset.connect), async () => {
       data = await api('GET', '/api/local/projects');
@@ -116,6 +129,7 @@ function projectRow(p) {
         <div class="muted small path">${esc(p.path)}</div>
         <div class="remote-badges">${remotes || '<span class="muted small">Sin remotos</span>'}</div>
       </div>
+      <button class="small" data-open-folder="${esc(p.path)}">Abrir carpeta</button>
       ${p.mirror ? '' : `<button class="small${p.suggestedMirror ? ' primary' : ''}" data-connect="${esc(p.path)}">Conectar a Minigit</button>`}
     </li>`;
 }

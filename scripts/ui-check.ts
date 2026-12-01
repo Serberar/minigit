@@ -613,6 +613,8 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   for (const id of ['adopt', 'download', 'web', 'unarchive', makeIt, 'hide']) if (!offered.includes(id)) problems.push(`inicio: la barra no ofrece "${id}" para un archivado`);
   for (const id of ['archive', already, 'show', 'retry', 'open-folder']) if (offered.includes(id)) problems.push(`inicio: la barra ofrece "${id}" sin que valga`);
   await shot('01e-inicio-barra');
+  if (await evaluate(`document.querySelectorAll('#bulk-actions button[disabled]').length`)) problems.push('inicio: la barra enseña acciones desactivadas (deberían no verse)');
+  if (await evaluate(`document.querySelector('#clear-picks').hidden`)) problems.push('inicio: con algo marcado no se ve "Quitar marcas"');
   await bulk('unarchive');
   for (let i = 0; i < 30 && settingsStore.get(repoDir('github', 'ana', 'viejo-curso'))?.archived !== false; i++) await sleep(200);
   if (settingsStore.get(repoDir('github', 'ana', 'viejo-curso'))?.archived !== false) problems.push('inicio: "Desarchivar" no llegó a la plataforma');
@@ -642,13 +644,13 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   const folder = path.join(tmp, 'carpeta nueva');
   mkdirSync(folder, { recursive: true });
   await writeFile(path.join(folder, 'index.html'), '<h1>Hola</h1>\n');
-  const linkIndex = await evaluate(`[...document.querySelectorAll('.project-list li')].findIndex((li) => li.textContent.includes('herramientas'))`);
-  if (linkIndex < 0) problems.push('inicio: no aparece herramientas');
-  await pickRow('herramientas');
-  if (!(await bulk('link'))) problems.push('inicio: "Conectar una carpeta" no está disponible para un proyecto sin carpeta');
+  // Es algo de este ordenador: se hace desde Este equipo, eligiendo el proyecto.
+  await open('#/equipo');
+  await evaluate(`document.querySelector('[data-act="link-folder"]').click()`);
   for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
   await evaluate(`(() => { const f = document.querySelector('#modal form'); f.path.value = ${JSON.stringify(folder)}; f.path.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   for (let i = 0; i < 30 && !(await evaluate(`/primer commit/.test(document.querySelector('#folder-preview')?.textContent ?? '')`)); i++) await sleep(200);
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.mirror.value = 'herramientas'; f.mirror.onchange(); })()`);
   await shot('01c-conectar-carpeta');
   await evaluate(`document.querySelector('#modal form').requestSubmit()`);
   for (let i = 0; i < 100 && (await evaluate(`document.querySelector('#modal').open`)); i++) await sleep(200);
