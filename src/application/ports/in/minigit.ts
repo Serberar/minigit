@@ -590,6 +590,8 @@ export interface ProjectRepositoryView extends PlatformRepositoryView {
   readonly alsoIn: readonly string[];
   // Lo ocultó el usuario (no estorba en su pestaña).
   readonly hidden: boolean;
+  // La carpeta de este ordenador donde está descargado, si se conoce.
+  readonly folder: string | null;
 }
 
 export interface ProjectsView {
@@ -606,8 +608,9 @@ export interface ProjectsView {
 export interface Projects {
   // refresh: vuelve a preguntar a los servicios en lugar de usar lo de hace un momento.
   list(input: { refresh?: boolean | undefined }): Promise<ProjectsView>;
-  // Archiva o desarchiva un proyecto de Minigit (en todos sus servicios) o un repositorio de una cuenta.
-  setArchived(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; archived: boolean }): Promise<{ outcomes: readonly OutcomeView[] }>;
+  // Archiva o desarchiva, o lo hace privado o público: un proyecto de Minigit (en todos sus servicios) o un
+  // repositorio de una cuenta.
+  change(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; archived?: boolean | undefined; private?: boolean | undefined }): Promise<{ outcomes: readonly OutcomeView[] }>;
   // Oculta o vuelve a mostrar repositorios en Inicio (solo en Minigit: no cambia nada en los servicios).
   setHidden(input: { remotes: readonly string[]; hidden: boolean }): Promise<void>;
 }
@@ -805,6 +808,8 @@ export interface LocalProjectsView {
   readonly roots: readonly string[];
   // Donde se propone clonar.
   readonly home: string;
+  // La carpeta de trabajo (donde se descarga), o null si aún no se ha elegido.
+  readonly workFolder: string | null;
   readonly projects: readonly LocalProjectView[];
 }
 
@@ -829,6 +834,11 @@ export interface LocalProjects {
   pull(input: { path: string }): Promise<ProjectStatusView>;
   // Guarda los cambios en un commit (con ese mensaje) y los sube a origin.
   publish(input: { path: string; message: string }): Promise<ProjectStatusView>;
+  // La carpeta de trabajo: ahí se descargan los proyectos y ahí se buscan (si no hay MINIGIT_LOCAL_ROOTS).
+  workFolder(): Promise<{ path: string | null; home: string }>;
+  setWorkFolder(input: { path: string }): Promise<{ path: string | null; home: string }>;
+  // Descarga en la carpeta de trabajo un proyecto de Minigit o un repositorio de una cuenta (directo del servicio).
+  download(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; name?: string | undefined }): Promise<LocalProjectView>;
   // La ventana del sistema para elegir una carpeta. supported: false si este sistema no la tiene (se escribe la ruta).
   pickFolder(input: { title: string }): Promise<{ path: string | null; supported: boolean }>;
   // Abre en el explorador la carpeta de un proyecto encontrado.

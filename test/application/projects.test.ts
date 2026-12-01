@@ -92,18 +92,25 @@ describe('inicio: tus proyectos', () => {
   });
 
   it('archiva y desarchiva un repositorio de una cuenta, o un proyecto en todos sus servicios', async () => {
-    const r = await t.app.projects.setArchived({ platform: 'uno', remote: 'https://uno.example/yo/a.git', archived: true });
+    const r = await t.app.projects.change({ platform: 'uno', remote: 'https://uno.example/yo/a.git', archived: true });
     assert.deepEqual(r.outcomes.map((o) => [o.label, o.result]), [['UNO', 'ok']]);
     assert.ok(t.api.calls.includes('update:uno:{"archived":true}'));
-    await assert.rejects(t.app.projects.setArchived({ platform: 'uno', remote: 'https://dos.example/yo/a.git', archived: true }), (e: any) => e.kind === 'validation');
-    await assert.rejects(t.app.projects.setArchived({ archived: true }), (e: any) => e.kind === 'validation');
+    await assert.rejects(t.app.projects.change({ platform: 'uno', remote: 'https://dos.example/yo/a.git', archived: true }), (e: any) => e.kind === 'validation');
+    await assert.rejects(t.app.projects.change({ archived: true }), (e: any) => e.kind === 'validation');
     t.api.failing.add('uno');
-    const failed = await t.app.projects.setArchived({ platform: 'uno', remote: 'https://uno.example/yo/a.git', archived: false });
+    const failed = await t.app.projects.change({ platform: 'uno', remote: 'https://uno.example/yo/a.git', archived: false });
     assert.equal(failed.outcomes[0]!.result, 'failed');
     t.api.failing.delete('uno');
     await t.app.registerMirror.execute({ name: 'proyecto', targets: TARGETS.slice(0, 2) });
-    const m = await t.app.projects.setArchived({ mirror: 'proyecto', archived: true });
+    const m = await t.app.projects.change({ mirror: 'proyecto', archived: true });
     assert.deepEqual(m.outcomes.map((o) => o.result), ['ok', 'ok']);
+  });
+
+  it('lo hace privado o público, y sin nada que cambiar es un error', async () => {
+    const r = await t.app.projects.change({ platform: 'uno', remote: 'https://uno.example/yo/a.git', private: false });
+    assert.deepEqual(r.outcomes.map((o) => [o.result, o.detail]), [['ok', 'Público']]);
+    assert.ok(t.api.calls.includes('update:uno:{"private":false}'));
+    await assert.rejects(t.app.projects.change({ platform: 'uno', remote: 'https://uno.example/yo/a.git' }), (e: any) => e.kind === 'validation');
   });
 });
 

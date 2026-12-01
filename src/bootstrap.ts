@@ -68,6 +68,7 @@ import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-
 import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
 import { JsonWebhookSecrets } from './infrastructure/out/persistence/json-webhook-secrets.ts';
 import { JsonHiddenRepositories } from './infrastructure/out/persistence/json-hidden-repositories.ts';
+import { JsonWorkFolder } from './infrastructure/out/persistence/json-work-folder.ts';
 
 export const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -186,6 +187,8 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     connectors,
     clock,
     roots: config.localRoots.length ? config.localRoots : null,
+    workFolder: new JsonWorkFolder(config.dataDir),
+    auth: connectors,
   });
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),

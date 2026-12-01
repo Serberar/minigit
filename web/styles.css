@@ -927,7 +927,11 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 4p
 .project-list li:last-child { border-bottom: none; }
 .project-list li > .pick { flex: 0 0 18px; width: 18px; height: 18px; margin: 3px 0 0; }
 .project-list .grow { min-width: 0; overflow-wrap: anywhere; }
-.project-list .row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: 0 0 auto; }
+/* Inicio: la barra de acciones para lo marcado (se queda arriba al bajar por la lista). */
+.bulk-bar { position: sticky; top: 64px; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 0 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.bulk-bar.active { border-color: var(--accent); }
+.bulk-bar > .choice { flex: 0 0 auto; font-weight: 600; }
+.bulk-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--muted); }
 .chip.ok { background: color-mix(in srgb, var(--ok, #2e7d4f) 14%, transparent); color: var(--ok, #2e7d4f); }
@@ -938,7 +942,7 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 4p
 .folder-pick { display: flex; gap: 8px; }
 .folder-pick input { flex: 1; min-width: 0; }
 pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 700px) { .project-list li { flex-wrap: wrap; } .project-list .row-actions { justify-content: flex-start; } }
+@media (max-width: 700px) { .project-list li { flex-wrap: wrap; } }
 
 /* Cuentas */
 .menu-button { position: relative; }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { LocalProjectsUseCase } from '../../src/application/use-cases/local-projects.ts';
-import { createTestApp, TARGETS } from '../support/fakes.ts';
+import { createTestApp, MemoryWorkFolder, TARGETS } from '../support/fakes.ts';
 
 const kind = (k: string) => (e: unknown) => (e as { kind?: string }).kind === k;
 
@@ -46,7 +46,7 @@ describe('proyectos de este equipo', () => {
   });
 
   it('sin Minigit en local, no existe', async () => {
-    const off = new LocalProjectsUseCase({ enabled: false, workspace: t.workspace, catalog: t.catalog, repositories: t.repositories, connectors: t.connectors, clock: t.clock, roots: null });
+    const off = new LocalProjectsUseCase({ enabled: false, workspace: t.workspace, catalog: t.catalog, repositories: t.repositories, connectors: t.connectors, clock: t.clock, roots: null, workFolder: new MemoryWorkFolder(), auth: { authHeader: () => null } });
     await assert.rejects(off.get(), kind('not_found'));
     await assert.rejects(off.scan(), kind('not_found'));
     assert.deepEqual(t.workspace.scans, []);
@@ -87,6 +87,28 @@ describe('clonar y conectar proyectos de este equipo', () => {
     for (const folder of ['a/b', '..', 'a:b', 'a\\b', 'x\u0000']) {
       await assert.rejects(t.app.localProjects.clone({ mirror: 'proyecto', parent: '/casa', folder }), kind('validation'), folder);
     }
+  });
+
+  it('carpeta de trabajo: hay que elegirla antes de descargar, y tiene que existir', async () => {
+    await assert.rejects(t.app.localProjects.download({ mirror: 'proyecto' }), kind('validation'), 'sin carpeta de trabajo');
+    for (const bad of ['relativa', 'C:/', 'C:/Windows/System32', '/no/existe']) {
+      await assert.rejects(t.app.localProjects.setWorkFolder({ path: bad }), kind('validation'), bad);
+    }
+    assert.deepEqual(await t.app.localProjects.setWorkFolder({ path: '/casa' }), { path: '/casa', home: t.workspace.homeDir() });
+    assert.equal((await t.app.localProjects.get()).workFolder, '/casa');
+  });
+
+  it('descarga un proyecto de Minigit, o un repositorio de una cuenta directo del servicio (con su token solo para eso)', async () => {
+    await t.app.localProjects.setWorkFolder({ path: '/casa' });
+    const m = await t.app.localProjects.download({ mirror: 'proyecto' });
+    assert.equal(m.path, '/casa/proyecto');
+    assert.equal(m.mirror, 'proyecto');
+    const r = await t.app.localProjects.download({ platform: 'uno', remote: 'https://uno.example/yo/web.git' });
+    assert.equal(r.path, '/casa/web');
+    assert.deepEqual(t.workspace.clones.at(-1), { url: 'https://uno.example/yo/web.git', auth: 'Bearer token-de-uno' });
+    await assert.rejects(t.app.localProjects.download({ platform: 'uno', remote: 'https://dos.example/yo/web.git' }), kind('validation'), 'de otra cuenta');
+    await assert.rejects(t.app.localProjects.download({ platform: 'uno', remote: 'https://uno.example/yo/web.git' }), kind('conflict'), 'ya existe');
+    await assert.rejects(t.app.localProjects.download({}), kind('validation'));
   });
 
   it('sugiere el espejo de un proyecto cuyo repositorio ya está en él, y lo conecta guardando el origin anterior', async () => {

@@ -89,10 +89,11 @@ const apiFor = (platform: string) => ({
         private: i % 2 === 0,
         description: i === 0 ? 'Un repositorio que ya existía' : '',
         remote: path.join(dir, n),
-        webUrl: '',
+        webUrl: `https://${platform}.example/ana/${n.slice(0, -4)}`,
         updatedAt: new Date(Date.now() - i * 86_400_000).toISOString(),
         defaultBranch: 'main',
-        archived: false,
+        // Los que empiezan por "viejo" están archivados en la plataforma.
+        archived: n.startsWith('viejo'),
       }))
       .concat(
         // Repositorios de otros (organizaciones, otras personas) a los que "ana" tiene acceso.
@@ -275,6 +276,9 @@ const shot = async (name: string) => {
   const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   await writeFile(path.join(outDir, `${name}.png`), Buffer.from(data, 'base64'));
 };
+// Inicio: marca la fila que contiene ese texto y pulsa una acción de la barra de arriba.
+const pickRow = (text: string) => evaluate(`(() => { const li = [...document.querySelectorAll('.project-list > li')].find((l) => l.textContent.includes(${JSON.stringify(text)})); if (!li) return false; const b = li.querySelector('[data-key]'); if (!b.checked) b.click(); return true; })()`);
+const bulk = (id: string) => evaluate(`(() => { const b = document.querySelector('[data-bulk="${id}"]'); if (!b || b.disabled) return false; b.click(); return true; })()`);
 const open = async (hash: string) => {
   await evaluate(`location.hash = ${JSON.stringify(hash)}`);
   await settle();
@@ -377,7 +381,8 @@ if ((await evaluate(`document.querySelector('.tabs .tab.active')?.dataset.tab`))
 const adoptButton = await evaluate(`[...document.querySelectorAll('.project-list > li')].findIndex((li) => li.textContent.includes('proyecto-antiguo'))`);
 if (adoptButton < 0) problems.push('inicio: la pestaña de GitHub no muestra proyecto-antiguo');
 else {
-  await evaluate(`document.querySelectorAll('.project-list > li')[${adoptButton}].querySelector('[data-act="adopt-one"]').click()`);
+  await pickRow('proyecto-antiguo');
+  if (!(await bulk('adopt'))) problems.push('inicio: "Pasar a Minigit" no está disponible para el marcado');
   for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
   await shot('08-convertir-en-espejo');
   await evaluate(`document.querySelector('#modal form').requestSubmit()`);
@@ -392,11 +397,12 @@ else {
 }
 // Convertir varios a la vez desde Inicio: marcar todos los que aún no son espejo y pasarlos a GitLab en segundo plano.
 await open('#/?pestana=github');
-const pickable = await evaluate(`document.querySelectorAll('.project-list [data-pick]').length`);
+const pickable = await evaluate(`document.querySelectorAll('.project-list [data-key]').length`);
 if (pickable !== 3) problems.push(`convertir varios: se esperaban 3 repositorios por convertir y hay ${pickable}`);
-await evaluate(`(() => { const all = document.querySelector('#pick-all'); all.checked = true; all.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-if ((await evaluate(`document.querySelector('#convert-picked').textContent`)) !== 'Pasar 3 a Minigit') problems.push('convertir varios: el botón no cuenta los marcados');
-await evaluate(`document.querySelector('#convert-picked').click()`);
+await evaluate(`document.querySelector('#pick-all').click()`);
+if ((await evaluate(`document.querySelector('#pick-count').textContent`)) !== '3 marcados') problems.push(`convertir varios: la barra dice ${await evaluate(`document.querySelector('#pick-count').textContent`)}`);
+await shot('09a-barra-de-acciones');
+await bulk('adopt');
 for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
 await shot('09b-convertir-varios');
 await evaluate(`document.querySelector('#modal form').requestSubmit()`);
@@ -409,7 +415,7 @@ for (const name of ['blog', 'utilidades']) {
   const ok = existsSync(repoDir('gitlab', 'ana', name)) && (await git(repoDir('gitlab', 'ana', name), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code === 0;
   if (!ok) problems.push(`convertir varios: la rama main de ${name} no llegó a GitLab`);
 }
-if ((await evaluate(`document.querySelectorAll('.project-list [data-pick]').length`)) !== 0) problems.push('convertir varios: al terminar, la lista sigue ofreciendo convertir');
+if ((await evaluate(`document.querySelectorAll('.project-list [data-key]').length`)) !== 0) problems.push('convertir varios: al terminar, la lista sigue ofreciendo convertir');
 await evaluate(`document.querySelector('[data-act="batch-dismiss"]')?.click()`);
 // Ajustes del repositorio en las plataformas del espejo convertido (las dos con API simulada).
 await open('#/espejos/proyecto-antiguo/configuracion');
@@ -547,8 +553,9 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   if (JSON.stringify(githubRows) !== JSON.stringify(['extra'])) problems.push(`inicio: la pestaña de GitHub muestra ${JSON.stringify(githubRows)}`);
   const rowHeight = await evaluate(`document.querySelector('.project-list > li').getBoundingClientRect().height`);
   if (rowHeight > 120) problems.push(`inicio: una fila de GitHub mide ${rowHeight}px (descuadrada)`);
-  // Pasar a Minigit uno solo, desde su fila.
-  await evaluate(`document.querySelector('[data-act="adopt-one"]').click()`);
+  // Pasar a Minigit uno solo: se marca y se elige arriba.
+  await pickRow('extra');
+  await bulk('adopt');
   for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
   await evaluate(`document.querySelector('#modal form').requestSubmit()`);
   for (let i = 0; i < 100 && !(await evaluate(`document.querySelectorAll('.project-list > li').length === 0 && /Conversión terminada/.test(document.querySelector('#batch h3')?.textContent ?? '')`)); i++) await sleep(200);
@@ -576,6 +583,58 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   await settle();
   const sharedLeft = await evaluate(`[...document.querySelectorAll('.project-list > li strong')].map((s) => s.textContent)`);
   if (JSON.stringify(sharedLeft) !== JSON.stringify(['empresa/sgi (GitLab)'])) problems.push(`inicio: tras ocultar el grupo y recargar quedan ${JSON.stringify(sharedLeft)}`);
+  // "Ver ocultos" los enseña y al desmarcarlo se vuelven a ocultar.
+  const rowsNow = () => evaluate(`[...document.querySelectorAll('.project-list > li strong')].map((s) => s.textContent).sort()`);
+  const toggle = async (id: string, on: boolean) => {
+    await evaluate(`(() => { const b = document.querySelector('#${id}'); if (b.checked !== ${on}) b.click(); })()`);
+    await sleep(300);
+  };
+  await toggle('show-hidden', true);
+  if ((await rowsNow()).length !== 3) problems.push(`inicio: con "Ver ocultos" marcado se ven ${JSON.stringify(await rowsNow())}`);
+  await toggle('show-hidden', false);
+  if (JSON.stringify(await rowsNow()) !== JSON.stringify(['empresa/sgi (GitLab)'])) problems.push(`inicio: al desmarcar "Ver ocultos" se ven ${JSON.stringify(await rowsNow())}`);
+  // Un repositorio archivado en GitHub: solo con "Ver archivados".
+  await git(tmp, 'init', '-q', '--bare', '--initial-branch=main', repoDir('github', 'ana', 'viejo-curso'));
+  await evaluate(`document.querySelector('[data-act="refresh"]').click()`);
+  for (let i = 0; i < 30 && (await evaluate(`document.querySelector('[data-act="refresh"]').disabled`)); i++) await sleep(200);
+  await evaluate(`document.querySelector('.tabs [data-tab="github"]').click()`);
+  await settle();
+  if ((await rowsNow()).includes('viejo-curso')) problems.push('inicio: un archivado se ve sin marcar "Ver archivados"');
+  await toggle('show-archived', true);
+  if (!(await rowsNow()).includes('viejo-curso')) problems.push(`inicio: con "Ver archivados" no se ve el archivado: ${JSON.stringify(await rowsNow())}`);
+  await toggle('show-archived', false);
+  if ((await rowsNow()).includes('viejo-curso')) problems.push('inicio: al desmarcar "Ver archivados" el archivado sigue a la vista');
+  // Desde la barra: desarchivarlo y hacerlo público (en la plataforma).
+  await toggle('show-archived', true);
+  await pickRow('viejo-curso');
+  const offered = await evaluate(`[...document.querySelectorAll('#bulk-actions [data-bulk]')].filter((b) => !b.disabled).map((b) => b.dataset.bulk)`);
+  const isPrivate = await evaluate(`[...document.querySelectorAll('.project-list > li')].find((l) => l.textContent.includes('viejo-curso')).textContent.includes('Privado')`);
+  const [makeIt, already] = isPrivate ? ['public', 'private'] : ['private', 'public'];
+  for (const id of ['adopt', 'download', 'web', 'unarchive', makeIt, 'hide']) if (!offered.includes(id)) problems.push(`inicio: la barra no ofrece "${id}" para un archivado`);
+  for (const id of ['archive', already, 'show', 'retry', 'open-folder']) if (offered.includes(id)) problems.push(`inicio: la barra ofrece "${id}" sin que valga`);
+  await shot('01e-inicio-barra');
+  await bulk('unarchive');
+  for (let i = 0; i < 30 && settingsStore.get(repoDir('github', 'ana', 'viejo-curso'))?.archived !== false; i++) await sleep(200);
+  if (settingsStore.get(repoDir('github', 'ana', 'viejo-curso'))?.archived !== false) problems.push('inicio: "Desarchivar" no llegó a la plataforma');
+  await settle();
+  await pickRow('viejo-curso');
+  await evaluate(`window.confirm = () => true`);
+  await bulk(makeIt);
+  for (let i = 0; i < 30 && settingsStore.get(repoDir('github', 'ana', 'viejo-curso'))?.private !== !isPrivate; i++) await sleep(200);
+  if (settingsStore.get(repoDir('github', 'ana', 'viejo-curso'))?.private !== !isPrivate) problems.push(`inicio: "${makeIt}" no llegó a la plataforma`);
+  await settle();
+  // Descargar: la primera vez pide la carpeta de trabajo; baja directo del servicio.
+  const workDir = path.join(tmp, 'mis proyectos');
+  mkdirSync(workDir, { recursive: true });
+  await pickRow('viejo-curso');
+  await bulk('download');
+  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.path.value = ${JSON.stringify(workDir)}; f.requestSubmit(); })()`);
+  for (let i = 0; i < 50 && !existsSync(path.join(workDir, 'viejo-curso', '.git')); i++) await sleep(200);
+  if (!existsSync(path.join(workDir, 'viejo-curso', '.git'))) problems.push('inicio: "Descargar" no bajó el repositorio a la carpeta de trabajo');
+  await settle();
+  if (!(await evaluate(`[...document.querySelectorAll('.project-list > li')].find((l) => l.textContent.includes('viejo-curso'))?.textContent.includes('mis proyectos')`))) problems.push('inicio: tras descargarlo no se ve su carpeta');
+  await toggle('show-archived', false);
   await evaluate(`document.querySelector('.tabs [data-tab="minigit"]').click()`);
   await settle();
 
@@ -584,7 +643,9 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   mkdirSync(folder, { recursive: true });
   await writeFile(path.join(folder, 'index.html'), '<h1>Hola</h1>\n');
   const linkIndex = await evaluate(`[...document.querySelectorAll('.project-list li')].findIndex((li) => li.textContent.includes('herramientas'))`);
-  await evaluate(`document.querySelectorAll('.project-list li')[${linkIndex}].querySelector('[data-act="link"]').click()`);
+  if (linkIndex < 0) problems.push('inicio: no aparece herramientas');
+  await pickRow('herramientas');
+  if (!(await bulk('link'))) problems.push('inicio: "Conectar una carpeta" no está disponible para un proyecto sin carpeta');
   for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
   await evaluate(`(() => { const f = document.querySelector('#modal form'); f.path.value = ${JSON.stringify(folder)}; f.path.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   for (let i = 0; i < 30 && !(await evaluate(`/primer commit/.test(document.querySelector('#folder-preview')?.textContent ?? '')`)); i++) await sleep(200);

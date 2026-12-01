@@ -260,6 +260,19 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   if (resource === 'local') {
     if (name === 'projects' && action === undefined && method === 'GET') return sendJson(res, 200, await app.localProjects.get({ waitMs: Number(url.searchParams.get('espera')) || 0 }));
     if (name === 'scan' && action === undefined && method === 'POST') return sendJson(res, 202, await app.localProjects.scan());
+    // Carpeta de trabajo: GET la da; POST { path } la cambia (y vuelve a buscar en ella).
+    if (name === 'work-folder' && action === undefined) {
+      if (method === 'GET') return sendJson(res, 200, await app.localProjects.workFolder());
+      if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+      const body = await readJson(req);
+      return sendJson(res, 200, await app.localProjects.setWorkFolder({ path: field(body, 'path') }));
+    }
+    // Descargar en la carpeta de trabajo: { mirror } o { platform, remote }, y opcionalmente { name }.
+    if (name === 'download' && action === undefined && method === 'POST') {
+      const body = await readJson(req);
+      const text = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : undefined);
+      return sendJson(res, 201, await app.localProjects.download({ mirror: text('mirror'), platform: text('platform'), remote: text('remote'), name: text('name') }));
+    }
     if (name === 'clone' && action === undefined && method === 'POST') {
       const body = await readJson(req);
       return sendJson(res, 201, await app.localProjects.clone({ mirror: field(body, 'mirror'), parent: field(body, 'parent'), folder: typeof body['folder'] === 'string' ? body['folder'] : '' }));
@@ -389,7 +402,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     }
     throw new HttpError(404, 'Ruta no encontrada.');
   }
-  // Inicio: GET /api/projects (?refresh=1 vuelve a preguntar a los servicios); POST /api/projects/archive.
+  // Inicio: GET /api/projects (?refresh=1 vuelve a preguntar a los servicios); POST /api/projects/change { mirror | platform + remote, archived?, private? }.
   if (resource === 'projects') {
     if (name === undefined && method === 'GET') return sendJson(res, 200, await app.projects.list({ refresh: url.searchParams.get('refresh') === '1' }));
     if (name === 'hide' && action === undefined && method === 'POST') {
@@ -400,11 +413,12 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       await app.projects.setHidden({ remotes: remotes as string[], hidden: body['hidden'] });
       return send(res, 204, 'text/plain; charset=utf-8', '');
     }
-    if (name === 'archive' && action === undefined && method === 'POST') {
+    if (name === 'change' && action === undefined && method === 'POST') {
       const body = await readJson(req);
-      if (typeof body['archived'] !== 'boolean') throw new HttpError(400, 'Falta el campo "archived" (true o false).');
+      const flag = (k: string) => (typeof body[k] === 'boolean' ? (body[k] as boolean) : undefined);
+      if (flag('archived') === undefined && flag('private') === undefined) throw new HttpError(400, 'Falta "archived" o "private" (true o false).');
       const text = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : undefined);
-      return sendJson(res, 200, await app.projects.setArchived({ mirror: text('mirror'), platform: text('platform'), remote: text('remote'), archived: body['archived'] }));
+      return sendJson(res, 200, await app.projects.change({ mirror: text('mirror'), platform: text('platform'), remote: text('remote'), archived: flag('archived'), private: flag('private') }));
     }
     throw new HttpError(404, 'Ruta no encontrada.');
   }

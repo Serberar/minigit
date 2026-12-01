@@ -8,7 +8,11 @@ const SECURE = { tls: 'TLS', starttls: 'STARTTLS', none: 'sin cifrar' };
 
 export async function settingsPage(_params, view) {
   let [s, connectors] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/connectors')]);
-  const [desktop, me] = await Promise.all([s.desktop ? api('GET', '/api/desktop') : null, s.local ? api('GET', '/api/local/identity') : null]);
+  let [desktop, me, work] = await Promise.all([
+    s.desktop ? api('GET', '/api/desktop') : null,
+    s.local ? api('GET', '/api/local/identity') : null,
+    s.local ? api('GET', '/api/local/work-folder').catch(() => null) : null,
+  ]);
   const theme = getTheme();
 
   const reconcileFacts = (r) => `
@@ -22,6 +26,18 @@ export async function settingsPage(_params, view) {
   view.innerHTML = `
     <div class="intro"><div><h2>Ajustes</h2><p>${s.desktop ? 'Cómo funciona Minigit en este equipo. Las cuentas de las plataformas se configuran en <a href="#/cuentas">Cuentas</a>.' : 'Cómo está configurada esta instalación de Minigit (se cambia con variables de entorno, ver el README) y las preferencias de esta interfaz.'}</p></div></div>
     <div class="settings-grid">
+      ${
+        work
+          ? `<div class="card" id="work-card">
+              <h3>Carpeta de trabajo</h3>
+              <p class="muted small">Donde se descargan tus proyectos (cada uno en su carpeta) y donde Minigit busca los que ya tienes en este ordenador.</p>
+              <form id="work-form">
+                <label>Carpeta <span class="folder-pick"><input name="path" required autocomplete="off" spellcheck="false" value="${esc(work.path ?? '')}" placeholder="${esc(work.home)}\\Proyectos"><button type="button" data-action="pick-work">Elegir carpeta…</button></span></label>
+                <div class="modal-actions"><button type="submit" class="primary">Guardar</button></div>
+              </form>
+            </div>`
+          : ''
+      }
       ${
         me
           ? `<div class="card" id="identity-card">
@@ -142,6 +158,15 @@ export async function settingsPage(_params, view) {
     }
   };
   view.onsubmit = (e) => {
+    if (e.target.id === 'work-form') {
+      e.preventDefault();
+      const form = e.target;
+      return void busy(form.querySelector('[type=submit]'), async () => {
+        work = await api('POST', '/api/local/work-folder', { path: form.path.value.trim() });
+        form.path.value = work.path ?? '';
+        toast('Carpeta de trabajo guardada: se buscan ahí tus proyectos');
+      });
+    }
     if (e.target.id !== 'identity-form') return;
     e.preventDefault();
     const form = e.target;
@@ -153,6 +178,13 @@ export async function settingsPage(_params, view) {
   view.onclick = (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
+    if (btn.dataset.action === 'pick-work') {
+      return void busy(btn, async () => {
+        const r = await api('POST', '/api/local/pick-folder', { title: 'Elige tu carpeta de trabajo' });
+        if (!r.supported) return toast('Este sistema no tiene la ventana para elegir carpeta: escribe la ruta.', true);
+        if (r.path) view.querySelector('#work-form').path.value = r.path;
+      });
+    }
     if (btn.dataset.action === 'test-notify') {
       void busy(btn, async () => {
         const r = await api('POST', '/api/notifications/test');

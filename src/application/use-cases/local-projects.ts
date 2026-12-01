@@ -6,6 +6,7 @@ import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { LocalRepositories } from '../ports/out/local-repositories.ts';
 import type { LocalProject, LocalWorkspace } from '../ports/out/local-workspace.ts';
 import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
+import type { RemoteAuth, WorkFolderStore } from '../ports/out/work-folder.ts';
 
 export interface LocalProjectsDeps {
   // Minigit escucha solo en este equipo: si no, nada de esto existe.
@@ -17,6 +18,9 @@ export interface LocalProjectsDeps {
   readonly clock: Clock;
   // Dónde buscar (MINIGIT_LOCAL_ROOTS); null: los discos o la carpeta del usuario.
   readonly roots: readonly string[] | null;
+  // La carpeta de trabajo (donde se descarga y se busca) y el acceso a los servicios para descargar de ellos.
+  readonly workFolder: WorkFolderStore;
+  readonly auth: RemoteAuth;
   readonly maxDepth?: number;
 }
 
@@ -56,7 +60,9 @@ export class LocalProjectsUseCase implements LocalProjects {
       await Promise.race([this.#running, new Promise<void>((resolve) => (timer = setTimeout(resolve, wait)))]);
       clearTimeout(timer);
     }
-    return { ...this.#state, roots: [...this.#roots()], home: this.#deps.workspace.homeDir(), projects: await this.#classify(this.#projects) };
+    const state = { ...this.#state };
+    const [roots, workFolder] = await Promise.all([this.#roots(), this.#deps.workFolder.get()]);
+    return { ...state, roots: [...roots], home: this.#deps.workspace.homeDir(), workFolder, projects: await this.#classify(this.#projects) };
   }
 
   async scan(): Promise<LocalProjectsView> {
@@ -281,7 +287,7 @@ export class LocalProjectsUseCase implements LocalProjects {
   async #run(): Promise<void> {
     const { workspace, clock } = this.#deps;
     try {
-      const dirs = await workspace.scan(this.#roots(), this.#deps.maxDepth ?? 9, (p) => Object.assign(this.#state, p));
+      const dirs = await workspace.scan(await this.#roots(), this.#deps.maxDepth ?? 9, (p) => Object.assign(this.#state, p));
       this.#state.current = 'Revisando los proyectos encontrados…';
       const projects: LocalProject[] = [];
       for (let i = 0; i < dirs.length; i += 8) {
@@ -295,8 +301,53 @@ export class LocalProjectsUseCase implements LocalProjects {
     }
   }
 
-  #roots(): readonly string[] {
-    return this.#deps.roots?.length ? this.#deps.roots : this.#deps.workspace.defaultRoots();
+  // Dónde buscar: las carpetas configuradas (MINIGIT_LOCAL_ROOTS), si no la carpeta de trabajo, y si no los discos.
+  async #roots(): Promise<readonly string[]> {
+    if (this.#deps.roots?.length) return this.#deps.roots;
+    const work = await this.#deps.workFolder.get().catch(() => null);
+    return work ? [work] : this.#deps.workspace.defaultRoots();
+  }
+
+  async workFolder(): Promise<{ path: string | null; home: string }> {
+    this.#check();
+    return { path: await this.#deps.workFolder.get(), home: this.#deps.workspace.homeDir() };
+  }
+
+  // Cambia la carpeta de trabajo y vuelve a buscar los proyectos (ahora se busca en ella).
+  async setWorkFolder(input: { path: string }): Promise<{ path: string | null; home: string }> {
+    this.#check();
+    const dir = input.path.trim();
+    if (!ABSOLUTE.test(dir)) throw DomainError.validation('Indica la ruta completa de la carpeta.');
+    const n = normalize(dir);
+    if (/^[a-z]:$/.test(n) || n === '') throw DomainError.validation('No se puede usar un disco entero: elige una carpeta.');
+    if (/^[a-z]:\/(windows|program files( \(x86\))?|programdata)(\/|$)/.test(n)) throw DomainError.validation('Esa carpeta es del sistema: elige otra.');
+    const preview = await this.#deps.workspace.previewFolder(dir).catch(() => null);
+    if (!preview?.exists) throw DomainError.validation(`No existe la carpeta ${dir}.`);
+    await this.#deps.workFolder.set(dir);
+    if (!this.#deps.roots?.length) await this.scan();
+    return this.workFolder();
+  }
+
+  // Descarga en la carpeta de trabajo un proyecto de Minigit (su origin es Minigit) o un repositorio de una cuenta,
+  // directamente del servicio (con su token si es privado; el token no se queda en la carpeta).
+  async download(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; name?: string | undefined }): Promise<LocalProjectView> {
+    this.#check();
+    const parent = await this.#deps.workFolder.get();
+    if (!parent) throw DomainError.validation('Elige antes tu carpeta de trabajo (en Ajustes).');
+    if (input.mirror) return this.clone({ mirror: input.mirror, parent, folder: input.name ?? '' });
+    const { platform, remote } = input;
+    if (!platform || !remote) throw DomainError.validation('Indica el proyecto, o la cuenta y el repositorio.');
+    if (!this.#deps.connectors.list().some((c) => c.id === platform)) throw DomainError.notFound(`No hay una cuenta ${platform}.`);
+    if (!this.#deps.connectors.accepts(platform, remote)) throw DomainError.validation('Ese repositorio no es de esa cuenta.');
+    const folder = (input.name ?? '').trim() || (remote.split(/[\\/]/).filter(Boolean).pop() ?? '').replace(/\.git$/i, '');
+    if (!FOLDER.test(folder) || folder === '.' || folder === '..') throw DomainError.validation(`Nombre de carpeta no válido: "${folder}".`);
+    let dest: string;
+    try {
+      dest = await this.#deps.workspace.clone(remote, parent, folder, this.#deps.auth.authHeader(platform, remote));
+    } catch (error) {
+      throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
+    }
+    return this.#remember(dest);
   }
 
   #check(): void {

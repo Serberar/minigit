@@ -62,7 +62,9 @@ export interface LocalWorkspace {
   homeDir(): string;
   // Clona `url` en la carpeta `folder` dentro de `parent` (una ruta absoluta que existe; `folder` no debe
   // existir). Devuelve la ruta del clon. Lanza un error con el motivo si no se puede.
-  clone(url: string, parent: string, folder: string): Promise<string>;
+  // authHeader: para descargar de un servicio un repositorio privado; solo vale para esa descarga (no se guarda
+  // en la carpeta).
+  clone(url: string, parent: string, folder: string, authHeader?: string | null): Promise<string>;
   // Cambia la dirección de un remoto, o lo crea si no existe.
   setRemote(dir: string, name: string, url: string): Promise<void>;
   renameRemote(dir: string, from: string, to: string): Promise<void>;

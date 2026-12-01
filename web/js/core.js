@@ -109,7 +109,8 @@ export async function busy(btn, fn) {
 
 // Abre una ventana con un formulario. `onSubmit(data, form)` hace el trabajo; si termina sin error, se cierra.
 // Los botones con data-action="close" la cierran.
-export function openModal(html, { onSubmit, onInput, wide = false } = {}) {
+// onClose: se llama al cerrarse (con lo que sea: guardar, cancelar o Esc).
+export function openModal(html, { onSubmit, onInput, onClose, wide = false } = {}) {
   const modal = $('#modal');
   const body = $('#modal-body');
   body.innerHTML = html;
@@ -128,6 +129,7 @@ export function openModal(html, { onSubmit, onInput, wide = false } = {}) {
   body.onclick = (e) => {
     if (e.target.closest('[data-action="close"]')) modal.close();
   };
+  if (onClose) modal.addEventListener('close', () => onClose(), { once: true });
   modal.showModal();
   $('input:not([type=hidden]):not([disabled]), select, textarea, button.primary', body)?.focus();
 }

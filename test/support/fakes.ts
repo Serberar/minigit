@@ -33,6 +33,7 @@ import { AdoptBatchUseCase } from '../../src/application/use-cases/adopt-batch.t
 import { ProjectsUseCase } from '../../src/application/use-cases/projects.ts';
 import type { ConnectorSetup } from '../../src/application/ports/out/connector-setup.ts';
 import type { HiddenRepositories } from '../../src/application/ports/out/hidden-repositories.ts';
+import type { WorkFolderStore } from '../../src/application/ports/out/work-folder.ts';
 import type { GitIdentity, LocalIdentityStore } from '../../src/application/ports/out/local-identity.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
@@ -503,7 +504,10 @@ export class MemoryWorkspace implements LocalWorkspace {
     return '/casa';
   }
   readonly folders = new Set(['/casa', '/disco']);
-  async clone(url: string, parent: string, folder: string) {
+  // Lo que se ha descargado, con la cabecera de acceso usada (si la hubo).
+  readonly clones: { url: string; auth: string | null }[] = [];
+  async clone(url: string, parent: string, folder: string, authHeader: string | null = null) {
+    this.clones.push({ url, auth: authHeader });
     if (!this.folders.has(parent)) throw new Error(`No existe la carpeta ${parent}.`);
     const dest = `${parent}/${folder}`;
     if (this.projects.has(dest)) throw new Error(`Ya existe ${dest}.`);
@@ -565,7 +569,7 @@ export class MemoryWorkspace implements LocalWorkspace {
     const inside = [...this.projects.keys()].find((k) => dir.startsWith(`${k}/`));
     if (inside) return { ...base, insideRepo: inside };
     const files = this.folderFiles.get(dir);
-    if (!files) return { ...base, exists: false };
+    if (!files) return { ...base, exists: this.folders.has(dir) };
     return { ...base, files: files.length, sample: files.slice(0, 8), warnings: files.includes('.env') ? ['.env puede llevar contraseñas'] : [] };
   }
   async initWithCommit(dir: string, message: string) {
@@ -589,6 +593,17 @@ export class MemoryIdentityStore implements LocalIdentityStore {
   }
   async setGlobalIdentity(identity: GitIdentity) {
     this.global = identity;
+  }
+}
+
+// La carpeta de trabajo en memoria.
+export class MemoryWorkFolder implements WorkFolderStore {
+  path: string | null = null;
+  async get() {
+    return this.path;
+  }
+  async set(path: string | null) {
+    this.path = path;
   }
 }
 
@@ -729,7 +744,8 @@ export function createTestApp() {
   const workspace = new MemoryWorkspace();
   const identity = new MemoryIdentityStore();
   const setup = new MemoryConnectorSetup();
-  const localProjects = new LocalProjectsUseCase({ enabled: true, workspace, catalog, repositories, connectors, clock, roots: ['/disco'] });
+  const workFolder = new MemoryWorkFolder();
+  const localProjects = new LocalProjectsUseCase({ enabled: true, workspace, catalog, repositories, connectors, clock, roots: ['/disco'], workFolder, auth: { authHeader: (platform) => `Bearer token-de-${platform}` } });
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -782,5 +798,5 @@ export function createTestApp() {
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   const app = withActivity(raw, activity, clock, connectors);
-  return { app, activity, workspace, identity, setup, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
+  return { app, activity, workspace, workFolder, identity, setup, catalog, records, repositories, connectors, git, notifier, clock, secrets, receiveWebhook, api, tester, browser };
 }

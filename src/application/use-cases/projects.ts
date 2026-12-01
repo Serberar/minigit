@@ -91,20 +91,24 @@ export class ProjectsUseCase implements Projects {
         label: account.label,
         mine: Boolean(account.account) && r.owner.toLowerCase() === account.account!.login.toLowerCase(),
         hidden: hidden.has(r.remote),
+        folder: folders.byRemote.get(sameRemote(r.remote)) ?? null,
         alsoIn: r.mirror ? [] : [...new Set(loose.filter((x) => x.platform !== account.platform && x.name === r.name.toLowerCase()).map((x) => x.label))],
       })),
     );
 
     const byRemote = new Map(repositories.map((r) => [r.remote, r]));
-    const mirrors = mirrorViews.map((m) => this.#mirror(m, byRemote, folders)).sort((a, b) => a.name.localeCompare(b.name));
+    const mirrors = mirrorViews.map((m) => this.#mirror(m, byRemote, folders.byMirror)).sort((a, b) => a.name.localeCompare(b.name));
     const scanning = local ? (await this.#deps.localProjects.get().catch(() => null))?.status === 'scanning' : false;
     return { accounts, mirrors, repositories, local, scanning };
   }
 
-  async setArchived(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; archived: boolean }): Promise<{ outcomes: readonly OutcomeView[] }> {
+  async change(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; archived?: boolean | undefined; private?: boolean | undefined }): Promise<{ outcomes: readonly OutcomeView[] }> {
+    const patch = { ...(input.archived !== undefined ? { archived: input.archived } : {}), ...(input.private !== undefined ? { private: input.private } : {}) };
+    if (!Object.keys(patch).length) throw DomainError.validation('Indica qué cambiar (archivado o privado).');
+    const done = [input.archived === true ? 'Archivado' : input.archived === false ? 'Desarchivado' : '', input.private === true ? 'Privado' : input.private === false ? 'Público' : ''].filter(Boolean).join(', ');
     this.#cache.clear();
     if (input.mirror) {
-      const r = await this.#deps.repositorySettings.update({ mirror: input.mirror, archived: input.archived });
+      const r = await this.#deps.repositorySettings.update({ mirror: input.mirror, ...patch });
       return { outcomes: r.outcomes };
     }
     if (!input.platform || !input.remote) throw DomainError.validation('Indica el proyecto, o la cuenta y el repositorio.');
@@ -115,8 +119,8 @@ export class ProjectsUseCase implements Projects {
     if (!connectors.accepts(platform, input.remote)) throw DomainError.validation(`Ese repositorio no es de ${connector.label}.`);
     if (!api.canAutomate(platform)) throw DomainError.validation(`Falta el token de ${connector.label}.`);
     try {
-      await api.updateRepository(platform, input.remote, { archived: input.archived });
-      return { outcomes: [{ platform, label: connector.label, result: 'ok', detail: input.archived ? 'Archivado' : 'Desarchivado' }] };
+      await api.updateRepository(platform, input.remote, patch);
+      return { outcomes: [{ platform, label: connector.label, result: 'ok', detail: done }] };
     } catch (error) {
       return { outcomes: [{ platform, label: connector.label, result: 'failed', detail: message(error) }] };
     }
@@ -139,17 +143,21 @@ export class ProjectsUseCase implements Projects {
 
   // Carpeta de este ordenador de cada proyecto de Minigit. La primera vez se buscan los proyectos del disco en
   // segundo plano: las carpetas aparecen cuando termina.
-  async #folders(): Promise<Map<string, string>> {
+  async #folders(): Promise<{ byMirror: Map<string, string>; byRemote: Map<string, string> }> {
     const folders = new Map<string, string>();
-    if (!this.#deps.local) return folders;
+    const byRemote = new Map<string, string>();
+    if (!this.#deps.local) return { byMirror: folders, byRemote };
     const view = await this.#deps.localProjects.get().catch(() => null);
-    if (!view) return folders;
+    if (!view) return { byMirror: folders, byRemote };
     if (view.status === 'idle' && !this.#scanStarted) {
       this.#scanStarted = true;
       await this.#deps.localProjects.scan().catch(() => undefined);
     }
-    for (const p of view.projects) if (p.mirror && !folders.has(p.mirror)) folders.set(p.mirror, p.path);
-    return folders;
+    for (const p of view.projects) {
+      if (p.mirror && !folders.has(p.mirror)) folders.set(p.mirror, p.path);
+      for (const r of p.remotes) if (!byRemote.has(sameRemote(r.url))) byRemote.set(sameRemote(r.url), p.path);
+    }
+    return { byMirror: folders, byRemote };
   }
 
   #mirror(m: MirrorView, byRemote: ReadonlyMap<string, ProjectRepositoryView>, folders: ReadonlyMap<string, string>): ProjectMirrorView {

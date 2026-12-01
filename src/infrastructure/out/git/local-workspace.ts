@@ -79,14 +79,22 @@ export class GitLocalWorkspace implements LocalWorkspace {
     return os.homedir();
   }
 
-  async clone(url: string, parent: string, folder: string): Promise<string> {
+  async clone(url: string, parent: string, folder: string, authHeader: string | null = null): Promise<string> {
     if (!path.isAbsolute(parent)) throw new Error('La carpeta de destino tiene que ser una ruta completa.');
     if (!(await stat(parent).catch(() => null))?.isDirectory()) throw new Error(`No existe la carpeta ${parent}.`);
     const dest = path.join(parent, folder);
     if (path.dirname(dest) !== path.resolve(parent)) throw new Error('Nombre de carpeta no válido.');
     if (await stat(dest).catch(() => null)) throw new Error(`Ya existe ${dest}.`);
-    const run = await runGit(['clone', '--quiet', '--', url, dest], { timeoutMs: 30 * 60 * 1000 });
-    if (run.code !== 0) throw new Error(run.stderr.trim().split(/\r?\n/).slice(-3).join(' ') || 'git clone falló.');
+    // La cabecera va por variables de entorno de git (no en la línea de órdenes ni en el .git/config del clon).
+    const env: NodeJS.ProcessEnv | undefined =
+      authHeader && /^https?:\/\//i.test(url)
+        ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `http.${new URL(url).origin}/.extraheader`, GIT_CONFIG_VALUE_0: `Authorization: ${authHeader}`, GIT_TERMINAL_PROMPT: '0' }
+        : undefined;
+    const run = await runGit(['clone', '--quiet', '--', url, dest], { timeoutMs: 30 * 60 * 1000, ...(env ? { env } : {}) });
+    if (run.code !== 0) {
+      const text = run.stderr.trim().split(/\r?\n/).slice(-3).join(' ') || 'git clone falló.';
+      throw new Error(authHeader ? text.split(authHeader).join('***') : text);
+    }
     return dest;
   }
 
