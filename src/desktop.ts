@@ -45,6 +45,7 @@ import { fileLogWriter } from './infrastructure/config/log-file.ts';
 import { createLogger, type Logger } from './infrastructure/config/logger.ts';
 import { loadSecrets } from './infrastructure/config/secrets.ts';
 import { checkTools } from './infrastructure/config/tools.ts';
+import { Updater } from './infrastructure/config/updater.ts';
 import { startTray, type Tray } from './infrastructure/in/tray/tray.ts';
 import type { ConnectorRegistry } from './infrastructure/out/connectors/connector-registry.ts';
 import { StoredConnectorSetup } from './infrastructure/out/connectors/setup.ts';
@@ -53,7 +54,8 @@ import { CredentialVault, systemKeyStores } from './infrastructure/out/vault/vau
 
 const SEA = isSea();
 const SCRIPT = fileURLToPath(import.meta.url);
-const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+const PACKAGE = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string; updates: string };
+const VERSION = PACKAGE.version;
 const TRAY_SCRIPT = fileURLToPath(new URL('./infrastructure/in/tray/windows-tray.ps1', import.meta.url));
 const argv = process.argv.slice(2);
 const args = new Set(argv);
@@ -347,6 +349,14 @@ async function main(): Promise<void> {
     if (how === 'browser') logger.info('Sin Edge ni Chrome: Minigit se abre en el navegador', { event: 'desktop_open' });
   };
   const autostart = systemAutostart(startArgv());
+  // Versiones nuevas: el .exe descargado se instala con --install (que cierra esta app y abre la nueva).
+  const updater = new Updater({
+    current: VERSION,
+    latestUrl: PACKAGE.updates,
+    downloadDir: path.join(dataDir, 'actualizacion'),
+    selfInstall: SEA && process.platform === 'win32',
+    runInstaller: (exe) => spawn(exe, ['--install'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(),
+  });
   instance = createMinigit({
     config,
     secrets,
@@ -364,6 +374,13 @@ async function main(): Promise<void> {
       openWindow,
       openLink: (url) => (NO_BROWSER ? Promise.resolve(void logger.info('Enlace pedido (sin navegador en este modo)', { event: 'desktop_link' })) : openExternal(url)),
       quit: () => stop(0),
+      update: () => updater.status(),
+      checkUpdate: () => updater.check(),
+      installUpdate: async () => {
+        const status = await updater.install();
+        logger.info(`Instalando la versión ${status.available}`, { event: 'update_install' });
+        return status;
+      },
     },
   });
   const { app, server } = instance;
@@ -402,8 +419,27 @@ async function main(): Promise<void> {
       if (command === 'quit') stop(0);
     },
     onError: (error) => logger.warn('El icono de la bandeja no está disponible; Minigit sigue funcionando.', { event: 'tray', error }),
+    // En las pruebas (sin navegador), sin icono ni avisos a la vista.
+    silent: NO_BROWSER,
   });
   if (!background) await openWindow().catch((error) => logger.error('No se pudo abrir el navegador', { event: 'desktop_open', error }));
+
+  // Al poco de arrancar y luego una vez al día: si hay versión nueva, se avisa en la bandeja (una vez por versión).
+  // En las pruebas (sin navegador) no se sale a internet.
+  if (!NO_BROWSER) {
+    let told: string | null = null;
+    const checkUpdates = async () => {
+      const s = await updater.check();
+      if (s.error) logger.info(s.error, { event: 'update_check' });
+      if (s.available && s.available !== told) {
+        told = s.available;
+        logger.info(`Hay una versión nueva: ${s.available}`, { event: 'update_available' });
+        await tray?.notify('Minigit', `Hay una versión nueva (${s.available}). Ábrela para actualizar.`).catch(() => undefined);
+      }
+    };
+    setTimeout(() => void checkUpdates(), 20_000).unref();
+    setInterval(() => void checkUpdates(), 24 * 60 * 60_000).unref();
+  }
 
   process.on('unhandledRejection', (error) => logger.error('Promesa rechazada sin tratar', { event: 'internal_error', error }));
   process.on('uncaughtException', (error) => {

@@ -44,12 +44,15 @@
       <a href="#/actividad" data-section="actividad">Actividad</a>
       <a href="#/ajustes" data-section="ajustes">Ajustes</a>
       <div class="sidebar-foot">
+        <span class="muted small credit">Creado por Sergio Bernabé</span>
         <span class="muted small" id="version"></span>
+        <button class="link-button" id="check-update" hidden>Buscar actualizaciones</button>
         <button class="link" id="logout">Salir</button>
       </div>
     </nav>
 
     <main id="view" tabindex="-1"></main>
+    <div id="update-banner" class="update-banner" role="status" hidden></div>
   </div>
 
   <dialog id="modal" aria-modal="true"><div id="modal-body"></div></dialog>

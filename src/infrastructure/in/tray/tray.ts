@@ -18,14 +18,15 @@ export function trayLine(title: string, text: string): string {
 // Icono en la bandeja de Windows (un PowerShell aparte con el icono y su menú). En otros sistemas no hay
 // icono: la app se maneja desde su página. Si el icono no puede arrancar, la app sigue funcionando igual.
 // script: la ruta de windows-tray.ps1 (la da quien arranca la app: con el .exe está en otra carpeta).
-export function startTray(options: { script: string; messages: string; onCommand: (command: TrayCommand) => void; onError: (error: unknown) => void; platform?: NodeJS.Platform }): Tray {
+// silent: sin icono a la vista ni avisos en pantalla (para las pruebas).
+export function startTray(options: { script: string; messages: string; onCommand: (command: TrayCommand) => void; onError: (error: unknown) => void; platform?: NodeJS.Platform; silent?: boolean }): Tray {
   const platform = options.platform ?? process.platform;
   if (platform !== 'win32') return { notify: async () => undefined, close: () => undefined };
   let child: ChildProcess | null = null;
   try {
     child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', options.script, '-ParentPid', String(process.pid), '-Messages', options.messages],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', options.script, '-ParentPid', String(process.pid), '-Messages', options.messages, ...(options.silent ? ['-Silent'] : [])],
       { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
     );
   } catch (error) {

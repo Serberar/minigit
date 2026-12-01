@@ -502,6 +502,9 @@ for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('
 await settle();
 const pushedSubject = (await git(repo, 'log', '-1', '--format=%s', 'refs/heads/main')).stdout.trim();
 if (pushedSubject !== 'Cambio desde Minigit') problems.push(`el commit no llegó a Minigit (${pushedSubject})`);
+// Pie: quién lo ha hecho y la versión; sin la app de escritorio, no se buscan actualizaciones.
+if (!(await evaluate(`document.querySelector('.sidebar-foot').textContent.includes('Creado por Sergio Bernabé')`))) problems.push('el pie no dice quién lo ha creado');
+if (!(await evaluate(`document.querySelector('#check-update').hidden`))) problems.push('sin la app de escritorio se ofrece buscar actualizaciones');
 // Ajustes: conectores con su estado y poner al día a mano.
 await open('#/ajustes');
 if ((await evaluate(`document.querySelectorAll('.badge.ok').length`)) < 4) problems.push('ajustes: no se ven los conectores con credenciales y el disco');
@@ -689,13 +692,24 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   const deskSecrets = await loadSecrets(deskConfig);
   const vaultDir = path.join(tmp, 'escritorio', 'secrets');
   const opened = await StoredConnectorSetup.open({ store: new CredentialVault(vaultDir, [new FileKeyStore(vaultDir)]), env: {} });
+  const newer = { current: '0.2.0', available: '0.3.0', page: 'https://servicio.example/minigit/releases/v0.3.0', canInstall: true, checkedAt: new Date().toISOString(), error: null, installing: false };
   const desk = createMinigit({
     config: deskConfig,
     secrets: deskSecrets,
     connectors: opened.connectors,
     connectorSetup: opened.setup,
     logger: createLogger({ format: 'text', level: 'error', write: () => undefined }),
-    desktop: { autostart: async () => true, setAutostart: async () => undefined, openWindow: async () => undefined, openLink: async () => undefined, quit: () => undefined },
+    desktop: {
+      autostart: async () => true,
+      setAutostart: async () => undefined,
+      openWindow: async () => undefined,
+      openLink: async () => undefined,
+      quit: () => undefined,
+      // Hay una versión nueva publicada (para ver el aviso).
+      update: () => newer,
+      checkUpdate: async () => newer,
+      installUpdate: async () => ({ ...newer, installing: true }),
+    },
   });
   await new Promise<void>((r) => desk.server.listen(4991, '127.0.0.1', r));
   // Entrar como lo hace la app al abrir el navegador: con un código de un solo uso.
@@ -705,6 +719,9 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   if (!(await evaluate(`!document.querySelector('#app').hidden && document.querySelector('#login').hidden`))) problems.push('escritorio: el código de entrada no abrió la sesión');
   await open('#/cuentas');
   await shot('50-escritorio-cuentas');
+  if (await evaluate(`document.querySelector('#check-update').hidden`)) problems.push('escritorio: no se ve "Buscar actualizaciones"');
+  if (!(await evaluate(`!document.querySelector('#update-banner').hidden && !!document.querySelector('#update-banner [data-update="install"]') && document.querySelector('#update-banner').textContent.includes('0.3.0')`))) problems.push('escritorio: con una versión nueva no sale el aviso con "Actualizar"');
+  await shot('50b-escritorio-version-nueva');
   if (!(await evaluate(`document.body.textContent.includes('Todavía no has conectado ninguna cuenta')`))) problems.push('escritorio: sin cuentas no dice que no hay ninguna');
   if (await evaluate(`document.querySelectorAll('.card.account').length`)) problems.push('escritorio: sin cuentas no debería haber tarjetas');
   // Añadir cuenta → GitLab: la ventana explica cómo crear el token y su página.

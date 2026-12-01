@@ -38,6 +38,20 @@ export interface DesktopControls {
   // Abre una página https en el navegador de siempre (donde la persona tiene sus sesiones iniciadas).
   openLink(url: string): Promise<void>;
   quit(): void;
+  // Actualizaciones: cómo están, comprobar ahora e instalar la nueva (la app se cierra y se abre la nueva).
+  update(): UpdateView;
+  checkUpdate(): Promise<UpdateView>;
+  installUpdate(): Promise<UpdateView>;
+}
+
+export interface UpdateView {
+  readonly current: string;
+  readonly available: string | null;
+  readonly page: string | null;
+  readonly canInstall: boolean;
+  readonly checkedAt: string | null;
+  readonly error: string | null;
+  readonly installing: boolean;
 }
 
 export interface ServerInfo {
@@ -213,6 +227,20 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     const desktop = ctx.options.desktop;
     if (!desktop) throw new HttpError(404, 'Solo en la app de escritorio.');
     if (name === undefined && method === 'GET') return sendJson(res, 200, { autostart: await desktop.autostart() });
+    // Actualizaciones: GET el estado; POST /check comprueba ahora; POST /install instala la nueva.
+    if (name === 'update') {
+      if (action === undefined && method === 'GET') return sendJson(res, 200, desktop.update());
+      if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+      if (action === 'check') return sendJson(res, 200, await desktop.checkUpdate());
+      if (action === 'install') {
+        try {
+          return sendJson(res, 202, await desktop.installUpdate());
+        } catch (error) {
+          throw new HttpError(409, error instanceof Error ? error.message : String(error));
+        }
+      }
+      throw new HttpError(404, 'Ruta no encontrada.');
+    }
     if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
     if (name === 'autostart' && action === undefined) {
       const enabled = (await readJson(req))['enabled'];

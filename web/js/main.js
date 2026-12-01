@@ -1,5 +1,5 @@
 // Arranque de la interfaz: sesión, menú, páginas y atajos.
-import { $, api, busy, serverInfo, toast, whenUnauthorized } from './core.js';
+import { $, api, busy, esc, serverInfo, toast, whenUnauthorized } from './core.js';
 import { currentPath, go, render, route } from './router.js';
 import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
@@ -45,14 +45,62 @@ async function showApp() {
   $('#app').hidden = false;
   const info = await serverInfo().catch(() => null);
   if (info) {
-    $('#version').textContent = `Minigit ${info.version}`;
+    $('#version').textContent = `Versión ${info.version}`;
     $('#where').textContent = info.local ? 'En este equipo' : 'En el servidor';
     // Lo que trabaja con este ordenador solo aparece con Minigit en local.
     $('#sidebar a[data-section="equipo"]').hidden = !info.local;
   }
   if (!location.hash || location.hash === '#/') location.hash = afterLogin;
   await render();
+  // Actualizaciones (solo la app de escritorio): el aviso si ya se sabe que hay una versión nueva.
+  if (info?.desktop) {
+    $('#check-update').hidden = false;
+    showUpdate(await api('GET', '/api/desktop/update').catch(() => null));
+  }
 }
+
+// El aviso de versión nueva, arriba de todo: con su botón Actualizar (si se puede) y sus novedades.
+function showUpdate(u) {
+  const banner = $('#update-banner');
+  if (!u?.available) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  banner.innerHTML = `<span><strong>Hay una versión nueva de Minigit: ${esc(u.available)}</strong> <span class="muted small">(tienes la ${esc(u.current)})</span></span>
+    ${u.page ? `<button class="link-button" data-update="notes">Ver novedades</button>` : ''}
+    ${u.canInstall ? '<button class="primary small" data-update="install">Actualizar</button>' : u.page ? '<button class="small" data-update="notes">Descargar</button>' : ''}`;
+  banner.onclick = (e) => {
+    const btn = e.target.closest('[data-update]');
+    if (!btn) return;
+    if (btn.dataset.update === 'notes') return void api('POST', '/api/desktop/open-link', { url: u.page }).catch((err) => toast(err.message, true));
+    void busy(btn, async () => {
+      btn.textContent = 'Descargando…';
+      await api('POST', '/api/desktop/update/install');
+      banner.innerHTML = `<span><strong>Actualizando a la ${esc(u.available)}…</strong> Minigit se cierra y se abre la versión nueva en unos segundos.</span>`;
+      waitForVersion(u.available);
+    });
+  };
+}
+
+// Cuando contesta la versión nueva, se recarga la página (si la nueva ya abrió su ventana, esta se puede cerrar).
+function waitForVersion(version) {
+  const poll = async () => {
+    const info = await fetch('/api/info').then((r) => (r.ok ? r.json() : null), () => null);
+    if (info?.version === version) return location.reload();
+    setTimeout(() => void poll(), 2000);
+  };
+  setTimeout(() => void poll(), 4000);
+}
+
+$('#check-update').addEventListener('click', (e) =>
+  void busy(e.currentTarget, async () => {
+    const u = await api('POST', '/api/desktop/update/check');
+    showUpdate(u);
+    if (u.error) toast(u.error, true);
+    else if (!u.available) toast(`Tienes la última versión (${u.current})`);
+  }),
+);
 
 whenUnauthorized(showLogin);
 

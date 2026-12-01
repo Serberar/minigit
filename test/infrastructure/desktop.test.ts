@@ -246,7 +246,8 @@ describe('app de escritorio: lo que necesita del sistema', () => {
 
     it('el icono de la bandeja arranca, sigue en marcha y se cierra', async () => {
       const errors: unknown[] = [];
-      const tray = startTray({ script: TRAY, messages: path.join(tmp, 'tray.msg'), onCommand: () => undefined, onError: (e) => errors.push(e) });
+      // Sin icono ni aviso a la vista: la prueba no debe enseñar nada en la pantalla de quien la pasa.
+      const tray = startTray({ script: TRAY, messages: path.join(tmp, 'tray.msg'), onCommand: () => undefined, onError: (e) => errors.push(e), silent: true });
       await tray.notify('Minigit', 'Prueba de aviso');
       // PowerShell tarda en arrancar (más si el equipo está ocupado): se espera a que lea el aviso.
       for (let i = 0; i < 75 && existsSync(path.join(tmp, 'tray.msg')); i++) await new Promise((r) => setTimeout(r, 200));

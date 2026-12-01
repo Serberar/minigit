@@ -3,10 +3,12 @@
 # - lee los avisos que la app deja en el archivo -Messages (una línea por aviso: título<TAB>texto).
 # Se cierra solo cuando el proceso de Minigit (-ParentPid) ya no existe.
 # Con -ExportIcon <archivo.png> solo dibuja el icono en grande (para el acceso directo) y termina.
+# Con -Silent (para las pruebas) funciona igual pero sin icono visible ni avisos en pantalla.
 param(
   [int]$ParentPid = 0,
   [string]$Messages = '',
-  [string]$ExportIcon = ''
+  [string]$ExportIcon = '',
+  [switch]$Silent
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -59,7 +61,7 @@ function Send([string]$command) {
 $icon = New-Object System.Windows.Forms.NotifyIcon
 $icon.Icon = [System.Drawing.Icon]::FromHandle((New-MinigitBitmap 32).GetHicon())
 $icon.Text = 'Minigit'
-$icon.Visible = $true
+$icon.Visible = -not $Silent
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $open = $menu.Items.Add('Abrir Minigit')
@@ -97,7 +99,7 @@ $timer.add_Tick({
         $icon.BalloonTipTitle = $parts[0]
         $icon.BalloonTipText = $parts[1]
         $icon.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Warning
-        $icon.ShowBalloonTip(8000)
+        if (-not $Silent) { $icon.ShowBalloonTip(8000) }
       }
     } catch {
       # Si el archivo estaba en uso, se lee en la siguiente vuelta.

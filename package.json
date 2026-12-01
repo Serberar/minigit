@@ -1,10 +1,11 @@
 {
   "name": "minigit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Nexo entre plataformas git: replica cada push en GitHub, GitLab, Forgejo y las que se añadan",
   "author": "Sergio Bernabé",
   "license": "MIT",
   "private": true,
+  "updates": "https://api.github.com/repos/Serberar/minigit/releases/latest",
   "type": "module",
   "engines": {
     "node": ">=24"

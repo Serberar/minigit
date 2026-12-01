@@ -40,6 +40,11 @@ describe('HTTP de la app de escritorio', () => {
           autostart = on;
         },
         openWindow: async () => void calls.push('open'),
+        update: () => ({ current: '1.0.0', available: null, page: null, canInstall: false, checkedAt: null, error: null, installing: false }),
+        checkUpdate: async () => ({ current: '1.0.0', available: '1.1.0', page: 'https://github.com/x/releases/tag/v1.1.0', canInstall: true, checkedAt: 'ahora', error: null, installing: false }),
+        installUpdate: async () => {
+          throw new Error('No hay ninguna versión nueva.');
+        },
         openLink: async (url) => {
           if (!url.startsWith('https://')) throw new Error(`Dirección no permitida: ${url}`);
           calls.push(`link:${url}`);
@@ -72,6 +77,17 @@ describe('HTTP de la app de escritorio', () => {
     const again = await fetch(`${base}/entrar?codigo=${code}`, { redirect: 'manual' });
     assert.equal(again.headers.get('set-cookie'), null, 'el código ya se gastó');
     assert.equal((await fetch(`${base}/entrar`, { method: 'POST', redirect: 'manual' })).status, 405);
+  });
+
+  it('actualizaciones: el estado, comprobar ahora e instalar (sin versión nueva, un conflicto con el motivo)', async () => {
+    const auth = { Authorization: `Bearer ${secrets.apiToken}`, Origin: base };
+    assert.equal((await fetch(`${base}/api/desktop/update`)).status, 401);
+    assert.equal(((await (await fetch(`${base}/api/desktop/update`, { headers: auth })).json()) as { available: null }).available, null);
+    const checked = (await (await fetch(`${base}/api/desktop/update/check`, { method: 'POST', headers: auth })).json()) as { available: string };
+    assert.equal(checked.available, '1.1.0');
+    const install = await fetch(`${base}/api/desktop/update/install`, { method: 'POST', headers: auth });
+    assert.equal(install.status, 409);
+    assert.match(((await install.json()) as { error: string }).error, /No hay ninguna versión nueva/);
   });
 
   it('arranque automático, abrir la ventana y salir, solo con sesión', async () => {
