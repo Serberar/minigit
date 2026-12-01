@@ -101,6 +101,7 @@ export class AdoptRepositoryUseCase implements AdoptRepository {
   async execute(input: AdoptRepositoryInput): Promise<AdoptRepositoryView> {
     const created = await this.#deps.createMirror.execute({
       name: input.name,
+      repositoryName: input.repositoryName,
       private: input.private,
       description: input.description ?? '',
       platforms: input.targets,

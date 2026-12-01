@@ -27,6 +27,8 @@ export interface CreateMirrorDeps {
 }
 
 const OWNER = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+// Nombre de un repositorio en una plataforma: el del espejo, pero admite mayúsculas.
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 // Crear un espejo desde cero: el repositorio se crea en cada plataforma por su API (si ya existía, se usa),
 // se registra el espejo con esas direcciones y se configuran los webhooks.
@@ -44,6 +46,8 @@ export class CreateMirrorUseCase implements CreateMirror {
     const name = mirrorName(input.name);
     const labelOf = labelsFrom(connectors);
     const description = plainText(input.description ?? '', 300);
+    const repoName = input.repositoryName?.trim() || name;
+    if (!REPOSITORY.test(repoName) || repoName.endsWith('.git')) throw DomainError.validation(`Nombre de repositorio no válido: "${input.repositoryName}".`);
 
     const platforms = input.platforms.map((p) => ({ platform: platformId(p.platform), owner: p.owner?.trim() || null }));
     const existing = input.existing ? { platform: platformId(input.existing.platform), remote: remoteUrl(input.existing.remote) } : null;
@@ -68,7 +72,7 @@ export class CreateMirrorUseCase implements CreateMirror {
     const repositories: CreatedRepositoryView[] = [];
     for (const p of platforms) {
       try {
-        const created = await api.createRepository(p.platform, { owner: p.owner, name, private: input.private, description });
+        const created = await api.createRepository(p.platform, { owner: p.owner, name: repoName, private: input.private, description });
         repositories.push({ platform: p.platform, label: labelOf(p.platform), remote: created.remote, created: created.created });
       } catch (error) {
         const done = repositories.filter((r) => r.created).map((r) => `${r.label} (${r.remote})`);

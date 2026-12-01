@@ -177,6 +177,9 @@ export interface GetWebhooks {
 
 export interface CreateMirrorInput {
   readonly name: string;
+  // Nombre de los repositorios en las plataformas, si no es el del espejo (por ejemplo, con las mayúsculas del
+  // original: el espejo siempre va en minúsculas).
+  readonly repositoryName?: string | undefined;
   readonly private: boolean;
   readonly description?: string;
   // Plataformas donde crear el repositorio; owner: cuenta u organización (vacío: la del token).
@@ -500,6 +503,8 @@ export interface AdoptRepositoryInput {
   readonly remote: string;
   // Nombre del espejo.
   readonly name: string;
+  // Nombre de los repositorios nuevos (por defecto, el del espejo): el original, con sus mayúsculas.
+  readonly repositoryName?: string | undefined;
   // Dónde crear (o reutilizar) los demás repositorios.
   readonly targets: readonly { readonly platform: string; readonly owner?: string | undefined }[];
   readonly private: boolean;

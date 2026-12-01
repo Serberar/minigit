@@ -164,6 +164,7 @@ export class AdoptBatchUseCase implements AdoptBatch {
             platform: batch.platform,
             remote: item.remote,
             name: item.name,
+            repositoryName: originalName(item.fullName),
             private: item.private,
             description: item.description,
             targets: batch.targets,
@@ -215,6 +216,12 @@ export class AdoptBatchUseCase implements AdoptBatch {
       items: batch.items.map(({ remote, fullName, name, state, detail }) => ({ remote, fullName, name, state, detail })),
     };
   }
+}
+
+// El nombre del repositorio original (lo último de propietario/nombre), si vale tal cual en otra plataforma.
+function originalName(fullName: string): string | undefined {
+  const last = fullName.split('/').pop() ?? '';
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(last) && !last.endsWith('.git') ? last : undefined;
 }
 
 // Un nombre de espejo válido y libre a partir del nombre del repositorio.

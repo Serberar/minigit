@@ -81,6 +81,16 @@ describe('cuentas', () => {
     assert.deepEqual(r.migration.branches.map((b) => [b.branch, b.status]), [['main', 'in_sync']]);
   });
 
+  it('las copias pueden llamarse como el original, con sus mayúsculas (el espejo va en minúsculas)', async () => {
+    const r = await t.app.adoptRepository.execute({ platform: 'uno', remote: 'https://uno.example/u/Perfil.git', name: 'perfil', repositoryName: 'Perfil', private: false, targets: [{ platform: 'dos' }] });
+    assert.equal(r.mirror.name, 'perfil');
+    assert.ok(t.api.calls.includes('repo:dos:yo/Perfil:público'), t.api.calls.join(' '));
+    await assert.rejects(
+      t.app.adoptRepository.execute({ platform: 'uno', remote: 'https://uno.example/u/x.git', name: 'x', repositoryName: '../x', private: true, targets: [{ platform: 'dos' }] }),
+      kind('validation'),
+    );
+  });
+
   it('convertir en espejo rechaza un repositorio de otra plataforma o repetir la plataforma de origen', async () => {
     await assert.rejects(
       t.app.adoptRepository.execute({ platform: 'uno', remote: 'https://dos.example/u/x.git', name: 'x', private: true, targets: [{ platform: 'dos' }] }),
