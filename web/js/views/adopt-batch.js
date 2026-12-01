@@ -77,6 +77,11 @@ export async function startBatch(platform, account, repos, suggestName, done) {
         <label class="choice"><input type="radio" name="visibility" value="same" checked> La misma que en ${esc(account?.label ?? platform)}</label>
         <label class="choice"><input type="radio" name="visibility" value="private"> Todos privados</label>
       </fieldset>
+      ${
+        repos.some((r) => r.archived)
+          ? `<label class="choice"><input type="checkbox" name="archived" checked> Los archivados (${repos.filter((r) => r.archived).length}), archivados también en las copias, para que queden igual</label>`
+          : ''
+      }
       <div class="modal-actions">
         <button type="button" data-action="close">Cancelar</button>
         <button type="submit" class="primary">Convertir ${repos.length}</button>
@@ -89,7 +94,7 @@ export async function startBatch(platform, account, repos, suggestName, done) {
         const allPrivate = data.get('visibility') === 'private';
         await api('POST', `/api/accounts/${encodeURIComponent(platform)}/adopt-batch`, {
           targets,
-          repos: repos.map((r) => ({ remote: r.remote, fullName: r.fullName, name: suggestName(r.name), private: allPrivate || r.private, description: r.description ?? '' })),
+          repos: repos.map((r) => ({ remote: r.remote, fullName: r.fullName, name: suggestName(r.name), private: allPrivate || r.private, description: r.description ?? '', archived: Boolean(data.get('archived')) && r.archived === true })),
         });
         toast(`Convirtiendo ${plural(repos.length, 'repositorio')} en segundo plano`);
         await done();

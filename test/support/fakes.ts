@@ -792,7 +792,7 @@ export function createTestApp() {
       hidden: new MemoryHiddenRepositories(),
       local: true,
     }),
-    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock }),
+    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api }),
     issues: new IssuesUseCase({ catalog, connectors, api: api }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),

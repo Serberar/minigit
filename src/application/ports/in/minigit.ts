@@ -549,7 +549,8 @@ export interface AdoptBatchView {
 
 export interface AdoptBatchInput {
   readonly platform: string;
-  readonly repos: readonly { readonly remote: string; readonly fullName: string; readonly name: string; readonly private: boolean; readonly description?: string | undefined }[];
+  // archived: está archivado en su plataforma; sus copias nuevas también se archivan (quedan igual).
+  readonly repos: readonly { readonly remote: string; readonly fullName: string; readonly name: string; readonly private: boolean; readonly description?: string | undefined; readonly archived?: boolean | undefined }[];
   readonly targets: readonly { readonly platform: string; readonly owner?: string | undefined }[];
 }
 

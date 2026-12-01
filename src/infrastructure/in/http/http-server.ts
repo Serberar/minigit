@@ -362,7 +362,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
           repos: repos.map((item: unknown) => {
             const r = obj(item, 'repositorio');
             if (typeof r['private'] !== 'boolean') throw new HttpError(400, 'Cada repositorio necesita "private" (true o false).');
-            return { remote: field(r, 'remote'), fullName: field(r, 'fullName'), name: field(r, 'name'), private: r['private'], description: typeof r['description'] === 'string' ? r['description'] : '' };
+            return { remote: field(r, 'remote'), fullName: field(r, 'fullName'), name: field(r, 'name'), private: r['private'], description: typeof r['description'] === 'string' ? r['description'] : '', archived: r['archived'] === true };
           }),
           targets: list.map((item: unknown) => {
             const t = obj(item, 'plataforma');

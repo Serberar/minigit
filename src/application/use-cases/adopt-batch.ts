@@ -6,6 +6,7 @@ import type { SyncRecordStore } from '../ports/out/sync-record-store.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { MirrorCatalog } from '../ports/out/mirror-catalog.ts';
+import type { PlatformApi } from '../ports/out/platform-api.ts';
 
 export interface AdoptBatchDeps {
   // La conversión de un repositorio (la misma que la de uno solo, con su registro en la actividad).
@@ -16,6 +17,8 @@ export interface AdoptBatchDeps {
   readonly catalog: MirrorCatalog;
   readonly connectors: ConnectorCatalog;
   readonly clock: Clock;
+  // Para archivar las copias de los que están archivados en su plataforma.
+  readonly api: PlatformApi;
 }
 
 const MAX_REPOS = 500;
@@ -27,6 +30,8 @@ interface Item {
   name: string;
   private: boolean;
   description: string;
+  // Archivado en su plataforma: sus copias también se archivan.
+  archived: boolean;
   state: AdoptBatchItemView['state'];
   detail: string;
   // adopt: convertirlo; migrate: ya es espejo pero le falta la primera copia.
@@ -88,6 +93,7 @@ export class AdoptBatchUseCase implements AdoptBatch {
         fullName: plainText(r.fullName, 200),
         private: r.private,
         description: plainText(r.description ?? '', 300),
+        archived: r.archived === true,
       };
       if (existing) {
         // Un espejo sin ninguna rama sincronizada todavía: se creó pero la copia no llegó a hacerse (o el
@@ -164,6 +170,7 @@ export class AdoptBatchUseCase implements AdoptBatch {
           });
           Object.assign(item, summary(result.migration, result.repositories.filter((r) => r.created).map((r) => r.label)));
         }
+        if (item.archived) await this.#archiveCopies(item, batch.platform);
       } catch (error) {
         item.state = 'error';
         item.detail = message(error);
@@ -171,6 +178,28 @@ export class AdoptBatchUseCase implements AdoptBatch {
     }
     batch.status = batch.cancel ? 'cancelled' : 'done';
     batch.finishedAt = this.#deps.clock.now().toISOString();
+  }
+
+  // Archiva las copias (todas menos la de origen, que ya lo está). Si alguna no se puede, se avisa sin dar el
+  // repositorio por fallido: el espejo ya está hecho.
+  async #archiveCopies(item: Item, source: string): Promise<void> {
+    const mirror = await this.#deps.catalog.get(mirrorName(item.name));
+    const copies = (mirror?.targets ?? []).filter((t) => (t.platform as string) !== source);
+    const failed: string[] = [];
+    for (const t of copies) {
+      const label = this.#deps.connectors.list().find((c) => c.id === t.platform)?.label ?? t.platform;
+      try {
+        await this.#deps.api.updateRepository(t.platform, t.remote, { archived: true });
+      } catch (error) {
+        failed.push(`${label} (${message(error)})`);
+      }
+    }
+    if (failed.length) {
+      item.state = 'warn';
+      item.detail = `${item.detail} No se pudo archivar en ${failed.join(', ')}: archívalo desde Inicio.`.trim();
+    } else if (copies.length) {
+      item.detail = `${item.detail} Archivado también en las copias, como el original.`.trim();
+    }
   }
 
   #view(batch: Batch): AdoptBatchView {

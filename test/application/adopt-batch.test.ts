@@ -63,7 +63,7 @@ describe('convertir varios repositorios en espejos', () => {
         return { mirror: input.mirror, source: input.source, branches: [], tags: [] };
       },
     };
-    batch = new AdoptBatchUseCase({ adopt, migrate, records: t.records, catalog: t.catalog, connectors: t.connectors, clock: t.clock });
+    batch = new AdoptBatchUseCase({ adopt, migrate, records: t.records, catalog: t.catalog, connectors: t.connectors, clock: t.clock, api: t.api });
   });
 
   it('convierte todos uno tras otro, en segundo plano, con la visibilidad y descripción de cada uno', async () => {
@@ -81,6 +81,20 @@ describe('convertir varios repositorios en espejos', () => {
       ['web', true, '', [{ platform: 'dos', owner: 'org' }]],
       ['api', false, 'La API', [{ platform: 'dos', owner: 'org' }]],
     ]);
+  });
+
+  it('los archivados en su plataforma se archivan también en las copias; si no se puede, avisa sin darlo por fallido', async () => {
+    await batch.start({ platform: 'uno', repos: [repo('ana/viejo', { archived: true }), repo('ana/activo')], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    assert.deepEqual(t.api.calls.filter((c) => c.startsWith('update:')), ['update:dos:{"archived":true}'], 'solo el archivado, y solo en la copia');
+    const items = (await batch.current())!.items;
+    assert.equal(items[0]!.state, 'ok');
+    assert.match(items[0]!.detail, /Archivado también/);
+    t.api.failing.add('dos');
+    await batch.start({ platform: 'uno', repos: [repo('ana/otro-viejo', { archived: true })], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    const [item] = (await batch.current())!.items;
+    assert.deepEqual([item!.state, /No se pudo archivar en DOS/.test(item!.detail)], ['warn', true]);
   });
 
   it('salta los que ya son espejo y busca un nombre libre si el pedido está usado (también entre ellos)', async () => {
