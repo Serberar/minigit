@@ -7,7 +7,6 @@ export const SHORTCUTS = [
   ['/', 'Buscar'],
   ['g i', 'Ir a Inicio (tus proyectos)'],
   ['g c', 'Ir a Cuentas'],
-  ['g q', 'Ir a Este equipo'],
   ['g v', 'Ir a Actividad'],
   ['g a', 'Ir a Ajustes'],
   ['n', 'Nuevo proyecto'],
@@ -16,7 +15,7 @@ export const SHORTCUTS = [
   ['Esc', 'Cerrar la ventana abierta'],
 ];
 
-const GO = { i: '/', c: '/cuentas', q: '/equipo', v: '/actividad', a: '/ajustes' };
+const GO = { i: '/', c: '/cuentas', v: '/actividad', a: '/ajustes' };
 
 export function installShortcuts() {
   let pendingG = 0;

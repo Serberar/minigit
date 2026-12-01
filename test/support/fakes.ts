@@ -1,4 +1,4 @@
-import type { LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../src/application/ports/out/local-workspace.ts';
+import type { LocalProject, LocalWorkspace, ScanProgress } from '../../src/application/ports/out/local-workspace.ts';
 import type { ActivityEntry, ActivityLog } from '../../src/application/ports/out/activity-log.ts';
 import { ListActivityUseCase, withActivity } from '../../src/application/activity.ts';
 import type { RepositoryBrowser } from '../../src/application/ports/out/repository-browser.ts';
@@ -33,7 +33,7 @@ import { AdoptBatchUseCase } from '../../src/application/use-cases/adopt-batch.t
 import { ProjectsUseCase } from '../../src/application/use-cases/projects.ts';
 import type { ConnectorSetup } from '../../src/application/ports/out/connector-setup.ts';
 import type { HiddenRepositories } from '../../src/application/ports/out/hidden-repositories.ts';
-import type { GitIdentity, LocalIdentityStore, SshKey } from '../../src/application/ports/out/local-identity.ts';
+import type { GitIdentity, LocalIdentityStore } from '../../src/application/ports/out/local-identity.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
 import { ReconcileUseCase } from '../../src/application/use-cases/reconcile.ts';
@@ -257,10 +257,6 @@ export class FakePlatformApi implements PlatformApi {
   async removeCollaborator(platform: string, _remote: string, login: string) {
     this.calls.push(`remove:${platform}:${login}`);
     if (!this.people[platform]?.delete(login)) throw new Error(`${login} no tiene acceso`);
-  }
-  async addSshKey(platform: string, title: string, key: string) {
-    this.calls.push(`ssh-key:${platform}:${title}:${key}`);
-    if (this.failing.has(platform)) throw new Error('el token no puede añadir claves');
   }
   async cancelInvitation(platform: string, _remote: string, id: string) {
     this.calls.push(`cancel:${platform}:${id}`);
@@ -522,34 +518,7 @@ export class MemoryWorkspace implements LocalWorkspace {
     const p = this.projects.get(dir)!;
     this.projects.set(dir, { ...p, remotes: p.remotes.map((r) => (r.name === from ? { ...r, name: to } : r)) });
   }
-  readonly statuses = new Map<string, ProjectStatus>();
   readonly actions: string[] = [];
-  async status(dir: string) {
-    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], offline: false };
-  }
-  async discardFile(dir: string, file: string) {
-    const s = await this.status(dir);
-    if (!s.changes.some((c) => c.file === file)) throw new Error(`${file} no tiene cambios.`);
-    this.actions.push(`discard:${file}`);
-    this.statuses.set(dir, { ...s, changes: s.changes.filter((c) => c.file !== file) });
-  }
-  async discardAll(dir: string) {
-    this.actions.push('discard-all');
-    this.statuses.set(dir, { ...(await this.status(dir)), changes: [] });
-  }
-  async ignoreLocally(dir: string, files: readonly string[]) {
-    this.actions.push(`ignore:${files.join(',')}`);
-    const s = await this.status(dir);
-    this.statuses.set(dir, { ...s, changes: s.changes.filter((c) => !files.includes(c.file)) });
-  }
-  async pull(dir: string) {
-    this.actions.push('pull');
-    this.statuses.set(dir, { ...(await this.status(dir)), behind: 0, incoming: [] });
-  }
-  async commitAndPush(dir: string, message: string) {
-    this.actions.push(`push:${message}`);
-    this.statuses.set(dir, { ...(await this.status(dir)), changes: [], ahead: 0, outgoing: [] });
-  }
   // La ventana para elegir carpeta: lo que "elige" el usuario ('unsupported': el sistema no la tiene).
   nextPick: string | null | 'unsupported' = null;
   // Carpetas sin git y sus archivos.
@@ -588,49 +557,11 @@ export class MemoryWorkspace implements LocalWorkspace {
 // Identidades y claves en memoria.
 export class MemoryIdentityStore implements LocalIdentityStore {
   global: GitIdentity = { name: 'Ana', email: 'ana@x' };
-  readonly folders = new Map<string, GitIdentity>();
-  readonly own = new Map<string, GitIdentity>();
-  readonly keys: SshKey[] = [];
-  readonly existing = new Set(['/casa', '/casa/trabajo', '/disco']);
   async globalIdentity() {
     return this.global;
   }
   async setGlobalIdentity(identity: GitIdentity) {
     this.global = identity;
-  }
-  async folderIdentities() {
-    return [...this.folders].map(([folder, i]) => ({ folder, ...i }));
-  }
-  async setFolderIdentity(folder: string, identity: GitIdentity) {
-    if (!this.existing.has(folder)) throw new Error(`No existe la carpeta ${folder}.`);
-    this.folders.set(folder, identity);
-  }
-  async removeFolderIdentity(folder: string) {
-    if (!this.folders.delete(folder)) throw new Error(`No hay una identidad para ${folder}.`);
-  }
-  async projectIdentity(dir: string) {
-    return this.own.get(dir) ?? { name: '', email: '' };
-  }
-  async setProjectIdentity(dir: string, identity: GitIdentity) {
-    this.own.set(dir, identity);
-  }
-  async sshKeys() {
-    return this.keys;
-  }
-  async createSshKey(alias: string, host: string, comment: string) {
-    if (this.keys.some((k) => k.alias === alias)) throw new Error(`Ya hay un alias ${alias}.`);
-    const key = { alias, host, keyFile: `/casa/.ssh/id_ed25519_minigit_${alias}`, publicKey: `ssh-ed25519 AAAA${alias} ${comment}` };
-    this.keys.push(key);
-    return key;
-  }
-  async removeSshKey(alias: string) {
-    const i = this.keys.findIndex((k) => k.alias === alias);
-    if (i < 0) throw new Error(`No hay una clave con el alias ${alias}.`);
-    this.keys.splice(i, 1);
-  }
-  async testSshKey(alias: string) {
-    if (!this.keys.some((k) => k.alias === alias)) throw new Error(`No hay una clave con el alias ${alias}.`);
-    return { ok: alias !== 'mala', message: alias === 'mala' ? 'Permission denied (publickey).' : 'Hi ana! You have successfully authenticated.' };
   }
 }
 
@@ -800,7 +731,7 @@ export function createTestApp() {
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
     accountSetup: new AccountSetupUseCase({ setup, catalog, api }),
-    localIdentity: new LocalIdentityUseCase({ enabled: true, store: identity, workspace, projects: localProjects, connectors, api, machine: 'portátil' }),
+    localIdentity: new LocalIdentityUseCase({ enabled: true, store: identity }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),

@@ -66,7 +66,7 @@ export async function api(method, url, body) {
 export const mirrorPath = (name) => `/api/mirrors/${encodeURIComponent(name)}`;
 
 let infoPromise = null;
-// Versión de Minigit y si se ejecuta en este equipo (lo que activa "Este equipo").
+// Versión de Minigit y si se ejecuta en este equipo.
 export function serverInfo() {
   infoPromise ??= api('GET', '/api/info').catch((err) => {
     infoPromise = null;

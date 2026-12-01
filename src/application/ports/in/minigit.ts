@@ -769,18 +769,6 @@ export interface LocalProjectView {
   readonly suggestedMirror: string | null;
 }
 
-export interface ProjectStatusView {
-  readonly path: string;
-  readonly branch: string | null;
-  readonly upstream: string | null;
-  readonly ahead: number;
-  readonly behind: number;
-  readonly changes: readonly { readonly code: string; readonly file: string; readonly from: string | null }[];
-  readonly incoming: readonly string[];
-  readonly outgoing: readonly string[];
-  readonly offline: boolean;
-}
-
 // Qué pasaría al conectar una carpeta a un proyecto de Minigit.
 export interface FolderPreviewView {
   readonly path: string;
@@ -817,18 +805,6 @@ export interface LocalProjects {
   scan(): Promise<LocalProjectsView>;
   // Clona un espejo de Minigit en una carpeta del ordenador (su origin será Minigit).
   clone(input: { mirror: string; parent: string; folder: string }): Promise<LocalProjectView>;
-  // Hace que un proyecto ya encontrado haga push a Minigit: "origin" pasa a ser Minigit (el anterior se
-  // guarda como "plataforma"), o se añade un remoto "minigit".
-  connect(input: { path: string; mirror: string; mode: string }): Promise<LocalProjectView>;
-  // Estado de un proyecto encontrado: cambios sin guardar, commits por subir y por traer.
-  status(input: { path: string }): Promise<ProjectStatusView>;
-  // Descarta los cambios de un archivo, o de todos si no se indica.
-  discard(input: { path: string; file?: string | undefined }): Promise<ProjectStatusView>;
-  // Que git ignore esos archivos solo en este ordenador.
-  ignore(input: { path: string; files: readonly string[] }): Promise<ProjectStatusView>;
-  pull(input: { path: string }): Promise<ProjectStatusView>;
-  // Guarda los cambios en un commit (con ese mensaje) y los sube a origin.
-  publish(input: { path: string; message: string }): Promise<ProjectStatusView>;
   // La ventana del sistema para elegir una carpeta. supported: false si este sistema no la tiene (se escribe la ruta).
   pickFolder(input: { title: string }): Promise<{ path: string | null; supported: boolean }>;
   // Abre en el explorador la carpeta de un proyecto encontrado.
@@ -844,48 +820,10 @@ export interface IdentityView {
   readonly email: string;
 }
 
-export interface SshKeyView {
-  readonly alias: string;
-  // Servidor (con puerto si no es el 22).
-  readonly host: string;
-  readonly keyFile: string;
-  readonly publicKey: string | null;
-  // Cómo se escribe la dirección de un repositorio con esta clave.
-  readonly cloneExample: string;
-}
-
-export interface LocalIdentityView {
-  readonly global: IdentityView;
-  readonly folders: readonly (IdentityView & { readonly folder: string })[];
-  readonly keys: readonly SshKeyView[];
-  // Plataformas a las que se puede subir una clave (con su servidor, para proponerlo al crearla).
-  readonly platforms: readonly { readonly platform: string; readonly label: string; readonly host: string; readonly canUpload: boolean }[];
-}
-
-export interface ProjectIdentityView {
-  readonly path: string;
-  // La propia del proyecto (campos vacíos: la hereda).
-  readonly own: IdentityView;
-  // La que usa git de verdad en esa carpeta.
-  readonly effective: IdentityView;
-}
-
-// Con qué nombre y correo se hacen los commits, y con qué clave SSH se conecta a cada cuenta (solo con Minigit en local).
+// Con qué nombre y correo firma git tus commits en este equipo (su identidad global; solo con Minigit en local).
 export interface LocalIdentity {
-  get(): Promise<LocalIdentityView>;
-  setGlobal(input: { name: string; email: string }): Promise<LocalIdentityView>;
-  // Todo lo que haya dentro de esa carpeta usa esa identidad.
-  setFolder(input: { folder: string; name: string; email: string }): Promise<LocalIdentityView>;
-  removeFolder(input: { folder: string }): Promise<LocalIdentityView>;
-  project(input: { path: string }): Promise<ProjectIdentityView>;
-  // Campos vacíos: vuelve a heredar.
-  setProject(input: { path: string; name: string; email: string }): Promise<ProjectIdentityView>;
-  createKey(input: { alias: string; host: string; email: string }): Promise<LocalIdentityView>;
-  // Sube la clave pública a la cuenta de esa plataforma.
-  uploadKey(input: { alias: string; platform: string }): Promise<{ platform: string; label: string }>;
-  testKey(input: { alias: string }): Promise<{ ok: boolean; message: string }>;
-  // Quita el alias (los archivos de la clave se quedan en el disco).
-  removeKey(input: { alias: string }): Promise<LocalIdentityView>;
+  get(): Promise<IdentityView>;
+  set(input: { name: string; email: string }): Promise<IdentityView>;
 }
 
 export interface AccountSetupView {

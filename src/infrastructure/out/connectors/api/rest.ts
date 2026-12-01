@@ -25,7 +25,6 @@ export interface PlatformApiClient {
   addCollaborator(remote: string, login: string, permission: Permission): Promise<'added' | 'invited'>;
   removeCollaborator(remote: string, login: string): Promise<void>;
   cancelInvitation(remote: string, id: string): Promise<void>;
-  addSshKey(title: string, key: string): Promise<void>;
   updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
   listRepositories(limit: number): Promise<RemoteRepository[]>;
   createRepository(request: RepositoryRequest): Promise<CreatedRepository>;

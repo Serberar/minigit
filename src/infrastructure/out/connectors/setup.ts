@@ -21,7 +21,7 @@ export const SETUP_FAMILIES: readonly SetupFamilyDescriptor[] = [
     tokenPage: 'https://{host}/settings/tokens/new',
     tokenSteps: [
       'En "Note" escribe Minigit y elige una caducidad ("Expiration").',
-      'Marca las casillas "repo" y "workflow". Si quieres subir claves SSH desde Minigit, marca también "admin:public_key".',
+      'Marca las casillas "repo" y "workflow".',
       'Pulsa "Generate token" (abajo del todo) y copia el token: empieza por ghp_ y solo se ve esta vez.',
     ],
     fields: [
@@ -56,7 +56,7 @@ export const SETUP_FAMILIES: readonly SetupFamilyDescriptor[] = [
     tokenPage: 'https://{host}/user/settings/applications',
     tokenSteps: [
       'En "Generar nuevo token" ("Generate new token") pon el nombre Minigit.',
-      'En el acceso a repositorios elige "Todos" y da lectura y escritura a "repository", "issue" y "user", y lectura a "organization".',
+      'En el acceso a repositorios elige "Todos" y da lectura y escritura a "repository" e "issue", y lectura a "user" y "organization".',
       'Pulsa "Generar token" y copia el token: solo se ve esta vez.',
     ],
     fields: [

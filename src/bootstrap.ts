@@ -29,7 +29,6 @@ import { ProjectsUseCase } from './application/use-cases/projects.ts';
 import type { ConnectorSetup } from './application/ports/out/connector-setup.ts';
 import { EnvironmentConnectorSetup } from './infrastructure/out/connectors/setup.ts';
 import { GitLocalIdentity, type GitLocalIdentityOptions } from './infrastructure/out/git/local-identity.ts';
-import { hostname } from 'node:os';
 import { runGit } from './infrastructure/out/git/run-git.ts';
 import { GetOverviewUseCase } from './application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from './application/use-cases/explore-repository.ts';
@@ -216,7 +215,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
     accountSetup: new AccountSetupUseCase({ setup: parts.connectorSetup?.(connectors) ?? new EnvironmentConnectorSetup(), catalog, api: connectors }),
-    localIdentity: new LocalIdentityUseCase({ enabled: local, store: new GitLocalIdentity(parts.localIdentity), workspace, projects: localProjects, connectors, api: connectors, machine: hostname() }),
+    localIdentity: new LocalIdentityUseCase({ enabled: local, store: new GitLocalIdentity(parts.localIdentity) }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),

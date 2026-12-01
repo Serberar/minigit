@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { FileChange, FolderPreview, LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
+import type { FolderPreview, LocalProject, LocalWorkspace, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
 import { runGit } from './run-git.ts';
 
 // Carpetas que nunca tienen proyectos del usuario y harían la búsqueda eterna.
@@ -101,93 +101,6 @@ export class GitLocalWorkspace implements LocalWorkspace {
     if (run.code !== 0) throw new Error(run.stderr.trim() || 'No se pudo renombrar el remoto.');
   }
 
-  async status(dir: string, fetch: boolean): Promise<ProjectStatus> {
-    let offline = false;
-    if (fetch) offline = (await runGit(['-C', dir, 'fetch', '--quiet', 'origin'], { timeoutMs: 30_000 })).code !== 0;
-    const out = await this.#git(dir, ['status', '--porcelain=v1', '-b', '-z', '--untracked-files=all']);
-    const parts = out.split('\0');
-    const head = parts.shift() ?? '';
-    const changes: FileChange[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i]!;
-      if (!part) continue;
-      const code = part.slice(0, 2);
-      // Con -z, el nombre anterior de un renombrado va a continuación.
-      const from = code[0] === 'R' || code[0] === 'C' ? (parts[++i] ?? null) : null;
-      changes.push({ code: code.trim(), file: part.slice(3), from });
-    }
-    const upstream = /\.\.\.(\S+)/.exec(head)?.[1] ?? null;
-    const ahead = Number(/ahead (\d+)/.exec(head)?.[1] ?? 0);
-    const behind = Number(/behind (\d+)/.exec(head)?.[1] ?? 0);
-    const lines = (s: string) => s.split(/\r?\n/).filter(Boolean).slice(0, 50);
-    const subjects = async (range: string) => lines(await this.#git(dir, ['log', '--format=%s', range]).catch(() => ''));
-    return {
-      // "## rama...origin/rama [ahead 1]", "## rama" o "## No commits yet on rama"; sin rama, "## HEAD (no branch)".
-      branch: ((name) => (name && !name.startsWith('HEAD (') ? name : null))(head.replace(/^## (No commits yet on )?/, '').split('...')[0]!.replace(/ \[.*\]$/, '').trim()),
-      upstream,
-      ahead,
-      behind,
-      changes,
-      incoming: behind ? await subjects('HEAD..@{u}') : [],
-      outgoing: ahead ? await subjects('@{u}..HEAD') : [],
-      offline,
-    };
-  }
-
-  async discardFile(dir: string, file: string): Promise<void> {
-    const change = (await this.status(dir, false)).changes.find((c) => c.file === file);
-    if (!change) throw new Error(`${file} no tiene cambios.`);
-    const removeNew = () => rm(path.join(dir, file), { force: true });
-    if (change.code === '??') await this.#git(dir, ['clean', '-f', '--', file]);
-    else if (change.code.startsWith('A')) {
-      await this.#git(dir, ['rm', '-f', '--cached', '--', file]);
-      await removeNew();
-    } else if (change.code.startsWith('R') && change.from) {
-      await this.#git(dir, ['rm', '-f', '--cached', '--', file]);
-      await this.#git(dir, ['restore', '--source=HEAD', '--staged', '--worktree', '--', change.from]);
-      await removeNew();
-    } else await this.#git(dir, ['restore', '--source=HEAD', '--staged', '--worktree', '--', file]);
-  }
-
-  async discardAll(dir: string): Promise<void> {
-    await this.#git(dir, ['reset', '--hard', 'HEAD']);
-    await this.#git(dir, ['clean', '-fd']);
-  }
-
-  async ignoreLocally(dir: string, files: readonly string[]): Promise<void> {
-    const known = new Set((await this.status(dir, false)).changes.map((c) => c.file));
-    const unknown = files.filter((f) => !known.has(f));
-    if (unknown.length) throw new Error(`Sin cambios: ${unknown.join(', ')}`);
-    const exclude = path.join(dir, '.git', 'info', 'exclude');
-    await mkdir(path.dirname(exclude), { recursive: true });
-    const current = await readFile(exclude, 'utf8').catch(() => '');
-    // Cada archivo, con sus caracteres especiales escapados para que el patrón sea solo ese archivo.
-    const patterns = files.map((f) => `/${f.replace(/\\/g, '/').replace(/([*?[\]!#\\])/g, '\\$1')}`);
-    await appendFile(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}# Minigit: no subir nunca\n${patterns.join('\n')}\n`);
-  }
-
-  async pull(dir: string): Promise<void> {
-    const run = await runGit(['-C', dir, 'pull', '--rebase', '--autostash'], { timeoutMs: 120_000 });
-    if (run.code !== 0) {
-      await runGit(['-C', dir, 'rebase', '--abort']);
-      throw new Error('Tus cambios y los del remoto tocan las mismas líneas y no se pueden juntar solos. Ábrelo en tu editor para resolverlo.');
-    }
-  }
-
-  async commitAndPush(dir: string, message: string): Promise<void> {
-    if ((await this.status(dir, false)).changes.length) {
-      await this.#git(dir, ['add', '-A']);
-      await this.#git(dir, ['commit', '-q', '-m', message]);
-    }
-    const push = () => runGit(['-C', dir, 'push', '-u', 'origin', 'HEAD'], { timeoutMs: 120_000 });
-    let run = await push();
-    if (run.code !== 0 && /rejected|fetch first|non-fast-forward/i.test(run.stderr)) {
-      await this.pull(dir);
-      run = await push();
-    }
-    if (run.code !== 0) throw new Error(run.stderr.trim().split(/\r?\n/).slice(-4).join(' ') || 'git push falló.');
-  }
-
   async pickFolder(title: string): Promise<string | null> {
     if (process.platform !== 'win32') throw new Error('Este sistema no tiene la ventana para elegir carpetas: escribe la ruta.');
     // El título va por una variable de entorno; la ruta vuelve en UTF-8 (con tildes y eñes).
@@ -237,8 +150,8 @@ export class GitLocalWorkspace implements LocalWorkspace {
       const root = top.stdout.trim();
       if (!same(await realpath(root).catch(() => root), await realpath(dir).catch(() => dir))) return { ...empty, exists: true, insideRepo: path.resolve(root) };
       const project = await this.inspect(dir);
-      const changes = (await this.status(dir, false).catch(() => null))?.changes ?? [];
-      return { ...empty, exists: true, isRepo: true, files: changes.length, sample: changes.slice(0, 8).map((c) => c.file), branch: project?.branch ?? null, remotes: project?.remotes ?? [] };
+      const changes = await this.#changedFiles(dir).catch(() => []);
+      return { ...empty, exists: true, isRepo: true, files: changes.length, sample: changes.slice(0, 8), branch: project?.branch ?? null, remotes: project?.remotes ?? [] };
     }
     // Sin git: lo que se guardaría, preguntándoselo a git con un repositorio temporal (la carpeta no se toca).
     const tmp = await mkdtemp(path.join(os.tmpdir(), 'minigit-vista-'));
@@ -269,7 +182,7 @@ export class GitLocalWorkspace implements LocalWorkspace {
     }
     const run = await runGit(['-C', dir, 'commit', '-q', '--allow-empty', '-m', message], { timeoutMs: 120_000 });
     if (run.code !== 0) {
-      if (/tell me who you are|user\.email|user\.name/i.test(run.stderr)) throw new Error('Falta tu nombre y correo de git: ponlos en Este equipo → Identidad y claves SSH.');
+      if (/tell me who you are|user\.email|user\.name/i.test(run.stderr)) throw new Error('Falta tu nombre y correo de git: ponlos en Ajustes → Tu firma en los commits.');
       throw new Error(run.stderr.trim().split(/\r?\n/).slice(-3).join(' ') || 'git commit falló.');
     }
   }
@@ -291,6 +204,19 @@ export class GitLocalWorkspace implements LocalWorkspace {
     }
   }
 
+
+  // Archivos con cambios sin guardar (también los nuevos). Con -z, tras un renombrado va su nombre anterior.
+  async #changedFiles(dir: string): Promise<string[]> {
+    const parts = (await this.#git(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])).split('\0');
+    const files: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      if (!part) continue;
+      if (part[0] === 'R' || part[0] === 'C') i++;
+      files.push(part.slice(3));
+    }
+    return files;
+  }
 
   async #git(dir: string, args: readonly string[]): Promise<string> {
     const run = await runGit(['-C', dir, ...args], { timeoutMs: 60_000 });

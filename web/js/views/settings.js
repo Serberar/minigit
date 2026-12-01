@@ -8,7 +8,7 @@ const SECURE = { tls: 'TLS', starttls: 'STARTTLS', none: 'sin cifrar' };
 
 export async function settingsPage(_params, view) {
   let [s, connectors] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/connectors')]);
-  const desktop = s.desktop ? await api('GET', '/api/desktop') : null;
+  const [desktop, me] = await Promise.all([s.desktop ? api('GET', '/api/desktop') : null, s.local ? api('GET', '/api/local/identity') : null]);
   const theme = getTheme();
 
   const reconcileFacts = (r) => `
@@ -28,7 +28,7 @@ export async function settingsPage(_params, view) {
           <dl class="facts">
             <dt>Versión</dt><dd>${esc(s.version)}</dd>
             <dt>En marcha</dt><dd title="${esc(when(s.startedAt))}">desde ${ago(s.startedAt)}</dd>
-            <dt>Dónde se ejecuta</dt><dd>${s.local ? 'En este equipo: «Este equipo» está disponible.' : 'En un servidor: «Este equipo» está desactivado.'}</dd>
+            <dt>Dónde se ejecuta</dt><dd>${s.local ? 'En este equipo' : 'En un servidor'}</dd>
             <dt>Dirección</dt><dd><code>${esc(s.serverUrl)}</code></dd>
             <dt>Dirección pública</dt><dd>${s.publicUrl ? `<code>${esc(s.publicUrl)}</code>` : `<span class="muted">${s.desktop ? 'no hace falta: la app consulta las plataformas cada pocos minutos' : 'sin definir (MINIGIT_PUBLIC_URL): sin webhooks automáticos'}</span>`}</dd>
             <dt>Datos</dt><dd><code class="path">${esc(s.dataDir)}</code></dd>
@@ -56,6 +56,19 @@ export async function settingsPage(_params, view) {
         </div>
       </div>
       <div class="col">
+        ${
+          me
+            ? `<div class="card" id="identity-card">
+                <h3>Tu firma en los commits</h3>
+                <p class="muted small">El nombre y el correo que git pone en cada commit que hagas en este equipo.</p>
+                <form id="identity-form">
+                  <label>Nombre <input name="name" required maxlength="100" value="${esc(me.name)}" autocomplete="name"></label>
+                  <label>Correo <input name="email" type="email" required maxlength="200" value="${esc(me.email)}" autocomplete="email"></label>
+                  <div class="modal-actions"><button type="submit" class="primary">Guardar</button></div>
+                </form>
+              </div>`
+            : ''
+        }
         ${
           desktop
             ? `<div class="card" id="desktop-card">
@@ -131,6 +144,15 @@ export async function settingsPage(_params, view) {
         })
         .finally(() => (box.disabled = false));
     }
+  };
+  view.onsubmit = (e) => {
+    if (e.target.id !== 'identity-form') return;
+    e.preventDefault();
+    const form = e.target;
+    void busy(form.querySelector('[type=submit]'), async () => {
+      await api('POST', '/api/local/identity', Object.fromEntries(new FormData(form)));
+      toast('Firma guardada');
+    });
   };
   view.onclick = (e) => {
     const btn = e.target.closest('[data-action]');

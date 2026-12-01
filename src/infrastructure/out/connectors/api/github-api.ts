@@ -99,11 +99,6 @@ export class GithubApi implements PlatformApiClient {
     await rest(this.#options, 'DELETE', `${this.#repo(remote)}/collaborators/${encode(login)}`);
   }
 
-  // Añade una clave SSH pública a la cuenta del token (POST /user/keys en las tres).
-  async addSshKey(title: string, key: string): Promise<void> {
-    await rest(this.#options, 'POST', '/user/keys', { title, key });
-  }
-
   async cancelInvitation(remote: string, id: string): Promise<void> {
     await rest(this.#options, 'DELETE', `${this.#repo(remote)}/invitations/${encode(id)}`);
   }

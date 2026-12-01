@@ -56,7 +56,7 @@ describe('proyectos de este equipo en el disco', () => {
     assert.equal(p?.userEmail, 'ana@example.invalid');
   });
 
-  it('con Minigit fuera de este equipo, las rutas de "Este equipo" no existen', async () => {
+  it('con Minigit fuera de este equipo, las rutas locales no existen', async () => {
     const config = loadConfig({ MINIGIT_HOST: '0.0.0.0', MINIGIT_API_TOKEN: 'x'.repeat(40), MINIGIT_DATA_DIR: 'datos-remoto' }, tmp);
     const secrets = await loadSecrets(config);
     const { server, close } = createMinigit({ config, secrets, connectors: [new LocalConnector('uno', 'Uno'), new LocalConnector('dos', 'Dos')] });
@@ -64,13 +64,13 @@ describe('proyectos de este equipo en el disco', () => {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const headers = { Authorization: `Bearer ${secrets.apiToken}` };
     assert.equal((await fetch(`${base}/api/local/projects`, { headers })).status, 404);
-    assert.equal((await fetch(`${base}/api/local/scan`, { method: 'POST', headers })).status, 404);
+    assert.equal((await fetch(`${base}/api/local/identity`, { headers })).status, 404);
     assert.equal(((await (await fetch(`${base}/api/info`, { headers })).json()) as { local: boolean }).local, false);
     await new Promise((resolve) => server.close(resolve));
     close();
   });
 
-  it('clonar y conectar con git de verdad; un push desde el clon llega a Minigit y a las plataformas', async () => {
+  it('clonar y conectar una carpeta con git de verdad; un push desde el clon llega a Minigit y a las plataformas', async () => {
     // El hook avisa al puerto de la configuración: se busca uno libre antes de arrancar.
     const probe = createServer();
     await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
@@ -100,11 +100,12 @@ describe('proyectos de este equipo en el disco', () => {
       assert.equal((await call('POST', '/api/local/clone', { mirror: 'demo', parent, folder: 'mi-demo' })).status, 409, 'ya existe');
       assert.equal((await call('POST', '/api/local/clone', { mirror: 'demo', parent: 'relativa', folder: 'x' })).status, 409);
 
-      // Conectar un clon que iba directo a una plataforma: origin pasa a ser Minigit.
+      // Hazlo por mí con un clon que iba directo a una plataforma: origin pasa a ser Minigit y sube lo suyo.
       const other = await repo('otro-clon', { origin: platforms[0]! });
-      await call('POST', '/api/local/scan');
-      for (let i = 0; i < 50 && (await call('GET', '/api/local/projects')).body.status === 'scanning'; i++) await new Promise((r) => setTimeout(r, 100));
-      const connected = await call('POST', '/api/local/connect', { path: other, mirror: 'demo', mode: 'origin' });
+      await writeFile(path.join(other, 'b.txt'), 'otro');
+      await git(other, 'add', '.');
+      await git(other, 'commit', '-q', '-m', 'del otro clon');
+      const connected = await call('POST', '/api/local/link-folder', { path: other, mirror: 'demo' });
       assert.equal(connected.status, 200, JSON.stringify(connected.body));
       assert.deepEqual(connected.body.remotes.map((r: any) => [r.name, r.mirror]).sort(), [['origin', 'demo'], ['plataforma', null]]);
       assert.equal((await git(other, 'remote', 'get-url', 'plataforma')).stdout.trim(), platforms[0]);
