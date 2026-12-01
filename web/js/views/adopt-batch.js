@@ -58,21 +58,15 @@ export async function startBatch(platform, account, repos, suggestName, done) {
   if (!usable.length) return toast('Ninguna otra plataforma tiene token: añade una en Cuentas.', true);
   openModal(
     `<h2>Convertir ${plural(repos.length, 'repositorio')} en espejos</h2>
-    <p class="muted">Minigit creará (o reutilizará) cada repositorio en las plataformas que elijas y copiará en ellos todas sus ramas y etiquetas desde ${esc(account?.label ?? platform)}, uno tras otro y en segundo plano: puedes cerrar esta página y volver luego. Los originales no se tocan; los que ya son espejo se saltan.</p>
+    <p class="muted">Minigit creará (o reutilizará) cada repositorio en tus otras cuentas y copiará en ellos todas sus ramas y etiquetas desde ${esc(account?.label ?? platform)}, uno tras otro y en segundo plano: puedes cerrar esta página y volver luego. Los originales no se tocan; los que ya son espejo se saltan.</p>
     <form>
-      <fieldset class="choices"><legend>Replicar en</legend>
-        ${others
-          .map((a) => {
-            const ok = a.automate && !a.error;
-            return `
-          <div class="auto-platform">
-            <label class="choice"><input type="checkbox" name="to:${esc(a.platform)}" ${ok ? 'checked' : 'disabled'}> ${esc(a.label)}
-              ${ok ? '' : '<span class="badge neutral">no disponible</span>'}</label>
-            <input name="owner:${esc(a.platform)}" placeholder="Cuenta u organización (vacío: la del token)" autocomplete="off" ${ok ? '' : 'disabled'} aria-label="Cuenta en ${esc(a.label)}">
-          </div>`;
-          })
-          .join('')}
-      </fieldset>
+      ${
+        usable.length > 1
+          ? `<fieldset class="choices"><legend>Copiar en</legend>
+              ${usable.map((a) => `<label class="choice"><input type="checkbox" name="to:${esc(a.platform)}" checked> ${esc(a.label)}${a.account?.login ? ` · ${esc(a.account.login)}` : ''}</label>`).join('')}
+            </fieldset>`
+          : `<p><strong>Se copiarán en ${esc(usable[0].label)}${usable[0].account?.login ? ` · ${esc(usable[0].account.login)}` : ''}.</strong></p>`
+      }
       <fieldset class="choices"><legend>Visibilidad de los repositorios nuevos</legend>
         <label class="choice"><input type="radio" name="visibility" value="same" checked> La misma que en ${esc(account?.label ?? platform)}</label>
         <label class="choice"><input type="radio" name="visibility" value="private"> Todos privados</label>
@@ -89,7 +83,8 @@ export async function startBatch(platform, account, repos, suggestName, done) {
     </form>`,
     {
       onSubmit: async (data) => {
-        const targets = others.filter((a) => data.get(`to:${a.platform}`)).map((a) => ({ platform: a.platform, owner: String(data.get(`owner:${a.platform}`) ?? '').trim() }));
+        // Siempre en tu cuenta de cada servicio (la del token).
+        const targets = (usable.length > 1 ? usable.filter((a) => data.get(`to:${a.platform}`)) : usable).map((a) => ({ platform: a.platform }));
         if (targets.length === 0) throw new Error('Elige al menos otra plataforma.');
         const allPrivate = data.get('visibility') === 'private';
         await api('POST', `/api/accounts/${encodeURIComponent(platform)}/adopt-batch`, {

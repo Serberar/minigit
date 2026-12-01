@@ -405,6 +405,7 @@ await shot('09a-barra-de-acciones');
 await bulk('adopt');
 for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
 await shot('09b-convertir-varios');
+if (await evaluate(`!!document.querySelector('#modal [name^="owner:"]') || document.querySelector('#modal').textContent.includes('Forgejo')`)) problems.push('convertir varios: la ventana pide cuenta u organización o enseña servicios sin conectar');
 await evaluate(`document.querySelector('#modal form').requestSubmit()`);
 for (let i = 0; i < 150 && !(await evaluate(`/Conversión terminada/.test(document.querySelector('#batch h3')?.textContent ?? '') && document.querySelectorAll('#batch .people-list li').length === 3`)); i++) await sleep(200);
 await settle();
