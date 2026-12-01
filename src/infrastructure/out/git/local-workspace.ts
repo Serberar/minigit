@@ -299,11 +299,9 @@ export class GitLocalWorkspace implements LocalWorkspace {
   }
 
   async inspect(dir: string): Promise<LocalProject | null> {
-    const [remotes, branch, name, email] = await Promise.all([
+    const [remotes, branch] = await Promise.all([
       runGit(['-C', dir, 'config', '--get-regexp', '^remote\\..*\\.url$']),
       runGit(['-C', dir, 'symbolic-ref', '--quiet', '--short', 'HEAD']),
-      runGit(['-C', dir, 'config', 'user.name']),
-      runGit(['-C', dir, 'config', 'user.email']),
     ]);
     if (remotes.code > 1) return null;
     return {
@@ -317,8 +315,6 @@ export class GitLocalWorkspace implements LocalWorkspace {
           return { name: key.replace(/^remote\./, '').replace(/\.url$/, ''), url: url.join(' ') };
         }),
       branch: branch.code === 0 ? branch.stdout.trim() : null,
-      userName: name.stdout.trim(),
-      userEmail: email.stdout.trim(),
     };
   }
 }

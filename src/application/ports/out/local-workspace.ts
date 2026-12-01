@@ -6,9 +6,6 @@ export interface LocalProject {
   readonly remotes: readonly { readonly name: string; readonly url: string }[];
   // Rama actual (null si está en un commit suelto o no hay commits).
   readonly branch: string | null;
-  // Identidad de git con la que se hacen los commits en esa carpeta.
-  readonly userName: string;
-  readonly userEmail: string;
 }
 
 export interface ScanProgress {

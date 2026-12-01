@@ -8,7 +8,7 @@ const SECURE = { tls: 'TLS', starttls: 'STARTTLS', none: 'sin cifrar' };
 
 export async function settingsPage(_params, view) {
   let [s, connectors] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/connectors')]);
-  const [desktop, me] = await Promise.all([s.desktop ? api('GET', '/api/desktop') : null, s.local ? api('GET', '/api/local/identity').then((v) => v.global) : null]);
+  const [desktop, me] = await Promise.all([s.desktop ? api('GET', '/api/desktop') : null, s.local ? api('GET', '/api/local/identity') : null]);
   const theme = getTheme();
 
   const reconcileFacts = (r) => `
@@ -26,7 +26,7 @@ export async function settingsPage(_params, view) {
         me
           ? `<div class="card" id="identity-card">
               <h3>Tu firma en los commits</h3>
-              <p class="muted small">El nombre y el correo que git pone en cada commit que hagas en este equipo. Para usar otros en una carpeta concreta (la del trabajo, por ejemplo): <a href="#/equipo/identidad">Este equipo → Identidad por carpeta</a>.</p>
+              <p class="muted small">El nombre y el correo que git pone en cada commit que hagas en este equipo.</p>
               <form id="identity-form">
                 <label>Nombre <input name="name" required maxlength="100" value="${esc(me.name)}" autocomplete="name"></label>
                 <label>Correo <input name="email" type="email" required maxlength="200" value="${esc(me.email)}" autocomplete="email"></label>
@@ -146,7 +146,7 @@ export async function settingsPage(_params, view) {
     e.preventDefault();
     const form = e.target;
     void busy(form.querySelector('[type=submit]'), async () => {
-      await api('POST', '/api/local/identity/global', Object.fromEntries(new FormData(form)));
+      await api('POST', '/api/local/identity', Object.fromEntries(new FormData(form)));
       toast('Firma guardada');
     });
   };

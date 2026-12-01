@@ -753,8 +753,6 @@ export interface LocalProjectView {
   readonly path: string;
   readonly name: string;
   readonly branch: string | null;
-  readonly userName: string;
-  readonly userEmail: string;
   readonly remotes: readonly {
     readonly name: string;
     readonly url: string;
@@ -846,29 +844,10 @@ export interface IdentityView {
   readonly email: string;
 }
 
-export interface LocalIdentityView {
-  readonly global: IdentityView;
-  readonly folders: readonly (IdentityView & { readonly folder: string })[];
-}
-
-export interface ProjectIdentityView {
-  readonly path: string;
-  // La propia del proyecto (campos vacíos: la hereda).
-  readonly own: IdentityView;
-  // La que usa git de verdad en esa carpeta.
-  readonly effective: IdentityView;
-}
-
-// Con qué nombre y correo se hacen los commits: global, por carpeta y por proyecto (solo con Minigit en local).
+// Con qué nombre y correo firma git tus commits en este equipo (su identidad global; solo con Minigit en local).
 export interface LocalIdentity {
-  get(): Promise<LocalIdentityView>;
-  setGlobal(input: { name: string; email: string }): Promise<LocalIdentityView>;
-  // Todo lo que haya dentro de esa carpeta usa esa identidad.
-  setFolder(input: { folder: string; name: string; email: string }): Promise<LocalIdentityView>;
-  removeFolder(input: { folder: string }): Promise<LocalIdentityView>;
-  project(input: { path: string }): Promise<ProjectIdentityView>;
-  // Campos vacíos: vuelve a heredar.
-  setProject(input: { path: string; name: string; email: string }): Promise<ProjectIdentityView>;
+  get(): Promise<IdentityView>;
+  set(input: { name: string; email: string }): Promise<IdentityView>;
 }
 
 export interface AccountSetupView {

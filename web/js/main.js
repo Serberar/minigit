@@ -7,7 +7,6 @@ import { accountsPage } from './views/accounts.js';
 import { activityPage } from './views/activity.js';
 import { computerPage } from './views/computer.js';
 import { projectPage } from './views/project.js';
-import { identityPage } from './views/identity.js';
 import { mirrorPage } from './views/mirror.js';
 import { homePage } from './views/home.js';
 import { settingsPage } from './views/settings.js';
@@ -26,7 +25,8 @@ route('/cuentas/:platform', 'inicio', ({ platform }) => go(`/?pestana=${encodeUR
 route('/actividad', 'actividad', activityPage);
 route('/equipo', 'equipo', computerPage);
 route('/equipo/proyecto', 'equipo', projectPage);
-route('/equipo/identidad', 'equipo', identityPage);
+// La identidad por carpeta se quitó: la firma está en Ajustes.
+route('/equipo/identidad', 'ajustes', () => go('/ajustes'));
 route('/ajustes', 'ajustes', settingsPage);
 
 /* ---------- Sesión ---------- */

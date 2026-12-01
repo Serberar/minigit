@@ -297,26 +297,13 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       if (name === 'preview-folder') return sendJson(res, 200, await p.previewFolder({ path: field(body, 'path') }));
       return sendJson(res, 200, await p.linkFolder({ path: field(body, 'path'), mirror: field(body, 'mirror'), message: typeof body['message'] === 'string' ? body['message'] : undefined }));
     }
-    // Identidad de git: GET /api/local/identity; POST /api/local/identity/<acción> con sus campos.
-    if (name === 'identity') {
-      const id = app.localIdentity;
-      if (action === undefined && method === 'GET') return sendJson(res, 200, await id.get());
-      if (method !== 'POST' || action === undefined) throw new HttpError(405, 'Método no permitido.');
+    // Identidad de git (nombre y correo de los commits): GET la da; POST { name, email } la cambia.
+    if (name === 'identity' && action === undefined) {
+      if (method === 'GET') return sendJson(res, 200, await app.localIdentity.get());
+      if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
       const body = await readJson(req);
       const opt = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : '');
-      switch (action) {
-        case 'global':
-          return sendJson(res, 200, await id.setGlobal({ name: opt('name'), email: opt('email') }));
-        case 'folder':
-          return sendJson(res, 200, await id.setFolder({ folder: field(body, 'folder'), name: opt('name'), email: opt('email') }));
-        case 'remove-folder':
-          return sendJson(res, 200, await id.removeFolder({ folder: field(body, 'folder') }));
-        case 'project':
-          return sendJson(res, 200, await id.project({ path: field(body, 'path') }));
-        case 'set-project':
-          return sendJson(res, 200, await id.setProject({ path: field(body, 'path'), name: opt('name'), email: opt('email') }));
-      }
-      throw new HttpError(404, 'Ruta no encontrada.');
+      return sendJson(res, 200, await app.localIdentity.set({ name: opt('name'), email: opt('email') }));
     }
     if (name === 'connect' && action === undefined && method === 'POST') {
       const body = await readJson(req);

@@ -49,11 +49,10 @@ describe('proyectos de este equipo en el disco', () => {
     assert.ok(progress.length >= 1);
   });
 
-  it('lee remotos, rama e identidad de un proyecto', async () => {
+  it('lee remotos y rama de un proyecto', async () => {
     const p = await new GitLocalWorkspace().inspect(path.join(tmp, 'disco', 'proyectos', 'web'));
     assert.deepEqual(p?.remotes.map((r) => [r.name, r.url]).sort(), [['minigit', 'C:/datos/repos/web.git'], ['origin', 'https://github.com/ana/web.git']]);
     assert.equal(p?.branch, 'trabajo');
-    assert.equal(p?.userEmail, 'ana@example.invalid');
   });
 
   it('con Minigit fuera de este equipo, las rutas de "Este equipo" no existen', async () => {

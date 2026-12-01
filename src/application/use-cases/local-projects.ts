@@ -330,8 +330,6 @@ export class LocalProjectsUseCase implements LocalProjects {
         path: p.path,
         name: plainText(p.name, 200),
         branch: p.branch,
-        userName: plainText(p.userName, 200),
-        userEmail: plainText(p.userEmail, 200),
         remotes,
         mirror: remotes.find((r) => r.mirror)?.mirror ?? null,
         suggestedMirror: remotes.some((r) => r.mirror) ? null : (all.find((m) => p.remotes.some((r) => m.usesRepository(r.url)))?.name ?? null),

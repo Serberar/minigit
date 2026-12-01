@@ -577,37 +577,18 @@ export class MemoryWorkspace implements LocalWorkspace {
     if (this.rejectPush) throw new Error('Esta carpeta tiene una historia distinta de la del proyecto en Minigit.');
   }
   add(dir: string, remotes: Record<string, string>, branch: string | null = 'main') {
-    this.projects.set(dir, { path: dir, name: dir.split('/').pop()!, remotes: Object.entries(remotes).map(([name, url]) => ({ name, url })), branch, userName: 'Ana', userEmail: 'ana@x' });
+    this.projects.set(dir, { path: dir, name: dir.split('/').pop()!, remotes: Object.entries(remotes).map(([name, url]) => ({ name, url })), branch });
   }
 }
 
 // Identidades y claves en memoria.
 export class MemoryIdentityStore implements LocalIdentityStore {
   global: GitIdentity = { name: 'Ana', email: 'ana@x' };
-  readonly folders = new Map<string, GitIdentity>();
-  readonly own = new Map<string, GitIdentity>();
-  readonly existing = new Set(['/casa', '/casa/trabajo', '/disco']);
   async globalIdentity() {
     return this.global;
   }
   async setGlobalIdentity(identity: GitIdentity) {
     this.global = identity;
-  }
-  async folderIdentities() {
-    return [...this.folders].map(([folder, i]) => ({ folder, ...i }));
-  }
-  async setFolderIdentity(folder: string, identity: GitIdentity) {
-    if (!this.existing.has(folder)) throw new Error(`No existe la carpeta ${folder}.`);
-    this.folders.set(folder, identity);
-  }
-  async removeFolderIdentity(folder: string) {
-    if (!this.folders.delete(folder)) throw new Error(`No hay una identidad para ${folder}.`);
-  }
-  async projectIdentity(dir: string) {
-    return this.own.get(dir) ?? { name: '', email: '' };
-  }
-  async setProjectIdentity(dir: string, identity: GitIdentity) {
-    this.own.set(dir, identity);
   }
 }
 
@@ -777,7 +758,7 @@ export function createTestApp() {
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
     accountSetup: new AccountSetupUseCase({ setup, catalog, api }),
-    localIdentity: new LocalIdentityUseCase({ enabled: true, store: identity, workspace, projects: localProjects }),
+    localIdentity: new LocalIdentityUseCase({ enabled: true, store: identity }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser }),
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),

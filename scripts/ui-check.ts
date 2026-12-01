@@ -495,22 +495,6 @@ for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('
 await settle();
 const pushedSubject = (await git(repo, 'log', '-1', '--format=%s', 'refs/heads/main')).stdout.trim();
 if (pushedSubject !== 'Cambio desde Minigit') problems.push(`el commit no llegó a Minigit (${pushedSubject})`);
-// Identidad propia del proyecto, desde su página.
-const localEmail = async (dir: string) => (await git(dir, 'config', 'user.email')).stdout.trim();
-await evaluate(`(() => { const f = document.querySelector('#identity-form'); f.email.value = 'ana@proyecto.example'; f.requestSubmit(); })()`);
-for (let i = 0; i < 30 && (await localEmail(clonePath)) !== 'ana@proyecto.example'; i++) await sleep(200);
-if ((await localEmail(clonePath)) !== 'ana@proyecto.example') problems.push('no se guardó la identidad del proyecto');
-// Identidad por carpeta: los proyectos de dentro la usan.
-await open('#/equipo/identidad');
-await evaluate(`document.querySelector('[data-act="add-folder"]').click()`);
-for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
-await evaluate(`(() => { const f = document.querySelector('#modal form'); f.folder.value = ${JSON.stringify(path.join(tmp, 'equipo'))}; f.email.value = 'ana@equipo.example'; f.requestSubmit(); })()`);
-const docs = path.join(tmp, 'equipo', 'documentacion');
-for (let i = 0; i < 30 && (await localEmail(docs)) !== 'ana@equipo.example'; i++) await sleep(200);
-if ((await localEmail(docs)) !== 'ana@equipo.example') problems.push('la identidad de la carpeta no llega a sus proyectos');
-await settle();
-await settle();
-await shot('44-identidad');
 // Ajustes: conectores con su estado y poner al día a mano.
 await open('#/ajustes');
 if ((await evaluate(`document.querySelectorAll('.badge.ok').length`)) < 4) problems.push('ajustes: no se ven los conectores con credenciales y el disco');

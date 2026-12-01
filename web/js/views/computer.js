@@ -18,8 +18,7 @@ export async function computerPage(_params, view) {
     view.innerHTML = `
       <div class="intro">
         <div><h2>Este equipo</h2><p>Los proyectos git de este ordenador y a qué apunta cada uno. Se busca en: ${data.roots.map((r) => `<code>${esc(r)}</code>`).join(' ')}</p></div>
-        <div class="actions"><a class="button" href="#/equipo/identidad">Identidad por carpeta</a>
-        <button class="primary" id="scan" ${scanning ? 'disabled' : ''}>${scanning ? 'Buscando…' : data.status === 'idle' ? 'Buscar proyectos' : 'Buscar de nuevo'}</button></div>
+        <div class="actions"><button class="primary" id="scan" ${scanning ? 'disabled' : ''}>${scanning ? 'Buscando…' : data.status === 'idle' ? 'Buscar proyectos' : 'Buscar de nuevo'}</button></div>
       </div>
       ${
         scanning
@@ -117,7 +116,6 @@ function projectRow(p) {
         <div class="muted small path">${esc(p.path)}</div>
         <div class="remote-badges">${remotes || '<span class="muted small">Sin remotos</span>'}</div>
       </div>
-      ${p.userEmail ? `<span class="muted small" title="Identidad de git en esta carpeta">${esc(p.userEmail)}</span>` : ''}
       ${p.mirror ? '' : `<button class="small${p.suggestedMirror ? ' primary' : ''}" data-connect="${esc(p.path)}">Conectar a Minigit</button>`}
     </li>`;
 }

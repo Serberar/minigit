@@ -9,7 +9,6 @@ export async function projectPage({ query }, view) {
   const path = query.get('ruta') ?? '';
   const post = (action, extra = {}) => api('POST', `/api/local/project/${action}`, { path, ...extra });
   let s = await post('status');
-  let who = await api('POST', '/api/local/identity/project', { path });
   const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
   const paint = () => {
@@ -62,16 +61,6 @@ export async function projectPage({ query }, view) {
             ${s.behind ? `<ul class="history">${s.incoming.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><div class="actions spaced-top"><button class="primary" data-act="pull">Traer cambios</button></div>` : '<p class="muted">Al día con el remoto.</p>'}
           </div>
           <div class="card">
-            <h3>Identidad</h3>
-            <p class="small">Los commits de este proyecto salen como <strong>${esc(who.effective.name || '(sin nombre)')}</strong> &lt;${esc(who.effective.email || 'sin correo')}&gt;.</p>
-            <form id="identity-form">
-              <p class="muted small">${who.own.name || who.own.email ? 'Tiene una identidad propia.' : 'Usa la de su carpeta (<a href="#/equipo/identidad">por carpeta</a>) o tu firma de <a href="#/ajustes">Ajustes</a>.'} Deja un campo vacío para heredarlo.</p>
-              <label>Nombre propio <input name="name" maxlength="100" value="${esc(who.own.name)}"></label>
-              <label>Correo propio <input name="email" type="email" maxlength="200" value="${esc(who.own.email)}"></label>
-              <div class="modal-actions"><button type="submit">Guardar identidad</button></div>
-            </form>
-          </div>
-          <div class="card">
             <h3>Por subir <span class="muted small">${s.ahead}</span></h3>
             ${s.ahead ? `<ul class="history">${s.outgoing.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="muted">No hay commits sin subir.</p>'}
           </div>
@@ -110,15 +99,6 @@ export async function projectPage({ query }, view) {
     }
   };
   view.onsubmit = (e) => {
-    if (e.target.id === 'identity-form') {
-      e.preventDefault();
-      const body = Object.fromEntries(new FormData(e.target));
-      return void busy(e.target.querySelector('[type=submit]'), async () => {
-        who = await api('POST', '/api/local/identity/set-project', { path, ...body });
-        paint();
-        toast('Identidad del proyecto guardada');
-      });
-    }
     if (e.target.id !== 'publish-form') return;
     e.preventDefault();
     const message = String(new FormData(e.target).get('message') ?? '');
