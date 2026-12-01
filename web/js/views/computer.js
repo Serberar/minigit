@@ -62,6 +62,8 @@ export async function computerPage(_params, view) {
             if (view.isConnected) paint();
           }
         } catch (err) {
+          // Sin sesión no tiene sentido seguir: al volver a entrar, la página se pinta de nuevo.
+          if (err.status === 401) return;
           console.warn('Este equipo: no se pudo consultar la búsqueda; se reintenta.', err);
           await new Promise((r) => setTimeout(r, 1000));
         }

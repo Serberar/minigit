@@ -78,6 +78,19 @@ describe('actualizaciones de la app de escritorio', () => {
     await assert.rejects(desarrollo.install(), /no se puede actualizar sola/);
   });
 
+  it('si la instalación no llega a hacerse, se puede reintentar; y las descargas viejas se borran', async () => {
+    const installed: string[] = [];
+    const u = new Updater({ current: '0.2.0', latestUrl: 'https://x.example/releases/latest', downloadDir: path.join(tmp, 'reintento'), selfInstall: true, runInstaller: (f) => void installed.push(f), fetch: fake(release({ tag_name: 'v0.5.0' })), installTimeoutMs: 50 });
+    await u.check();
+    assert.equal((await u.install()).installing, true);
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(u.status().installing, false);
+    assert.match(u.status().error ?? '', /no llegó a instalarse/);
+    assert.equal(readdirSync(path.join(tmp, 'reintento')).length, 1);
+    await u.cleanup();
+    assert.deepEqual(readdirSync(path.join(tmp, 'reintento')), []);
+  });
+
   it('sin conexión lo dice, sin romper nada', async () => {
     const u = updater((async () => {
       throw new Error('getaddrinfo ENOTFOUND api.github.com');

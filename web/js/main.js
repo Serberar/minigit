@@ -62,18 +62,35 @@ async function showApp() {
 // El aviso de versión nueva, arriba de todo: con su botón Actualizar (si se puede) y sus novedades.
 function showUpdate(u) {
   const banner = $('#update-banner');
-  if (!u?.available) {
+  let later = null;
+  try {
+    later = sessionStorage.getItem('minigit.actualizacion.luego');
+  } catch {
+    // Sin almacenamiento: el aviso sale siempre.
+  }
+  if (!u?.available || (later === u.available && !u.installing)) {
     banner.hidden = true;
     return;
   }
   banner.hidden = false;
   banner.innerHTML = `<span><strong>Hay una versión nueva de Minigit: ${esc(u.available)}</strong> <span class="muted small">(tienes la ${esc(u.current)})</span></span>
     ${u.page ? `<button class="link-button" data-update="notes">Ver novedades</button>` : ''}
-    ${u.canInstall ? '<button class="primary small" data-update="install">Actualizar</button>' : u.page ? '<button class="small" data-update="notes">Descargar</button>' : ''}`;
+    ${u.canInstall ? '<button class="primary small" data-update="install">Actualizar</button>' : u.page ? '<button class="small" data-update="notes">Descargar</button>' : ''}
+    <button class="link-button" data-update="later">Más tarde</button>
+    ${u.error ? `<p class="note small">${esc(u.error)}</p>` : ''}`;
   banner.onclick = (e) => {
     const btn = e.target.closest('[data-update]');
     if (!btn) return;
     if (btn.dataset.update === 'notes') return void api('POST', '/api/desktop/open-link', { url: u.page }).catch((err) => toast(err.message, true));
+    if (btn.dataset.update === 'later') {
+      try {
+        sessionStorage.setItem('minigit.actualizacion.luego', u.available);
+      } catch {
+        // Sin almacenamiento: solo se oculta ahora.
+      }
+      banner.hidden = true;
+      return;
+    }
     void busy(btn, async () => {
       btn.textContent = 'Descargando…';
       await api('POST', '/api/desktop/update/install');
@@ -84,10 +101,13 @@ function showUpdate(u) {
 }
 
 // Cuando contesta la versión nueva, se recarga la página (si la nueva ya abrió su ventana, esta se puede cerrar).
+// Si a los 3 minutos sigue contestando la de antes, la instalación no se hizo: se dice y se puede reintentar.
 function waitForVersion(version) {
+  const until = Date.now() + 3 * 60_000;
   const poll = async () => {
     const info = await fetch('/api/info').then((r) => (r.ok ? r.json() : null), () => null);
     if (info?.version === version) return location.reload();
+    if (Date.now() > until && info) return showUpdate(await api('GET', '/api/desktop/update').catch(() => null));
     setTimeout(() => void poll(), 2000);
   };
   setTimeout(() => void poll(), 4000);

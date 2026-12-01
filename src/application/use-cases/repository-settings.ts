@@ -76,7 +76,16 @@ export class RepositorySettingsUseCase implements RepositorySettingsPort {
           const label = labelOf(t.platform);
           if (!api.canAutomate(t.platform)) return { platform: t.platform, label, result: 'failed' as const, detail: 'Sin token para usar la API de esta plataforma.' };
           try {
-            const s = await api.updateRepository(t.platform, t.remote, patch);
+            let own = patch;
+            if (patch.archived !== undefined) {
+              const current = await api.repositorySettings(t.platform, t.remote).catch(() => null);
+              if (current && current.archived === patch.archived) {
+                const { archived: _same, ...rest } = patch;
+                if (Object.keys(rest).length === 0) return { platform: t.platform, label, result: 'ok' as const, detail: patch.archived ? 'Ya estaba archivado.' : 'No estaba archivado.' };
+                own = rest;
+              }
+            }
+            const s = await api.updateRepository(t.platform, t.remote, own);
             if (s.remote && s.remote !== t.remote) renamed.set(t.platform, s.remote);
             return { platform: t.platform, label, result: 'ok' as const, detail: 'Cambiado.' };
           } catch (error) {
@@ -92,6 +101,8 @@ export class RepositorySettingsUseCase implements RepositorySettingsPort {
         });
         await catalog.save(mirror.withTargets(targets));
       }
+      // Archivado en todas sus plataformas: Minigit tampoco admite push (y al desarchivarlo, vuelve a admitirlos).
+      if (patch.archived !== undefined && results.every((r) => r.result === 'ok')) await repositories.setArchived(name, patch.archived);
       if (patch.defaultBranch !== undefined && results.some((r) => r.result === 'ok')) {
         await repositories.setDefaultBranch(name, branchName(patch.defaultBranch));
       }

@@ -79,6 +79,20 @@ describe('hook post-receive', () => {
     assert.equal(received.length, 2);
     received.length = 1;
 
+    // Archivado: rechaza los push diciendo cómo desarchivarlo; desarchivado, los vuelve a admitir.
+    await repos.setArchived(mirrorName('demo'), true);
+    await writeFile(path.join(work, 'c.txt'), 'c');
+    await runGit(['add', '.'], { cwd: work });
+    await runGit(['commit', '-q', '-m', 'c'], { cwd: work });
+    const archived = await runGit(['push', repos.pushUrl(mirrorName('demo')), 'main'], { cwd: work });
+    assert.notEqual(archived.code, 0);
+    assert.match(archived.stderr, /archivado.*Desarchívalo/);
+    assert.equal(received.length, 1, 'el aviso no llega');
+    await repos.setArchived(mirrorName('demo'), false);
+    const back = await runGit(['push', repos.pushUrl(mirrorName('demo')), 'main'], { cwd: work });
+    assert.equal(back.code, 0, back.stderr);
+    received.length = 1;
+
     // Con GIT_DIR heredado apuntando a otro repositorio, Minigit sigue trabajando en el suyo.
     const other = path.join(tmp, 'otro.git');
     await runGit(['init', '-q', '--bare', other]);

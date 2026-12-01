@@ -131,6 +131,11 @@ export class MemoryRepositories implements LocalRepositories {
   async setBusy(name: string, reason: string | null) {
     this.busy.push([name, reason]);
   }
+  readonly archived = new Set<string>();
+  async setArchived(name: string, archived: boolean) {
+    if (archived) this.archived.add(name);
+    else this.archived.delete(name);
+  }
   async isBusy(name: string) {
     return [...this.busy].reverse().find(([n]) => n === name)?.[1] != null;
   }
@@ -790,6 +795,7 @@ export function createTestApp() {
       api,
       clock,
       hidden: new MemoryHiddenRepositories(),
+      repositories,
       local: true,
     }),
     adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api }),

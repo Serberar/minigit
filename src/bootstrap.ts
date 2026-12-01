@@ -235,6 +235,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
       api: connectors,
       clock,
       hidden: new JsonHiddenRepositories(config.dataDir),
+      repositories,
       local: local,
     }),
     adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api: connectors }),

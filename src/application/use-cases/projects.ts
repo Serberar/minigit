@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { platformId } from '../../domain/platform.ts';
-import { plainText } from '../../domain/values.ts';
+import { mirrorName, plainText, type MirrorName } from '../../domain/values.ts';
 import type {
   ListAccounts,
   ListMirrors,
@@ -31,6 +31,8 @@ export interface ProjectsDeps {
   readonly api: PlatformApi;
   readonly clock: Clock;
   readonly hidden: HiddenRepositories;
+  // Para que un proyecto archivado en sus plataformas rechace los push también en Minigit.
+  readonly repositories: { setArchived(name: MirrorName, archived: boolean): Promise<void> };
   // Minigit funciona en este equipo (hay carpetas del disco que buscar y conectar).
   readonly local: boolean;
 }
@@ -98,6 +100,8 @@ export class ProjectsUseCase implements Projects {
 
     const byRemote = new Map(repositories.map((r) => [r.remote, r]));
     const mirrors = mirrorViews.map((m) => this.#mirror(m, byRemote, folders.byMirror)).sort((a, b) => a.name.localeCompare(b.name));
+    // Lo archivado (o desarchivado) fuera de Minigit, o antes de que existiera esto, se refleja aquí.
+    await Promise.all(mirrors.filter((m) => m.archived !== null).map((m) => this.#deps.repositories.setArchived(mirrorName(m.name), m.archived === true).catch(() => undefined)));
     const scanning = local ? (await this.#deps.localProjects.get().catch(() => null))?.status === 'scanning' : false;
     return { accounts, mirrors, repositories, local, scanning };
   }
@@ -119,7 +123,11 @@ export class ProjectsUseCase implements Projects {
     if (!connectors.accepts(platform, input.remote)) throw DomainError.validation(`Ese repositorio no es de ${connector.label}.`);
     if (!api.canAutomate(platform)) throw DomainError.validation(`Falta el token de ${connector.label}.`);
     try {
-      await api.updateRepository(platform, input.remote, patch);
+      // Lo que ya está como se pide no se toca (archivar lo archivado no es un error).
+      const current = await api.repositorySettings(platform, input.remote).catch(() => null);
+      const pending = Object.fromEntries(Object.entries(patch).filter(([k, v]) => !current || current[k as 'archived' | 'private'] !== v));
+      if (Object.keys(pending).length === 0) return { outcomes: [{ platform, label: connector.label, result: 'ok', detail: `${done}: ya lo estaba` }] };
+      await api.updateRepository(platform, input.remote, pending);
       return { outcomes: [{ platform, label: connector.label, result: 'ok', detail: done }] };
     } catch (error) {
       return { outcomes: [{ platform, label: connector.label, result: 'failed', detail: message(error) }] };

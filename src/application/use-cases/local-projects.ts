@@ -26,6 +26,11 @@ export interface LocalProjectsDeps {
 
 // Nombre de una carpeta nueva: sin separadores ni caracteres que Windows no admite.
 const FOLDER = /^[^\\/:*?"<>|\u0000-\u001f]{1,200}$/;
+// Nombres que Windows trata de forma especial (dispositivos), o que git confundiría con su propia carpeta.
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9]|\.git)(\..*)?$/i;
+// Un nombre de carpeta nueva que se crea tal cual: sin separadores, sin . ni .., sin espacio ni punto al final
+// (Windows los quita sin avisar) y sin nombres reservados.
+const validFolder = (name: string) => FOLDER.test(name) && name !== '.' && name !== '..' && !/[. ]$/.test(name) && !RESERVED.test(name);
 const normalize = (p: string) => p.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 // Una ruta completa de carpeta (Windows o Unix), sin caracteres de control.
 const ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|\/)[^\u0000-\u001f]{0,1000}$/;
@@ -86,7 +91,7 @@ export class LocalProjectsUseCase implements LocalProjects {
     const mirror = await this.#deps.catalog.get(mirrorName(input.mirror));
     if (!mirror) throw DomainError.notFound(`No existe el espejo ${input.mirror}.`);
     const folder = input.folder.trim() || mirror.name;
-    if (!FOLDER.test(folder) || folder === '.' || folder === '..') throw DomainError.validation(`Nombre de carpeta no válido: "${input.folder}".`);
+    if (!validFolder(folder)) throw DomainError.validation(`Nombre de carpeta no válido: "${input.folder}".`);
     let dest: string;
     try {
       dest = await this.#deps.workspace.clone(this.#deps.repositories.pushUrl(mirror.name), input.parent.trim(), folder);
@@ -340,7 +345,7 @@ export class LocalProjectsUseCase implements LocalProjects {
     if (!this.#deps.connectors.list().some((c) => c.id === platform)) throw DomainError.notFound(`No hay una cuenta ${platform}.`);
     if (!this.#deps.connectors.accepts(platform, remote)) throw DomainError.validation('Ese repositorio no es de esa cuenta.');
     const folder = (input.name ?? '').trim() || (remote.split(/[\\/]/).filter(Boolean).pop() ?? '').replace(/\.git$/i, '');
-    if (!FOLDER.test(folder) || folder === '.' || folder === '..') throw DomainError.validation(`Nombre de carpeta no válido: "${folder}".`);
+    if (!validFolder(folder)) throw DomainError.validation(`Nombre de carpeta no válido: "${folder}".`);
     let dest: string;
     try {
       dest = await this.#deps.workspace.clone(remote, parent, folder, this.#deps.auth.authHeader(platform, remote));

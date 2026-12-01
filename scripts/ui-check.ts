@@ -70,8 +70,12 @@ const apiFor = (platform: string) => ({
   },
   removeCollaborator: async (_remote: string, login: string) => void people.get(platform)?.delete(login),
   cancelInvitation: async () => undefined,
-  repositorySettings: async (remote: string) =>
-    settingsStore.get(remote) ?? { name: path.basename(remote, '.git'), fullName: `ana/${path.basename(remote, '.git')}`, private: true, description: 'Proyecto de ejemplo', archived: false, defaultBranch: 'main', webUrl: `https://${platform}.example/ana/${path.basename(remote, '.git')}`, remote },
+  // Lo mismo que dice el listado (privado y archivado), si no se ha cambiado antes.
+  repositorySettings: async (remote: string) => {
+    if (settingsStore.has(remote)) return settingsStore.get(remote);
+    const listed = (await apiFor(platform).listRepositories()).find((r: { remote: string }) => r.remote === remote);
+    return { name: path.basename(remote, '.git'), fullName: `ana/${path.basename(remote, '.git')}`, private: listed?.private ?? true, description: 'Proyecto de ejemplo', archived: listed?.archived ?? false, defaultBranch: 'main', webUrl: `https://${platform}.example/ana/${path.basename(remote, '.git')}`, remote };
+  },
   updateRepository: async (remote: string, patch: Record<string, unknown>) => {
     const next = { ...(await apiFor(platform).repositorySettings(remote)), ...patch };
     settingsStore.set(remote, next);
@@ -722,6 +726,8 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   if (await evaluate(`document.querySelector('#check-update').hidden`)) problems.push('escritorio: no se ve "Buscar actualizaciones"');
   if (!(await evaluate(`!document.querySelector('#update-banner').hidden && !!document.querySelector('#update-banner [data-update="install"]') && document.querySelector('#update-banner').textContent.includes('0.3.0')`))) problems.push('escritorio: con una versión nueva no sale el aviso con "Actualizar"');
   await shot('50b-escritorio-version-nueva');
+  await evaluate(`document.querySelector('#update-banner [data-update="later"]').click()`);
+  if (!(await evaluate(`document.querySelector('#update-banner').hidden`))) problems.push('escritorio: "Más tarde" no quita el aviso');
   if (!(await evaluate(`document.body.textContent.includes('Todavía no has conectado ninguna cuenta')`))) problems.push('escritorio: sin cuentas no dice que no hay ninguna');
   if (await evaluate(`document.querySelectorAll('.card.account').length`)) problems.push('escritorio: sin cuentas no debería haber tarjetas');
   // Añadir cuenta → GitLab: la ventana explica cómo crear el token y su página.

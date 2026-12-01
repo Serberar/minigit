@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 // Actualizaciones de la app de escritorio desde las releases del proyecto (la dirección de la última está en
@@ -41,6 +41,8 @@ export interface UpdaterOptions {
   readonly latestUrl: string;
   readonly fetch?: typeof fetch;
   readonly now?: () => Date;
+  // Si tras lanzar el instalador esta app sigue en marcha pasado este tiempo, la instalación no se hizo.
+  readonly installTimeoutMs?: number;
 }
 
 // "v1.2.3" → [1, 2, 3]; lo que no son números se ignora.
@@ -117,11 +119,23 @@ export class Updater {
     try {
       const exe = await this.#download(available.asset, available.version);
       this.#o.runInstaller(exe);
+      // El instalador cierra esta app: si sigue aquí al rato, no se hizo (lo bloqueó el antivirus, se canceló...).
+      setTimeout(() => {
+        if (!this.#installing) return;
+        this.#installing = false;
+        this.#error = 'La versión nueva se descargó pero no llegó a instalarse. Vuelve a intentarlo.';
+      }, this.#o.installTimeoutMs ?? 3 * 60_000).unref?.();
     } catch (error) {
       this.#installing = false;
       throw error;
     }
     return this.status();
+  }
+
+  // Borra lo descargado en otras actualizaciones: si esta app está en marcha, ya no hace falta.
+  async cleanup(): Promise<void> {
+    const files = await readdir(this.#o.downloadDir).catch(() => [] as string[]);
+    await Promise.all(files.filter((f) => /^Minigit-.*\.exe(\.parcial)?$/i.test(f)).map((f) => rm(path.join(this.#o.downloadDir, f), { force: true }).catch(() => undefined)));
   }
 
   async #download(asset: Asset, version: string): Promise<string> {
@@ -145,7 +159,8 @@ export class Updater {
       await rename(partial, target);
       return target;
     } catch (error) {
-      out.destroy();
+      // En Windows no se puede borrar un archivo abierto: primero se cierra del todo.
+      if (!out.closed) await new Promise<void>((r) => out.destroy().once('close', () => r()));
       await rm(partial, { force: true }).catch(() => undefined);
       throw error;
     }

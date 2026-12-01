@@ -57,7 +57,7 @@ export async function api(method, url, body) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !url.startsWith('/api/session')) {
     onUnauthorized();
-    throw new Error('Inicia sesión con el token de acceso.');
+    throw Object.assign(new Error('Inicia sesión con el token de acceso.'), { status: 401 });
   }
   if (!res.ok) throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status });
   return data;

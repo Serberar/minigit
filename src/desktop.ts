@@ -359,6 +359,7 @@ async function main(): Promise<void> {
     selfInstall: SEA && process.platform === 'win32',
     runInstaller: (exe) => spawn(exe, ['--install'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(),
   });
+  void updater.cleanup();
   instance = createMinigit({
     config,
     secrets,

@@ -106,6 +106,26 @@ describe('inicio: tus proyectos', () => {
     assert.deepEqual(m.outcomes.map((o) => o.result), ['ok', 'ok']);
   });
 
+  it('un proyecto archivado en todas sus plataformas deja de admitir push en Minigit; desarchivado, los vuelve a admitir', async () => {
+    await t.app.registerMirror.execute({ name: 'viejo', targets: [{ platform: 'uno', remote: 'https://uno.example/u/viejo.git' }, { platform: 'dos', remote: 'https://dos.example/u/viejo.git' }] });
+    t.api.repositories['uno'] = [repo('uno', 'u/viejo', { archived: true })];
+    t.api.repositories['dos'] = [repo('dos', 'u/viejo', { archived: true })];
+    await list(true);
+    assert.ok(t.repositories.archived.has('viejo'));
+    t.api.repositories['dos'] = [repo('dos', 'u/viejo', { archived: false })];
+    await list(true);
+    assert.ok(!t.repositories.archived.has('viejo'), 'solo archivado del todo');
+  });
+
+  it('archivar lo que ya está archivado no es un error ni se vuelve a pedir', async () => {
+    const remote = 'https://uno.example/yo/a.git';
+    await t.app.projects.change({ platform: 'uno', remote, archived: true });
+    const before = t.api.calls.filter((c) => c.startsWith('update:')).length;
+    const again = await t.app.projects.change({ platform: 'uno', remote, archived: true });
+    assert.deepEqual(again.outcomes.map((o) => [o.result, o.detail]), [['ok', 'Archivado: ya lo estaba']]);
+    assert.equal(t.api.calls.filter((c) => c.startsWith('update:')).length, before, 'no se pide otra vez');
+  });
+
   it('lo hace privado o público, y sin nada que cambiar es un error', async () => {
     const r = await t.app.projects.change({ platform: 'uno', remote: 'https://uno.example/yo/a.git', private: false });
     assert.deepEqual(r.outcomes.map((o) => [o.result, o.detail]), [['ok', 'Público']]);

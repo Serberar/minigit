@@ -51,6 +51,8 @@ export interface LocalRepositories {
   // Mientras está ocupado (reason no es null), el repositorio rechaza los push explicando el motivo.
   setBusy(name: MirrorName, reason: string | null): Promise<void>;
   isBusy(name: MirrorName): Promise<boolean>;
+  // Un proyecto archivado rechaza los push con un mensaje que dice cómo desarchivarlo.
+  setArchived(name: MirrorName, archived: boolean): Promise<void>;
   // Cambia el nombre del repositorio local (después hay que volver a prepararlo con provision).
   rename(from: MirrorName, to: MirrorName): Promise<void>;
   // Borra el repositorio local.

@@ -19,11 +19,17 @@ export interface BareRepositoryProvisionerOptions {
 }
 
 const BUSY_FILE = 'minigit-busy';
+// Mientras existe, el proyecto está archivado: no admite push (las plataformas tampoco los aceptarían).
+const ARCHIVED_FILE = 'minigit-archivado';
 
 // Rechaza cualquier push mientras el repositorio está ocupado (por ejemplo, durante la primera migración).
 const PRE_RECEIVE = [
   '#!/bin/sh',
-  '# Generado por Minigit: rechaza los push mientras el repositorio está ocupado.',
+  '# Generado por Minigit: rechaza los push mientras el repositorio está ocupado o si el proyecto está archivado.',
+  `if [ -f "\${GIT_DIR:-.}/${ARCHIVED_FILE}" ]; then`,
+  "  printf 'Minigit: este proyecto está archivado, así que no admite cambios. Desarchívalo en Minigit (Inicio) y vuelve a hacer push.\\n'",
+  '  exit 1',
+  'fi',
   `if [ -f "\${GIT_DIR:-.}/${BUSY_FILE}" ]; then`,
   `  printf 'Minigit: %s\\n' "$(cat "\${GIT_DIR:-.}/${BUSY_FILE}")"`,
   '  exit 1',
@@ -154,6 +160,15 @@ export class BareRepositoryProvisioner implements LocalRepositories {
     const marker = path.join(bareRepositoryPath(this.#reposDir, name), BUSY_FILE);
     if (reason === null) await rm(marker, { force: true });
     else await writeFile(marker, `${reason.replace(/[\r\n]+/g, ' ')}\n`, 'utf8');
+  }
+
+  async setArchived(name: MirrorName, archived: boolean): Promise<void> {
+    const dir = bareRepositoryPath(this.#reposDir, name);
+    if (!existsSync(dir)) return;
+    const marker = path.join(dir, ARCHIVED_FILE);
+    if (archived === existsSync(marker)) return;
+    if (archived) await writeFile(marker, 'archivado\n', 'utf8');
+    else await rm(marker, { force: true });
   }
 
   async isBusy(name: MirrorName): Promise<boolean> {
