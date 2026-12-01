@@ -12,11 +12,10 @@
 //
 // Como Minigit.exe (scripts/build-exe.ts) funciona igual. Con doble clic se vuelve a lanzar sin ventana de
 // consola; --install copia el .exe a %LOCALAPPDATA%ProgramsMinigit y lo usa desde ahí.
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { isSea } from 'node:sea';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMinigit, type MinigitInstance } from './bootstrap.ts';
@@ -31,20 +30,15 @@ import {
   installedExePath,
   openAppWindow,
   openExternal,
-  pngToIco,
   readRunning,
-  startMenuShortcut,
   systemAutostart,
-  windowsLauncher,
-  windowsDesktopFolder,
-  windowsLauncherFile,
-  windowsShortcut,
   writeRunning,
 } from './infrastructure/config/desktop.ts';
 import { fileLogWriter } from './infrastructure/config/log-file.ts';
 import { createLogger, type Logger } from './infrastructure/config/logger.ts';
 import { loadSecrets } from './infrastructure/config/secrets.ts';
 import { checkTools } from './infrastructure/config/tools.ts';
+import { desktopInstaller } from './infrastructure/config/desktop-install.ts';
 import { Updater } from './infrastructure/config/updater.ts';
 import { startTray, type Tray } from './infrastructure/in/tray/tray.ts';
 import type { ConnectorRegistry } from './infrastructure/out/connectors/connector-registry.ts';
@@ -156,122 +150,21 @@ async function askToOpen(port: number): Promise<void> {
   if (!res.ok) throw new Error(`la app en marcha no abrió la ventana (${res.status}).`);
 }
 
-async function writeLauncher(): Promise<void> {
-  if (process.platform === 'win32') await writeFile(launcher, windowsLauncherFile(windowsLauncher(appCommand(), dataDir)));
-}
-
-const WSCRIPT = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'wscript.exe');
-const ICON = path.join(dataDir, 'minigit.ico');
-
-// El icono de los accesos directos (lo dibuja el mismo script que el de la bandeja).
-async function writeIcon(): Promise<void> {
-  const png = path.join(tmpdir(), `minigit-icono-${process.pid}.png`);
-  await new Promise<void>((resolve, reject) =>
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', TRAY_SCRIPT, '-ExportIcon', png], { windowsHide: true, timeout: 30_000 }, (error, _o, stderr) =>
-      error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(),
-    ),
-  );
-  await writeFile(ICON, pngToIco(await readFile(png)));
-  await rm(png, { force: true });
-}
-
-// Acceso directo en el escritorio: abre Minigit (o su ventana, si ya está en marcha), sin consola.
-async function desktopShortcut(): Promise<string> {
-  if (process.platform !== 'win32') throw new Error('el acceso directo en el escritorio solo se crea en Windows.');
-  await mkdir(dataDir, { recursive: true });
-  await writeLauncher();
-  await writeIcon().catch(() => undefined);
-  const file = path.join(await windowsDesktopFolder(), 'Minigit.lnk');
-  await windowsShortcut({ file, target: WSCRIPT, args: `"${launcher}"`, icon: ICON, workdir: dataDir });
-  return file;
-}
-
-// Con el .exe: se copia a su carpeta de programas (si no se está ejecutando ya desde ahí). Si la app instalada
-// está en marcha, se para antes (si no, no se podría sustituir el archivo): así instalar también actualiza.
-async function installExe(): Promise<void> {
-  const target = installedExePath();
-  if (path.resolve(process.execPath).toLowerCase() === path.resolve(target).toLowerCase()) return;
-  const port = await alreadyRunning();
-  if (port) {
-    await fetch(`http://127.0.0.1:${port}/api/desktop/quit`, { method: 'POST', headers: { Authorization: `Bearer ${await readToken()}`, Origin: `http://127.0.0.1:${port}` } }).catch(() => undefined);
-    for (let i = 0; i < 40 && (await alreadyRunning()); i++) await new Promise((r) => setTimeout(r, 500));
-  }
-  await mkdir(path.dirname(target), { recursive: true });
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await copyFile(process.execPath, target);
-      break;
-    } catch (error) {
-      if (attempt >= 20 || !['EBUSY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw new Error(`No se pudo copiar Minigit.exe a ${target}: ${(error as Error).message}`);
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  }
-  console.log(`Minigit.exe instalado en ${target}`);
-}
-
-// Cada paso por separado: si uno falla (por ejemplo, el icono), los demás se hacen igual y se dice cuál falló.
-async function install(): Promise<void> {
-  await mkdir(dataDir, { recursive: true });
-  if (SEA && process.platform === 'win32') await installExe();
-  const problems: string[] = [];
-  const step = async (what: string, work: () => Promise<unknown>) => {
-    try {
-      await work();
-    } catch (error) {
-      problems.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  };
-  await writeLauncher();
-  if (process.platform === 'win32') {
-    await step('icono', writeIcon);
-    await step('acceso directo en el menú Inicio', async () => {
-      await windowsShortcut({ file: startMenuShortcut(), target: WSCRIPT, args: `"${launcher}"`, icon: ICON, workdir: dataDir });
-      console.log(`Acceso directo en el menú Inicio: ${startMenuShortcut()}`);
-    });
-    await step('acceso directo en el escritorio', async () => console.log(`Acceso directo en el escritorio: ${await desktopShortcut()}`));
-    // Windows guarda los iconos en caché: sin esto, un acceso directo rehecho puede seguir con el icono de antes.
-    await new Promise((r) => execFile(path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'ie4uinit.exe'), ['-show'], { windowsHide: true, timeout: 20_000 }, r));
-  }
-  await step('arranque al iniciar sesión', () => systemAutostart(startArgv()).enable());
-  for (const p of problems) console.error(`No se pudo crear ${p}`);
-  console.log(problems.length ? 'Instalado con avisos (arriba).' : 'Instalado: Minigit arrancará al iniciar sesión. Ábrelo desde el menú Inicio (o con "npm run desktop").');
-}
-
-async function uninstall(): Promise<void> {
-  await systemAutostart(startArgv()).disable();
-  if (process.platform === 'win32') {
-    await rm(startMenuShortcut(), { force: true });
-    const desktop = await windowsDesktopFolder().catch(() => null);
-    if (desktop) await rm(path.join(desktop, 'Minigit.lnk'), { force: true });
-  }
-  await rm(launcher, { force: true });
-  const port = await alreadyRunning();
-  if (port) {
-    await fetch(`http://127.0.0.1:${port}/api/desktop/quit`, { method: 'POST', headers: { Authorization: `Bearer ${await readToken()}`, Origin: `http://127.0.0.1:${port}` } }).catch(() => undefined);
-  }
-  console.log(`Quitado. Tus datos siguen en ${dataDir} (bórrala si ya no los quieres).`);
-}
-
-// Abre la app sin ventana de consola, por el mismo lanzador que el arranque al iniciar sesión.
-async function relaunchHidden(): Promise<void> {
-  await mkdir(dataDir, { recursive: true });
-  await writeLauncher();
-  spawn(WSCRIPT, [launcher, ...(background ? ['--background'] : [])], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-}
+const installer = desktopInstaller({ dataDir, launcher, sea: SEA, trayScript: TRAY_SCRIPT, appCommand, startArgv, alreadyRunning, readToken });
 
 async function main(): Promise<void> {
   if (args.has('--version')) return void console.log(VERSION);
   // El .exe abierto con doble clic tiene una consola a la vista: se vuelve a lanzar sin ella.
-  if (SEA && process.platform === 'win32' && !hidden && !ACTIONS.some((a) => args.has(a))) return relaunchHidden();
-  if (args.has('--uninstall')) return uninstall();
+  if (SEA && process.platform === 'win32' && !hidden && !ACTIONS.some((a) => args.has(a))) return installer.relaunch(background);
+  if (args.has('--uninstall')) return installer.uninstall();
   if (args.has('--shortcut') && !args.has('--install')) {
-    console.log(`Acceso directo en el escritorio: ${await desktopShortcut()}`);
+    console.log(`Acceso directo en el escritorio: ${await installer.desktopShortcut()}`);
     return;
   }
   if (args.has('--install')) {
-    await install();
+    await installer.install();
     // Con el .exe, la app que queda en marcha es la instalada.
-    if (SEA && process.platform === 'win32') return relaunchHidden();
+    if (SEA && process.platform === 'win32') return installer.relaunch(background);
   }
 
   // Solo una app por carpeta de datos: si ya hay una, se le pide que abra su ventana.
@@ -371,7 +264,7 @@ async function main(): Promise<void> {
     desktop: {
       autostart: () => autostart.enabled(),
       setAutostart: async (enabled) => {
-        if (enabled) await writeLauncher();
+        if (enabled) await installer.writeLauncher();
         await (enabled ? autostart.enable() : autostart.disable());
       },
       openWindow,
@@ -394,7 +287,7 @@ async function main(): Promise<void> {
   // Si está activado el arranque al iniciar sesión, se rehace con las rutas de ahora (Node o el proyecto
   // pueden haberse movido o actualizado desde que se instaló).
   if (await autostart.enabled().catch(() => false)) {
-    await writeLauncher().catch(() => undefined);
+    await installer.writeLauncher().catch(() => undefined);
     await autostart.enable().catch((error) => logger.warn('No se pudo actualizar el arranque al iniciar sesión', { event: 'autostart', error }));
   }
 
