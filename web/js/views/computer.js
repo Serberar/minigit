@@ -43,6 +43,8 @@ export async function computerPage(_params, view) {
       }`;
   };
   const poll = async () => {
+    // Ya no está a la vista: deja de preguntar.
+    if (!view.isConnected) return;
     data = await api('GET', '/api/local/projects');
     paint();
     if (data.status === 'scanning') timer = setTimeout(() => void poll().catch(() => undefined), 1000);

@@ -41,6 +41,8 @@ export async function panelPage(_params, view) {
   };
   // Se actualiza solo mientras está a la vista (y no con una ventana abierta).
   const timer = setInterval(() => {
+    // Si ya no está a la vista (se fue a otra página), no vuelve a pintarse nunca.
+    if (!view.isConnected) return clearInterval(timer);
     if (!document.hidden && !document.querySelector('#modal').open) void paint().catch(() => undefined);
   }, REFRESH_MS);
   return () => clearInterval(timer);

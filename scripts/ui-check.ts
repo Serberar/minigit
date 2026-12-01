@@ -296,6 +296,40 @@ for (const [name, hash] of pages) {
   await open(hash);
   await shot(name);
 }
+// Carrera al navegar: el Panel tarda en cargar (su petición se retiene 1,5 s) y mientras tanto se va a Cuentas.
+// El Panel no debe pintarse encima de Cuentas al terminar, ni dejar su refresco automático en marcha.
+{
+  await evaluate(`(() => {
+    window.__intervals = new Set();
+    const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
+    window.setInterval = (...a) => { const id = set(...a); window.__intervals.add(id); return id; };
+    window.clearInterval = (id) => { window.__intervals.delete(id); return clear(id); };
+  })()`);
+  await open('#/ajustes');
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/overview*' }] });
+  const held = new Promise<string>((resolve) => {
+    const onMessage = (event: MessageEvent) => {
+      const msg = JSON.parse(String(event.data));
+      if (msg.method !== 'Fetch.requestPaused') return;
+      ws.removeEventListener('message', onMessage);
+      resolve(msg.params.requestId);
+    };
+    ws.addEventListener('message', onMessage);
+  });
+  await evaluate(`location.hash = '#/'`);
+  const requestId = await held;
+  await evaluate(`location.hash = '#/cuentas'`);
+  await sleep(1500);
+  await send('Fetch.continueRequest', { requestId });
+  await send('Fetch.disable');
+  await sleep(1500);
+  const title = await evaluate(`document.querySelector('#view h2')?.textContent`);
+  if (title !== 'Cuentas') problems.push(`carrera al navegar: el Panel se pintó encima de Cuentas ("${title}")`);
+  const active = await evaluate(`window.__intervals.size`);
+  if (active !== 0) problems.push(`carrera al navegar: quedan ${active} refrescos automáticos en marcha`);
+  await evaluate(`location.reload()`);
+  await settle();
+}
 // El README: el enlace relativo lleva al archivo, y su HTML se muestra como texto.
 await open('#/espejos/web-principal/codigo');
 const guide = await evaluate(`document.querySelector('.markdown a[href*="guia"]')?.getAttribute('href')`);
