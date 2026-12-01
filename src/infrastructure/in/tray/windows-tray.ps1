@@ -12,26 +12,33 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-# El icono: un cuadrado redondeado azul con una M blanca, dibujado aquí (sin archivos aparte).
+# El icono: el mismo logotipo que web/favicon.svg (tres nodos unidos, sobre un cuadrado redondeado azul),
+# dibujado aquí a cualquier tamaño. Las medidas son las del SVG (32 x 32) escaladas.
 function New-MinigitBitmap([int]$size) {
   $bmp = New-Object System.Drawing.Bitmap $size, $size
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-  $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-  $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $d = [int]($size / 2)
-  $max = $size - 1
-  $path.AddArc(0, 0, $d, $d, 180, 90)
-  $path.AddArc($max - $d, 0, $d, $d, 270, 90)
-  $path.AddArc($max - $d, $max - $d, $d, $d, 0, 90)
-  $path.AddArc(0, $max - $d, $d, $d, 90, 90)
-  $path.CloseFigure()
-  $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 59, 91, 134))), $path)
-  $font = New-Object System.Drawing.Font 'Segoe UI', ([single]($size * 0.5)), ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
-  $format = New-Object System.Drawing.StringFormat
-  $format.Alignment = [System.Drawing.StringAlignment]::Center
-  $format.LineAlignment = [System.Drawing.StringAlignment]::Center
-  $g.DrawString('M', $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, ([single]($size * 0.03)), $size, $size), $format)
+  $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $g.ScaleTransform([single]($size / 32), [single]($size / 32))
+  # Fondo: rect width=32 height=32 rx=8 fill=#3a5a84
+  $bg = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $bg.AddArc(0, 0, 16, 16, 180, 90)
+  $bg.AddArc(16, 0, 16, 16, 270, 90)
+  $bg.AddArc(16, 16, 16, 16, 0, 90)
+  $bg.AddArc(0, 16, 16, 16, 90, 90)
+  $bg.CloseFigure()
+  $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 58, 90, 132))), $bg)
+  # Nodos: circle r=3.2 en (10,10), (22,10) y (16,23).
+  $white = [System.Drawing.Brushes]::White
+  foreach ($c in @(@(10, 10), @(22, 10), @(16, 23))) { $g.FillEllipse($white, [single]($c[0] - 3.2), [single]($c[1] - 3.2), [single]6.4, [single]6.4) }
+  # Unión: M10 13 v2.5 a4 4 0 0 0 4 4 h4 a4 4 0 0 0 4-4 V13, trazo blanco de 2.
+  $line = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $line.AddLine([single]10, [single]13, [single]10, [single]15.5)
+  $line.AddArc([single]10, [single]11.5, [single]8, [single]8, 180, -90)
+  $line.AddLine([single]14, [single]19.5, [single]18, [single]19.5)
+  $line.AddArc([single]14, [single]11.5, [single]8, [single]8, 90, -90)
+  $line.AddLine([single]22, [single]15.5, [single]22, [single]13)
+  $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::White), 2), $line)
   $g.Dispose()
   return $bmp
 }

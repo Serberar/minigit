@@ -226,6 +226,8 @@ async function install(): Promise<void> {
       console.log(`Acceso directo en el menú Inicio: ${startMenuShortcut()}`);
     });
     await step('acceso directo en el escritorio', async () => console.log(`Acceso directo en el escritorio: ${await desktopShortcut()}`));
+    // Windows guarda los iconos en caché: sin esto, un acceso directo rehecho puede seguir con el icono de antes.
+    await new Promise((r) => execFile(path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'ie4uinit.exe'), ['-show'], { windowsHide: true, timeout: 20_000 }, r));
   }
   await step('arranque al iniciar sesión', () => systemAutostart(startArgv()).enable());
   for (const p of problems) console.error(`No se pudo crear ${p}`);
