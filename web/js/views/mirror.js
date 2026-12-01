@@ -43,7 +43,7 @@ export async function mirrorPage({ name, tab = 'ramas', arg, query = new URLSear
   const m = await api('GET', mirrorPath(name));
   const outdated = m.branches.some((b) => b.outdated);
   view.innerHTML = `
-    <nav class="crumbs" aria-label="Ruta"><a href="#/espejos">Espejos</a> <span aria-hidden="true">/</span> <span>${esc(m.name)}</span></nav>
+    <nav class="crumbs" aria-label="Ruta"><a href="#/">Inicio</a> <span aria-hidden="true">/</span> <span>${esc(m.name)}</span></nav>
     <div class="repo-head">
       <div>
         <h2>${esc(m.name)} ${badge(overallStatus(m))}</h2>
@@ -58,7 +58,7 @@ export async function mirrorPage({ name, tab = 'ramas', arg, query = new URLSear
     <div class="tabs" role="tablist">
       ${TABS.map((t) => `<a role="tab" href="#/espejos/${encodeURIComponent(m.name)}/${t.id}" class="tab${t === active ? ' active' : ''}" aria-selected="${t === active}">${t.label}</a>`).join('')}
     </div>
-    <div id="tab-body" role="tabpanel"></div>`;
+    <div id="tab-body" role="tabpanel"><p class="muted loading">Cargando…</p></div>`;
 
   const reload = () => mirrorPage({ name: m.name, tab: active.id, arg, query }, view);
   view.onclick = (e) => {
@@ -395,7 +395,7 @@ const actions = {
         onSubmit: async (data) => {
           const r = await api('DELETE', mirrorPath(m.name), { confirm: data.get('confirm') });
           toast(failures(r) || `Espejo ${r.deleted} borrado`);
-          go('/espejos');
+          go('/');
         },
       },
     );

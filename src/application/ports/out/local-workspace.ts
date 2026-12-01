@@ -39,6 +39,22 @@ export interface ProjectStatus {
   readonly offline: boolean;
 }
 
+// Qué pasaría al conectar una carpeta a Minigit.
+export interface FolderPreview {
+  readonly exists: boolean;
+  // Es la carpeta principal de un proyecto git.
+  readonly isRepo: boolean;
+  // Está dentro de otro proyecto git (su carpeta principal), o null.
+  readonly insideRepo: string | null;
+  // Sin git: archivos que se guardarían en el primer commit (sin los que ignore su .gitignore). Con git: cambios sin guardar.
+  readonly files: number;
+  readonly sample: readonly string[];
+  // Cosas a revisar antes: node_modules sin .gitignore, archivos que suelen llevar contraseñas...
+  readonly warnings: readonly string[];
+  readonly branch: string | null;
+  readonly remotes: readonly { readonly name: string; readonly url: string }[];
+}
+
 export interface LocalWorkspace {
   // Carpetas donde se busca por defecto (los discos, o la carpeta del usuario).
   defaultRoots(): readonly string[];
@@ -65,4 +81,14 @@ export interface LocalWorkspace {
   pull(dir: string): Promise<void>;
   // Guarda los cambios en un commit (si hay) y los sube; si alguien subió antes, trae lo suyo y reintenta.
   commitAndPush(dir: string, message: string): Promise<void>;
+  // La ventana del sistema para elegir una carpeta: la ruta elegida, o null si se cancela. Lanza un error si este
+  // sistema no tiene esa ventana (entonces la ruta se escribe a mano).
+  pickFolder(title: string): Promise<string | null>;
+  // Abre la carpeta en el explorador de archivos.
+  openFolder(dir: string): Promise<void>;
+  previewFolder(dir: string): Promise<FolderPreview>;
+  // Prepara una carpeta sin git: git init (rama main) y un primer commit con todo lo que no ignore su .gitignore.
+  initWithCommit(dir: string, message: string): Promise<void>;
+  // Sube todas las ramas y etiquetas a ese remoto; la rama actual queda siguiéndolo.
+  pushAll(dir: string, remote: string): Promise<void>;
 }

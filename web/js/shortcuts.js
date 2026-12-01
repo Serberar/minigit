@@ -5,21 +5,20 @@ import { toggleTheme } from './theme.js';
 
 export const SHORTCUTS = [
   ['/', 'Buscar'],
-  ['g p', 'Ir al Panel'],
-  ['g e', 'Ir a Espejos'],
+  ['g i', 'Ir a Inicio (tus proyectos)'],
   ['g c', 'Ir a Cuentas'],
   ['g q', 'Ir a Este equipo'],
   ['g v', 'Ir a Actividad'],
   ['g a', 'Ir a Ajustes'],
-  ['n', 'Nuevo espejo'],
+  ['n', 'Nuevo proyecto'],
   ['r', 'Actualizar la página'],
   ['t', 'Cambiar entre tema claro y oscuro'],
   ['Esc', 'Cerrar la ventana abierta'],
 ];
 
-const GO = { p: '/', e: '/espejos', c: '/cuentas', q: '/equipo', v: '/actividad', a: '/ajustes' };
+const GO = { i: '/', c: '/cuentas', q: '/equipo', v: '/actividad', a: '/ajustes' };
 
-export function installShortcuts({ newMirror }) {
+export function installShortcuts() {
   let pendingG = 0;
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') return closeModal();
@@ -45,7 +44,7 @@ export function installShortcuts({ newMirror }) {
       }
       case 'n':
         e.preventDefault();
-        return void newMirror();
+        return go('/?nuevo=1');
       case 'r':
         e.preventDefault();
         return void render();

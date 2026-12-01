@@ -38,9 +38,16 @@ Regla de resolución: ninguna plataforma gana. Minigit guarda por rama el **comm
 
 ## Interfaz
 
-La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel, Espejos, Cuentas, Este equipo (solo en local), Actividad y Ajustes, y cada espejo su página con pestañas (Ramas, Código, Commits, Etiquetas, Issues, Pull requests, Personas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
+La interfaz web (la misma en local y en Render) tiene un menú lateral con Inicio, Cuentas, Este equipo (solo en local), Actividad y Ajustes, y cada proyecto su página con pestañas (Ramas, Código, Commits, Etiquetas, Issues, Pull requests, Personas y Configuración). Cada página tiene su dirección (`#/espejos/<nombre>/configuracion`): se puede recargar, guardar en marcadores y volver atrás.
 
-- **Panel:** cuántas ramas hay sincronizadas, pendientes, en divergencia o sin replicar; lo que necesita atención con su acción a mano (reintentar, resolver, replicar); los últimos movimientos de todos los espejos y la última puesta al día. Se actualiza solo cada 30 segundos.
+- **Inicio — tus proyectos:** todo en una pantalla, por pestañas, sin entrar en la web de ningún servicio.
+  - **Minigit:** los proyectos que lleva Minigit, con cómo están en cada servicio (al día, falta el último cambio, cambios distintos o vacío), su carpeta en este ordenador y lo que te toca hacer (*Reintentar ahora*, *Elegir cuál vale*).
+  - **Una pestaña por cada cuenta conectada** (por ejemplo `GitHub · Serberar`), con los repositorios que aún solo están allí: márcalos (o todos) y *Pasar a Minigit*, uno o muchos a la vez en segundo plano. Si hay uno con el mismo nombre en otra cuenta, lo avisa y lo reutiliza.
+  - **Compartidos contigo:** los de organizaciones o de otras personas a los que tienes acceso, para trabajar con ellos igual; los que no uses se pueden *Ocultar*.
+  - **Archivar y desarchivar** desde la app (un proyecto de Minigit, en todos sus servicios a la vez), con un filtro *Ver archivados*.
+  - **Hazlo por mí** (solo en la app de escritorio): *Conectar una carpeta* a un proyecto (si no usa git, Minigit hace el `git init` y el primer commit; su `origin` pasa a ser Minigit y se sube todo), *Bajar a mi ordenador* y *Abrir carpeta*. La carpeta se elige con la ventana normal de Windows. Antes de hacer nada dice qué va a pasar (cuántos archivos se guardarán) y avisa de `node_modules` sin `.gitignore` o de archivos que suelen llevar contraseñas (`.env`, claves); no deja usar un disco entero, la carpeta de usuario o una del sistema, ni una carpeta metida dentro de otro proyecto. Los comandos para hacerlo a mano están en *Prefiero hacerlo yo*.
+  - **+ Nuevo proyecto** (o la tecla `n`): lo crea en tus servicios y, si eliges una carpeta, la deja conectada y sube lo que tenga.
+  - Las listas de cada servicio se guardan un minuto (*Actualizar* vuelve a preguntar); lo que ya está en Minigit se calcula siempre al momento.
 - **Explorador del repositorio** (lo que hay en Minigit): carpetas y archivos de cualquier rama, etiqueta o commit, con números de línea y su README con formato (los enlaces a otros archivos funcionan; el HTML del README nunca se ejecuta); la historia por páginas, también la de una ruta; el detalle de cada commit con sus archivos y sus diferencias; las etiquetas. Los archivos binarios y los de Git LFS se descargan; los muy grandes se muestran solo al principio.
 - **Cuentas:** cada plataforma con la cuenta de su token (o por qué falla), sus repositorios (propios, de colaborador y de sus organizaciones, los más recientes primero, hasta 500) y cuáles son ya espejos. **Convertir en espejo** un repositorio que ya existe crea (o reutiliza) los repositorios en las plataformas elegidas, registra el espejo y copia todas sus ramas y etiquetas con la primera migración.
 - **Compartir** (botón en la cabecera de cada espejo): la dirección pública del repositorio en cada plataforma, con su visibilidad, para copiarla de una en una o todas juntas, y el `git clone` de cada una. Si es privado, avisa de que solo lo abrirá quien tenga acceso (se da en la pestaña Personas).
@@ -54,7 +61,7 @@ La interfaz web (la misma en local y en Render) tiene un menú lateral con Panel
 - Búsqueda de espejos por nombre o repositorio y filtro por estado (divergencias, pendientes, sincronizados).
 - **Ajustes**: cómo está configurada la instalación (versión, desde cuándo está en marcha, direcciones, carpeta de datos y si se puede escribir en ella, almacenamiento, versiones de Node y git, registro), los conectores con o sin credenciales, la puesta al día (cada cuánto, cada cuánto consulta las plataformas, la última vuelta y **poner al día ahora**), los avisos por correo (a quién, desde dónde, por qué servidor; nunca la contraseña) con un botón para probarlos, de dónde sale el token de acceso y cómo cambiarlo, y los límites. La configuración se cambia con variables de entorno; Ajustes la muestra.
 - Tema claro, oscuro o el del sistema (en Ajustes, o con la tecla `t`).
-- Atajos de teclado: `/` buscar, `g p` panel, `g e` espejos, `g c` cuentas, `g q` este equipo, `g v` actividad, `g a` ajustes, `n` nuevo espejo, `r` actualizar, `Esc` cerrar. La lista está en Ajustes.
+- Atajos de teclado: `/` buscar, `g i` inicio, `g c` cuentas, `g q` este equipo, `g v` actividad, `g a` ajustes, `n` nuevo proyecto, `r` actualizar, `Esc` cerrar. La lista está en Ajustes.
 - Se adapta al móvil (el menú se abre con el botón de arriba).
 - Sin dependencias ni compilación: módulos de JavaScript servidos tal cual, con una política de seguridad de contenido que solo permite código propio.
 
@@ -359,6 +366,8 @@ Las reglas se comprueban en [test/architecture.test.ts](test/architecture.test.t
 | GET, POST | `/api/desktop`, `/api/desktop/{autostart\|open\|quit}` | Solo en la app de escritorio: arranque al iniciar sesión (`{ enabled }`), abrir la ventana y salir |
 | POST | `/api/accounts/:platform/adopt-batch` | Convierte muchos en segundo plano: `{ repos: [{ remote, fullName, name, private, description? }], targets: [{ platform, owner? }] }` (202) |
 | GET, POST | `/api/adopt-batch`, `/api/adopt-batch/cancel` | La conversión en marcha o la última (o null), y cancelarla |
+| GET, POST | `/api/projects` (?refresh=1), `/api/projects/archive` | Inicio: tus proyectos (Minigit, cada cuenta, compartidos) y archivar o desarchivar `{ mirror }` o `{ platform, remote }` con `{ archived }` |
+| POST | `/api/local/{pick-folder\|open-folder\|preview-folder\|link-folder}` | Solo en local: elegir carpeta con la ventana del sistema, abrirla, ver qué pasaría y conectarla a un proyecto `{ path, mirror, message? }` |
 | GET | `/api/settings` | Detalles de la instalación para Ajustes (sin contraseñas ni tokens) |
 | POST | `/api/reconcile` | Pone al día ahora, consultando también las plataformas (si ya hay una vuelta en marcha, espera a esa); devuelve la vuelta |
 | GET | `/api/overview` | Resumen para el panel: estados, lo que necesita atención, últimos movimientos, última puesta al día |

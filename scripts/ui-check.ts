@@ -247,7 +247,7 @@ const send = (method: string, params: Record<string, unknown> = {}) =>
 const evaluate = async (expression: string) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const settle = async () => {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 100; i++) {
     await sleep(100);
     if (await evaluate(`document.readyState === 'complete' && !document.querySelector('#view .loading')`)) break;
   }
@@ -277,8 +277,7 @@ await send('Page.reload');
 await settle();
 
 const pages: [string, string][] = [
-  ['00-panel', '#/'],
-  ['01-espejos', '#/espejos'],
+  ['00-inicio', '#/'],
   ['02-espejo-ramas', '#/espejos/web-principal'],
   ['03-espejo-configuracion', '#/espejos/web-principal/configuracion'],
   ['04-espejo-vacio', '#/espejos/herramientas'],
@@ -296,17 +295,18 @@ for (const [name, hash] of pages) {
   await open(hash);
   await shot(name);
 }
-// Carrera al navegar: el Panel tarda en cargar (su petición se retiene 1,5 s) y mientras tanto se va a Cuentas.
+// Carrera al navegar: Inicio tarda en cargar (su petición se retiene 1,5 s) y mientras tanto se va a Cuentas.
 // El Panel no debe pintarse encima de Cuentas al terminar, ni dejar su refresco automático en marcha.
 {
   await evaluate(`(() => {
     window.__intervals = new Set();
     const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
+    window.__restore = () => { window.setInterval = set; window.clearInterval = clear; };
     window.setInterval = (...a) => { const id = set(...a); window.__intervals.add(id); return id; };
     window.clearInterval = (id) => { window.__intervals.delete(id); return clear(id); };
   })()`);
   await open('#/ajustes');
-  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/overview*' }] });
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/projects*' }] });
   const held = new Promise<string>((resolve) => {
     const onMessage = (event: MessageEvent) => {
       const msg = JSON.parse(String(event.data));
@@ -324,16 +324,16 @@ for (const [name, hash] of pages) {
   await send('Fetch.disable');
   await sleep(1500);
   const title = await evaluate(`document.querySelector('#view h2')?.textContent`);
-  if (title !== 'Cuentas') problems.push(`carrera al navegar: el Panel se pintó encima de Cuentas ("${title}")`);
+  if (title !== 'Cuentas') problems.push(`carrera al navegar: Inicio se pintó encima de Cuentas ("${title}")`);
   const active = await evaluate(`window.__intervals.size`);
   if (active !== 0) problems.push(`carrera al navegar: quedan ${active} refrescos automáticos en marcha`);
-  await evaluate(`location.reload()`);
-  await settle();
+  // Se deja todo como estaba sin recargar (una recarga a medias se comería la siguiente navegación).
+  await evaluate(`window.__restore()`);
 }
 // El README: el enlace relativo lleva al archivo, y su HTML se muestra como texto.
 await open('#/espejos/web-principal/codigo');
 const guide = await evaluate(`document.querySelector('.markdown a[href*="guia"]')?.getAttribute('href')`);
-if (guide !== '#/espejos/web-principal/codigo?ref=main&path=docs%2Fguia.md&archivo=1') problems.push(`enlace relativo del README: ${guide}`);
+if (guide !== '#/espejos/web-principal/codigo?ref=main&path=docs%2Fguia.md&archivo=1') problems.push(`enlace relativo del README: ${guide} (en ${await evaluate('location.hash')}: ${await evaluate("document.querySelector('#view').textContent.replace(/\\s+/g, ' ').slice(0, 300)")})`);
 if (await evaluate(`document.querySelectorAll('.markdown script').length`)) problems.push('el README ha metido un <script> en la página');
 if (!(await evaluate(`document.querySelector('.markdown').textContent.includes('<script>alert("esto no se ejecuta")</script>')`))) {
   problems.push('el HTML del README no se muestra como texto');
@@ -426,8 +426,10 @@ if (!(await evaluate(`document.body.textContent.includes('Nuevo diseño') && doc
 // Este equipo: buscar proyectos y verlos agrupados.
 await open('#/equipo');
 if (await evaluate(`document.querySelector('#sidebar a[data-section="equipo"]').hidden`)) problems.push('el menú no muestra "Este equipo" en local');
+// Inicio ya pudo empezar una búsqueda: se espera a que acabe (con la puesta al día en marcha, puede tardar).
+for (let i = 0; i < 150 && (await evaluate(`!!document.querySelector('#scan')?.disabled`)); i++) await sleep(200);
 await evaluate(`document.querySelector('#scan').click()`);
-for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('proyectos encontrados ')`)); i++) await sleep(200);
+for (let i = 0; i < 150 && !(await evaluate(`document.body.textContent.includes('proyectos encontrados ')`)); i++) await sleep(200);
 await settle();
 await shot('41-este-equipo');
 const groups = await evaluate(`[...document.querySelectorAll('.group-title')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
@@ -506,19 +508,83 @@ for (const text of ['Repositorio de GitHub convertido en el espejo proyecto-anti
 }
 await open('#/actividad?espejo=proyecto-antiguo&tipo=issue');
 if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) !== 2) problems.push('el filtro de actividad por tipo no deja solo las issues');
-// Ventana de nuevo espejo con el atajo "n".
-await open('#/espejos');
-await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'n', text: 'n' });
-await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'n' });
-await sleep(600);
-await shot('06-nuevo-espejo');
-if (!(await evaluate(`document.querySelector('#modal').open`))) problems.push('el atajo "n" no abrió la ventana de nuevo espejo');
-await evaluate(`document.querySelector('#modal').close()`);
-// Búsqueda y filtros.
-await evaluate(`(() => { const i = document.querySelector('#mirror-search'); i.value = 'docu'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-await sleep(200);
-const shown = await evaluate(`document.querySelectorAll('#mirror-list .card').length`);
-if (shown !== 1) problems.push(`la búsqueda "docu" muestra ${shown} espejos, no 1`);
+// Inicio: tus proyectos por pestañas, buscar, "Nuevo proyecto" con el atajo "n" y una carpeta conectada con "Hazlo por mí".
+{
+  // Un repositorio de GitHub que aún no está en Minigit (aparece al pulsar Actualizar).
+  await git(tmp, 'init', '-q', '--bare', '--initial-branch=main', repoDir('github', 'ana', 'extra'));
+  await git(work, 'push', '-q', repoDir('github', 'ana', 'extra'), 'main');
+  await open('#/');
+  await evaluate(`document.querySelector('[data-act="refresh"]').click()`);
+  for (let i = 0; i < 30 && (await evaluate(`document.querySelector('[data-act="refresh"]').disabled`)); i++) await sleep(200);
+  await settle();
+  await shot('01-inicio');
+  const tabNames = await evaluate(`[...document.querySelectorAll('.tabs [data-tab]')].map((b) => b.dataset.tab)`);
+  if (JSON.stringify(tabNames) !== JSON.stringify(['minigit', 'github', 'gitlab'])) problems.push(`inicio: pestañas ${JSON.stringify(tabNames)}`);
+  if (!(await evaluate(`document.querySelector('.tabs [data-tab="github"]').textContent.includes('GitHub · ana')`))) problems.push('inicio: la pestaña de GitHub no dice la cuenta');
+  const chips = await evaluate(`[...document.querySelectorAll('.project-list li')].find((li) => li.textContent.includes('web-principal'))?.querySelectorAll('.chip').length`);
+  if (chips !== 2) problems.push(`inicio: web-principal debería mostrar sus 2 servicios y muestra ${chips}`);
+  await evaluate(`(() => { const i = document.querySelector('#home-search'); i.value = 'docu'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(200);
+  const found = await evaluate(`document.querySelectorAll('.project-list > li').length`);
+  if (found !== 1) problems.push(`inicio: buscar "docu" muestra ${found} proyectos, no 1`);
+  await evaluate(`(() => { const i = document.querySelector('#home-search'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await evaluate(`document.querySelector('.tabs [data-tab="github"]').click()`);
+  await settle();
+  await shot('01b-inicio-github');
+  const githubRows = await evaluate(`[...document.querySelectorAll('.project-list > li')].map((li) => li.querySelector('strong')?.textContent)`);
+  if (JSON.stringify(githubRows) !== JSON.stringify(['extra'])) problems.push(`inicio: la pestaña de GitHub muestra ${JSON.stringify(githubRows)}`);
+  const rowHeight = await evaluate(`document.querySelector('.project-list > li').getBoundingClientRect().height`);
+  if (rowHeight > 120) problems.push(`inicio: una fila de GitHub mide ${rowHeight}px (descuadrada)`);
+  // Pasar a Minigit uno solo, desde su fila.
+  await evaluate(`document.querySelector('[data-act="adopt-one"]').click()`);
+  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+  await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+  for (let i = 0; i < 100 && !(await evaluate(`document.querySelectorAll('.project-list > li').length === 0 && /Conversión terminada/.test(document.querySelector('#batch h3')?.textContent ?? '')`)); i++) await sleep(200);
+  if ((await git(repoDir('gitlab', 'ana', 'extra'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code !== 0) problems.push('inicio: "Pasar a Minigit" no copió el repositorio a GitLab');
+  if ((await evaluate(`document.querySelector('.tabs [data-tab="github"] .count').textContent`)) !== '0') problems.push('inicio: tras pasarlo a Minigit sigue contando en GitHub');
+  await evaluate(`document.querySelector('[data-act="batch-dismiss"]')?.click()`);
+  await sleep(200);
+  if (await evaluate(`!!document.querySelector('#batch')`)) problems.push('inicio: la tarjeta de la conversión no se cierra');
+  await evaluate(`document.querySelector('.tabs [data-tab="minigit"]').click()`);
+  await settle();
+
+  // Conectar una carpeta (sin git) al proyecto vacío "herramientas": primer commit, origin a Minigit y subida.
+  const folder = path.join(tmp, 'carpeta nueva');
+  mkdirSync(folder, { recursive: true });
+  await writeFile(path.join(folder, 'index.html'), '<h1>Hola</h1>\n');
+  const linkIndex = await evaluate(`[...document.querySelectorAll('.project-list li')].findIndex((li) => li.textContent.includes('herramientas'))`);
+  await evaluate(`document.querySelectorAll('.project-list li')[${linkIndex}].querySelector('[data-act="link"]').click()`);
+  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.path.value = ${JSON.stringify(folder)}; f.path.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  for (let i = 0; i < 30 && !(await evaluate(`/primer commit/.test(document.querySelector('#folder-preview')?.textContent ?? '')`)); i++) await sleep(200);
+  await shot('01c-conectar-carpeta');
+  await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+  for (let i = 0; i < 100 && (await evaluate(`document.querySelector('#modal').open`)); i++) await sleep(200);
+  const tools = path.join(tmp, 'data', 'repos', 'herramientas.git');
+  for (let i = 0; i < 50 && (await git(tools, 'rev-parse', '--verify', '-q', 'refs/heads/main')).code !== 0; i++) await sleep(200);
+  if ((await git(tools, 'log', '-1', '--format=%s', 'main')).stdout.trim() !== 'Primer commit') problems.push('inicio: conectar una carpeta no subió su primer commit a Minigit');
+  if ((await git(folder, 'remote', 'get-url', 'origin')).stdout.trim().replace(/\\/g, '/').toLowerCase() !== tools.replace(/\\/g, '/').toLowerCase()) problems.push('inicio: la carpeta no quedó con origin en Minigit');
+
+  // "Nuevo proyecto" con el atajo "n", desde otra carpeta: se crea en GitHub y GitLab y se sube.
+  const second = path.join(tmp, 'mi proyecto nuevo');
+  mkdirSync(second, { recursive: true });
+  await writeFile(path.join(second, 'leeme.txt'), 'nuevo\n');
+  await open('#/');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'n', text: 'n' });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'n' });
+  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+  if (!(await evaluate(`document.querySelector('#modal').open`))) problems.push('el atajo "n" no abrió "Nuevo proyecto"');
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.path.value = ${JSON.stringify(second)}; f.path.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  for (let i = 0; i < 30 && !(await evaluate(`document.querySelector('#modal form').name.value === 'mi-proyecto-nuevo' && /primer commit/.test(document.querySelector('#folder-preview')?.textContent ?? '')`)); i++) await sleep(200);
+  await shot('06-nuevo-proyecto');
+  await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+  for (let i = 0; i < 75 && !existsSync(repoDir('gitlab', 'ana', 'mi-proyecto-nuevo')); i++) await sleep(200);
+  for (let i = 0; i < 75 && (await git(repoDir('gitlab', 'ana', 'mi-proyecto-nuevo'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code !== 0; i++) await sleep(200);
+  if ((await git(repoDir('gitlab', 'ana', 'mi-proyecto-nuevo'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code !== 0) problems.push(`nuevo proyecto: lo de la carpeta no llegó a GitLab (aviso: ${await evaluate("document.querySelector('#toast').textContent")}; Minigit: ${(await git(path.join(tmp, 'data', 'repos', 'mi-proyecto-nuevo.git'), 'for-each-ref')).stdout.trim() || 'vacío'})`);
+  if ((await git(repoDir('github', 'ana', 'mi-proyecto-nuevo'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code !== 0) problems.push('nuevo proyecto: lo de la carpeta no llegó a GitHub');
+  await settle();
+  await shot('06b-inicio-con-nuevo');
+}
 
 // App de escritorio: otro Minigit en modo escritorio, con las cuentas guardadas cifradas en su carpeta.
 {

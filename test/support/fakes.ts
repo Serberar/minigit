@@ -30,6 +30,7 @@ import { LocalProjectsUseCase } from '../../src/application/use-cases/local-proj
 import { LocalIdentityUseCase } from '../../src/application/use-cases/local-identity.ts';
 import { AccountSetupUseCase } from '../../src/application/use-cases/account-setup.ts';
 import { AdoptBatchUseCase } from '../../src/application/use-cases/adopt-batch.ts';
+import { ProjectsUseCase } from '../../src/application/use-cases/projects.ts';
 import type { ConnectorSetup } from '../../src/application/ports/out/connector-setup.ts';
 import type { GitIdentity, LocalIdentityStore, SshKey } from '../../src/application/ports/out/local-identity.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
@@ -548,6 +549,36 @@ export class MemoryWorkspace implements LocalWorkspace {
     this.actions.push(`push:${message}`);
     this.statuses.set(dir, { ...(await this.status(dir)), changes: [], ahead: 0, outgoing: [] });
   }
+  // La ventana para elegir carpeta: lo que "elige" el usuario ('unsupported': el sistema no la tiene).
+  nextPick: string | null | 'unsupported' = null;
+  // Carpetas sin git y sus archivos.
+  readonly folderFiles = new Map<string, string[]>();
+  rejectPush = false;
+  async pickFolder() {
+    if (this.nextPick === 'unsupported') throw new Error('sin ventana');
+    return this.nextPick;
+  }
+  async openFolder(dir: string) {
+    this.actions.push(`open:${dir}`);
+  }
+  async previewFolder(dir: string) {
+    const base = { exists: true, isRepo: false, insideRepo: null as string | null, files: 0, sample: [] as string[], warnings: [] as string[], branch: null as string | null, remotes: [] as { name: string; url: string }[] };
+    const project = this.projects.get(dir);
+    if (project) return { ...base, isRepo: true, branch: project.branch, remotes: [...project.remotes] };
+    const inside = [...this.projects.keys()].find((k) => dir.startsWith(`${k}/`));
+    if (inside) return { ...base, insideRepo: inside };
+    const files = this.folderFiles.get(dir);
+    if (!files) return { ...base, exists: false };
+    return { ...base, files: files.length, sample: files.slice(0, 8), warnings: files.includes('.env') ? ['.env puede llevar contraseñas'] : [] };
+  }
+  async initWithCommit(dir: string, message: string) {
+    this.actions.push(`init:${message}`);
+    this.add(dir, {});
+  }
+  async pushAll(_dir: string, remote: string) {
+    this.actions.push(`push-all:${remote}`);
+    if (this.rejectPush) throw new Error('Esta carpeta tiene una historia distinta de la del proyecto en Minigit.');
+  }
   add(dir: string, remotes: Record<string, string>, branch: string | null = 'main') {
     this.projects.set(dir, { path: dir, name: dir.split('/').pop()!, remotes: Object.entries(remotes).map(([name, url]) => ({ name, url })), branch, userName: 'Ana', userEmail: 'ana@x' });
   }
@@ -757,6 +788,18 @@ export function createTestApp() {
     listAccounts: new ListAccountsUseCase({ connectors, api: api }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: api }),
     adoptRepository: new AdoptRepositoryUseCase({ createMirror, migrateMirror }),
+    projects: new ProjectsUseCase({
+      // A través de la app: lo que se cambia queda en la actividad.
+      listAccounts: { execute: () => app.listAccounts.execute() },
+      listRepositories: { execute: (input) => app.listPlatformRepositories.execute(input) },
+      listMirrors: { execute: () => app.listMirrors.execute() },
+      localProjects,
+      repositorySettings: { get: (input) => app.repositorySettings.get(input), update: (input) => app.repositorySettings.update(input) },
+      connectors,
+      api,
+      clock,
+      local: true,
+    }),
     adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock }),
     issues: new IssuesUseCase({ catalog, connectors, api: api }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),

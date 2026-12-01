@@ -563,6 +563,51 @@ export interface AdoptBatch {
   cancel(): Promise<AdoptBatchView>;
 }
 
+// Cómo está un proyecto de Minigit en un servicio (o en conjunto): al día, con un cambio que falta por
+// copiar (pending/outdated), con cambios distintos (diverged) o todavía vacío (empty).
+export type ProjectState = 'ok' | 'pending' | 'diverged' | 'outdated' | 'empty';
+
+export interface ProjectMirrorView {
+  readonly name: string;
+  readonly description: string;
+  readonly state: ProjectState;
+  readonly targets: readonly { readonly platform: string; readonly label: string; readonly state: ProjectState }[];
+  // La carpeta de este ordenador conectada a este proyecto, si se conoce.
+  readonly folder: string | null;
+  // Según sus repositorios en los servicios (null si no se sabe).
+  readonly archived: boolean | null;
+  readonly private: boolean | null;
+  // Dirección para conectar una carpeta (git remote / git clone).
+  readonly pushUrl: string;
+}
+
+export interface ProjectRepositoryView extends PlatformRepositoryView {
+  readonly platform: string;
+  readonly label: string;
+  // De la cuenta conectada (no de una organización ni de otra persona).
+  readonly mine: boolean;
+  // Otras cuentas con un repositorio del mismo nombre que aún no está en Minigit.
+  readonly alsoIn: readonly string[];
+}
+
+export interface ProjectsView {
+  // Las cuentas con las que Minigit puede listar repositorios (una pestaña cada una).
+  readonly accounts: readonly { readonly platform: string; readonly label: string; readonly login: string | null; readonly error: string | null }[];
+  readonly mirrors: readonly ProjectMirrorView[];
+  readonly repositories: readonly ProjectRepositoryView[];
+  // Minigit funciona en este equipo (hay carpetas que conectar) y si ya ha buscado los proyectos del disco.
+  readonly local: boolean;
+  readonly scanning: boolean;
+}
+
+// Inicio: todos tus proyectos, los que lleva Minigit y los que están en cada cuenta.
+export interface Projects {
+  // refresh: vuelve a preguntar a los servicios en lugar de usar lo de hace un momento.
+  list(input: { refresh?: boolean | undefined }): Promise<ProjectsView>;
+  // Archiva o desarchiva un proyecto de Minigit (en todos sus servicios) o un repositorio de una cuenta.
+  setArchived(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; archived: boolean }): Promise<{ outcomes: readonly OutcomeView[] }>;
+}
+
 export interface PlatformSettingsView {
   readonly platform: string;
   readonly label: string;
@@ -732,6 +777,21 @@ export interface ProjectStatusView {
   readonly offline: boolean;
 }
 
+// Qué pasaría al conectar una carpeta a un proyecto de Minigit.
+export interface FolderPreviewView {
+  readonly path: string;
+  readonly exists: boolean;
+  readonly isRepo: boolean;
+  readonly insideRepo: string | null;
+  readonly files: number;
+  readonly sample: readonly string[];
+  readonly warnings: readonly string[];
+  readonly branch: string | null;
+  readonly remotes: readonly { readonly name: string; readonly url: string }[];
+  // Por qué no se puede conectar (no existe, está dentro de otro proyecto, es la carpeta de todo el disco...), o null.
+  readonly blocked: string | null;
+}
+
 export interface LocalProjectsView {
   readonly status: 'idle' | 'scanning' | 'done' | 'failed';
   readonly scanned: number;
@@ -765,6 +825,14 @@ export interface LocalProjects {
   pull(input: { path: string }): Promise<ProjectStatusView>;
   // Guarda los cambios en un commit (con ese mensaje) y los sube a origin.
   publish(input: { path: string; message: string }): Promise<ProjectStatusView>;
+  // La ventana del sistema para elegir una carpeta. supported: false si este sistema no la tiene (se escribe la ruta).
+  pickFolder(input: { title: string }): Promise<{ path: string | null; supported: boolean }>;
+  // Abre en el explorador la carpeta de un proyecto encontrado.
+  openFolder(input: { path: string }): Promise<void>;
+  previewFolder(input: { path: string }): Promise<FolderPreviewView>;
+  // "Hazlo por mí": conecta una carpeta a un proyecto de Minigit. Si no usa git, la prepara con un primer commit
+  // (message); su origin pasa a ser Minigit (el de antes queda como "plataforma") y se sube todo su contenido.
+  linkFolder(input: { path: string; mirror: string; message?: string | undefined }): Promise<LocalProjectView>;
 }
 
 export interface IdentityView {
@@ -859,6 +927,7 @@ export interface Minigit {
   readonly listPlatformRepositories: ListPlatformRepositories;
   readonly adoptRepository: AdoptRepository;
   readonly adoptBatch: AdoptBatch;
+  readonly projects: Projects;
   readonly repositorySettings: RepositorySettings;
   readonly collaborators: Collaborators;
   readonly issues: Issues;

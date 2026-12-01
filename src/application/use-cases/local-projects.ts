@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { mirrorName, plainText } from '../../domain/values.ts';
-import type { LocalProjects, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
+import type { FolderPreviewView, LocalProjects, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { LocalRepositories } from '../ports/out/local-repositories.ts';
@@ -23,6 +23,10 @@ export interface LocalProjectsDeps {
 // Nombre de una carpeta nueva: sin separadores ni caracteres que Windows no admite.
 const FOLDER = /^[^\\/:*?"<>|\u0000-\u001f]{1,200}$/;
 const normalize = (p: string) => p.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+// Una ruta completa de carpeta (Windows o Unix), sin caracteres de control.
+const ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|\/)[^\u0000-\u001f]{0,1000}$/;
+// Más archivos que esto en un primer commit casi seguro es un error (la carpeta equivocada, o sin .gitignore).
+const MAX_FIRST_COMMIT = 20_000;
 
 // Los proyectos git de este ordenador: dónde están y a qué apuntan sus remotos (a qué plataforma, o a qué
 // espejo de Minigit). La búsqueda en el disco tarda: se hace en segundo plano y se consulta su progreso.
@@ -89,22 +93,97 @@ export class LocalProjectsUseCase implements LocalProjects {
     const { workspace, repositories } = this.#deps;
     const project = this.#projects.find((p) => p.path === input.path)!;
     const url = repositories.pushUrl(mirror.name);
+    await this.#act(() => (input.mode === 'add' ? workspace.setRemote(input.path, 'minigit', url) : this.#originToMinigit(input.path, project.remotes, url)));
+    return this.#remember(input.path);
+  }
+
+  // origin pasa a ser Minigit. El de antes no se pierde: queda como "plataforma" (o "plataforma-2"...).
+  async #originToMinigit(dir: string, remotes: readonly { name: string; url: string }[], url: string): Promise<void> {
+    const { workspace } = this.#deps;
+    const origin = remotes.find((r) => r.name === 'origin');
+    if (origin && normalize(origin.url) === normalize(url)) return;
+    if (origin) {
+      let name = 'plataforma';
+      for (let i = 2; remotes.some((r) => r.name === name); i++) name = `plataforma-${i}`;
+      await workspace.renameRemote(dir, 'origin', name);
+    }
+    await workspace.setRemote(dir, 'origin', url);
+  }
+
+  async pickFolder(input: { title: string }): Promise<{ path: string | null; supported: boolean }> {
+    this.#check();
     try {
-      if (input.mode === 'add') {
-        await workspace.setRemote(input.path, 'minigit', url);
-      } else {
-        // El origin de antes no se pierde: queda como "plataforma" (o "plataforma-2"... si ya existe ese nombre).
-        if (project.remotes.some((r) => r.name === 'origin')) {
-          let name = 'plataforma';
-          for (let i = 2; project.remotes.some((r) => r.name === name); i++) name = `plataforma-${i}`;
-          await workspace.renameRemote(input.path, 'origin', name);
-        }
-        await workspace.setRemote(input.path, 'origin', url);
-      }
+      return { path: await this.#deps.workspace.pickFolder(plainText(input.title, 100) || 'Elige una carpeta'), supported: true };
+    } catch {
+      return { path: null, supported: false };
+    }
+  }
+
+  async openFolder(input: { path: string }): Promise<void> {
+    this.#check();
+    if (!this.known(input.path)) throw DomainError.validation('Esa carpeta no es de ninguno de tus proyectos.');
+    await this.#act(() => this.#deps.workspace.openFolder(input.path));
+  }
+
+  async previewFolder(input: { path: string }): Promise<FolderPreviewView> {
+    this.#check();
+    const dir = input.path.trim();
+    const forbidden = this.#forbidden(dir);
+    if (forbidden) return { path: dir, exists: false, isRepo: false, insideRepo: null, files: 0, sample: [], warnings: [], branch: null, remotes: [], blocked: forbidden };
+    let p;
+    try {
+      p = await this.#deps.workspace.previewFolder(dir);
     } catch (error) {
       throw DomainError.conflict(plainText(error instanceof Error ? error.message : String(error), 300));
     }
-    return this.#remember(input.path);
+    const blocked = !p.exists
+      ? 'Esa carpeta no existe.'
+      : p.insideRepo
+        ? `Esa carpeta está dentro de otro proyecto git (${p.insideRepo}). Elige la carpeta principal del proyecto.`
+        : !p.isRepo && p.files > MAX_FIRST_COMMIT
+          ? `Tiene ${p.files.toLocaleString('es-ES')} archivos: demasiados para un proyecto. ¿Es la carpeta correcta? Si lo es, añade un .gitignore con lo que no quieras guardar.`
+          : null;
+    return {
+      path: dir,
+      exists: p.exists,
+      isRepo: p.isRepo,
+      insideRepo: p.insideRepo,
+      files: p.files,
+      sample: p.sample.map((f) => plainText(f, 300)),
+      warnings: p.warnings.map((w) => plainText(w, 500)),
+      branch: p.branch,
+      remotes: p.remotes.map((r) => ({ name: plainText(r.name, 100), url: plainText(r.url, 2048) })),
+      blocked,
+    };
+  }
+
+  async linkFolder(input: { path: string; mirror: string; message?: string | undefined }): Promise<LocalProjectView> {
+    this.#check();
+    const mirror = await this.#deps.catalog.get(mirrorName(input.mirror));
+    if (!mirror) throw DomainError.notFound(`No existe el proyecto ${input.mirror}.`);
+    const preview = await this.previewFolder({ path: input.path });
+    if (preview.blocked) throw DomainError.validation(preview.blocked);
+    const dir = preview.path;
+    const message = (input.message ?? '').trim() || 'Primer commit';
+    if (message.length > 5000) throw DomainError.validation('El mensaje es demasiado largo.');
+    const { workspace, repositories } = this.#deps;
+    await this.#act(async () => {
+      if (!preview.isRepo) await workspace.initWithCommit(dir, message);
+      const project = await workspace.inspect(dir);
+      await this.#originToMinigit(dir, project?.remotes ?? [], repositories.pushUrl(mirror.name));
+      await workspace.pushAll(dir, 'origin');
+    });
+    return this.#remember(dir);
+  }
+
+  // Carpetas que nunca son un proyecto: todo un disco, la carpeta del usuario entera o la de Windows.
+  #forbidden(dir: string): string | null {
+    if (!ABSOLUTE.test(dir)) return 'Indica la ruta completa de la carpeta.';
+    const n = normalize(dir);
+    if (/^[a-z]:$/.test(n) || n === '') return 'No se puede usar un disco entero: elige la carpeta del proyecto.';
+    if (n === normalize(this.#deps.workspace.homeDir())) return 'No se puede usar toda tu carpeta de usuario: elige la carpeta del proyecto.';
+    if (/^[a-z]:\/(windows|program files( \(x86\))?|programdata)(\/|$)/.test(n)) return 'Esa carpeta es del sistema: elige la carpeta de tu proyecto.';
+    return null;
   }
 
   async status(input: { path: string }): Promise<ProjectStatusView> {

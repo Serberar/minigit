@@ -274,6 +274,18 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
           return sendJson(res, 200, await p.publish({ path, message: typeof body['message'] === 'string' ? body['message'] : '' }));
       }
     }
+    // Carpetas (Hazlo por mí): elegir con la ventana del sistema, abrir, ver qué pasaría y conectarla a un proyecto.
+    if (action === undefined && method === 'POST' && ['pick-folder', 'open-folder', 'preview-folder', 'link-folder'].includes(name ?? '')) {
+      const body = await readJson(req);
+      const p = app.localProjects;
+      if (name === 'pick-folder') return sendJson(res, 200, await p.pickFolder({ title: typeof body['title'] === 'string' ? body['title'] : '' }));
+      if (name === 'open-folder') {
+        await p.openFolder({ path: field(body, 'path') });
+        return send(res, 204, 'text/plain; charset=utf-8', '');
+      }
+      if (name === 'preview-folder') return sendJson(res, 200, await p.previewFolder({ path: field(body, 'path') }));
+      return sendJson(res, 200, await p.linkFolder({ path: field(body, 'path'), mirror: field(body, 'mirror'), message: typeof body['message'] === 'string' ? body['message'] : undefined }));
+    }
     // Identidad de git y claves SSH: GET /api/local/identity; POST /api/local/identity/<acción> con sus campos.
     if (name === 'identity') {
       const id = app.localIdentity;
@@ -384,6 +396,17 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
           }),
         }),
       );
+    }
+    throw new HttpError(404, 'Ruta no encontrada.');
+  }
+  // Inicio: GET /api/projects (?refresh=1 vuelve a preguntar a los servicios); POST /api/projects/archive.
+  if (resource === 'projects') {
+    if (name === undefined && method === 'GET') return sendJson(res, 200, await app.projects.list({ refresh: url.searchParams.get('refresh') === '1' }));
+    if (name === 'archive' && action === undefined && method === 'POST') {
+      const body = await readJson(req);
+      if (typeof body['archived'] !== 'boolean') throw new HttpError(400, 'Falta el campo "archived" (true o false).');
+      const text = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : undefined);
+      return sendJson(res, 200, await app.projects.setArchived({ mirror: text('mirror'), platform: text('platform'), remote: text('remote'), archived: body['archived'] }));
     }
     throw new HttpError(404, 'Ruta no encontrada.');
   }

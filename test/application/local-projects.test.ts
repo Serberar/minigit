@@ -151,3 +151,81 @@ describe('estado y acciones de un proyecto de este equipo', () => {
     assert.deepEqual(t.workspace.actions, []);
   });
 });
+
+// "Hazlo por mí": elegir una carpeta y conectarla a un proyecto de Minigit, con dobles.
+describe('conectar una carpeta a un proyecto (Hazlo por mí)', () => {
+  let t: ReturnType<typeof createTestApp>;
+  const kind = (k: string) => (e: unknown) => (e as { kind?: string }).kind === k;
+  const p = () => t.app.localProjects;
+
+  beforeEach(async () => {
+    t = createTestApp();
+    await t.app.registerMirror.execute({ name: 'proyecto', targets: TARGETS });
+  });
+
+  it('elige carpeta con la ventana del sistema; si no la hay, se dice para escribir la ruta', async () => {
+    t.workspace.nextPick = '/casa/web';
+    assert.deepEqual(await p().pickFolder({ title: 'Elige' }), { path: '/casa/web', supported: true });
+    t.workspace.nextPick = null;
+    assert.deepEqual(await p().pickFolder({ title: 'Elige' }), { path: null, supported: true }, 'cancelada');
+    t.workspace.nextPick = 'unsupported';
+    assert.deepEqual(await p().pickFolder({ title: 'Elige' }), { path: null, supported: false });
+  });
+
+  it('una carpeta sin git: primer commit con su mensaje, origin a Minigit y sube todo', async () => {
+    t.workspace.folderFiles.set('/casa/nuevo', ['index.html', 'app.js']);
+    const preview = await p().previewFolder({ path: '/casa/nuevo' });
+    assert.deepEqual([preview.isRepo, preview.files, preview.blocked], [false, 2, null]);
+    const project = await p().linkFolder({ path: '/casa/nuevo', mirror: 'proyecto', message: 'Empiezo' });
+    assert.equal(project.mirror, 'proyecto');
+    assert.deepEqual(t.workspace.actions, ['init:Empiezo', 'push-all:origin']);
+    assert.ok((t.app.localProjects as LocalProjectsUseCase).known('/casa/nuevo'), 'ya es uno de los proyectos de este equipo');
+  });
+
+  it('una carpeta con git: su origin de antes queda como "plataforma" y no se hace ningún commit', async () => {
+    t.workspace.add('/casa/clon', { origin: 'https://uno.example/u/proyecto.git' });
+    const project = await p().linkFolder({ path: '/casa/clon', mirror: 'proyecto' });
+    assert.deepEqual(project.remotes.map((r) => [r.name, r.mirror]).sort(), [['origin', 'proyecto'], ['plataforma', null]]);
+    assert.deepEqual(t.workspace.actions, ['push-all:origin']);
+    // Volver a conectarla no cambia nada más (origin ya es Minigit).
+    await p().linkFolder({ path: '/casa/clon', mirror: 'proyecto' });
+    assert.deepEqual((await t.workspace.inspect('/casa/clon'))!.remotes.map((r) => r.name).sort(), ['origin', 'plataforma']);
+  });
+
+  it('no deja conectar carpetas peligrosas o equivocadas', async () => {
+    t.workspace.add('/casa/padre', {});
+    t.workspace.folderFiles.set('/casa/enorme', Array.from({ length: 20_001 }, (_, i) => `f${i}`));
+    const cases: [string, RegExp][] = [
+      ['relativa/carpeta', /ruta completa/],
+      ['C:\\', /disco entero/],
+      ['/casa', /carpeta de usuario/],
+      ['C:\\Windows\\System32', /del sistema/],
+      ['/casa/no-existe', /no existe/],
+      ['/casa/padre/sub', /dentro de otro proyecto/],
+      ['/casa/enorme', /demasiados/],
+    ];
+    for (const [path, why] of cases) {
+      assert.match((await p().previewFolder({ path })).blocked ?? '', why, path);
+      await assert.rejects(p().linkFolder({ path, mirror: 'proyecto' }), kind('validation'), path);
+    }
+    await assert.rejects(p().linkFolder({ path: '/casa/padre', mirror: 'nada' }), kind('not_found'));
+    assert.deepEqual(t.workspace.actions, []);
+  });
+
+  it('avisa de archivos con contraseñas y dice por qué no se pudo subir', async () => {
+    t.workspace.folderFiles.set('/casa/con-env', ['app.js', '.env']);
+    assert.equal((await p().previewFolder({ path: '/casa/con-env' })).warnings.length, 1);
+    t.workspace.add('/casa/otra', {});
+    t.workspace.rejectPush = true;
+    await assert.rejects(p().linkFolder({ path: '/casa/otra', mirror: 'proyecto' }), (e: any) => e.kind === 'conflict' && /historia distinta/.test(e.message));
+  });
+
+  it('abre en el explorador solo carpetas de tus proyectos', async () => {
+    t.workspace.add('/disco/web', {});
+    await assert.rejects(p().openFolder({ path: '/disco/web' }), kind('validation'), 'aún no es de los encontrados');
+    await p().scan();
+    await (p() as LocalProjectsUseCase).whenIdle();
+    await p().openFolder({ path: '/disco/web' });
+    assert.deepEqual(t.workspace.actions, ['open:/disco/web']);
+  });
+});

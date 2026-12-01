@@ -1,6 +1,6 @@
 // Arranque de la interfaz: sesión, menú, páginas y atajos.
 import { $, api, busy, serverInfo, toast, whenUnauthorized } from './core.js';
-import { currentPath, render, route } from './router.js';
+import { currentPath, go, render, route } from './router.js';
 import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
 import { accountRepositoriesPage, accountsPage } from './views/accounts.js';
@@ -9,14 +9,14 @@ import { computerPage } from './views/computer.js';
 import { projectPage } from './views/project.js';
 import { identityPage } from './views/identity.js';
 import { mirrorPage } from './views/mirror.js';
-import { panelPage } from './views/panel.js';
-import { mirrorsPage, newMirror } from './views/mirrors.js';
+import { homePage } from './views/home.js';
 import { settingsPage } from './views/settings.js';
 
 applyTheme();
 
-route('/', 'panel', panelPage);
-route('/espejos', 'espejos', mirrorsPage);
+route('/', 'inicio', homePage);
+// La lista de proyectos está en Inicio (los enlaces antiguos siguen valiendo).
+route('/espejos', 'inicio', () => go('/'));
 route('/espejos/:name', 'espejos', mirrorPage);
 route('/espejos/:name/:tab', 'espejos', mirrorPage);
 route('/espejos/:name/:tab/:arg', 'espejos', mirrorPage);
@@ -85,7 +85,7 @@ document.addEventListener('click', (e) => {
   if (document.body.classList.contains('menu-open') && !e.target.closest('#sidebar, #menu-toggle')) document.body.classList.remove('menu-open');
 });
 
-installShortcuts({ newMirror });
+installShortcuts();
 
 try {
   const { authenticated } = await api('GET', '/api/session');

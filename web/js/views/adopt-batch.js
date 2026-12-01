@@ -14,7 +14,8 @@ const STATE = {
 
 export const loadBatch = () => api('GET', '/api/adopt-batch');
 
-export function batchCard(b) {
+// dismissible: con un botón para cerrarla cuando ya ha terminado.
+export function batchCard(b, { dismissible = false } = {}) {
   if (!b) return '';
   const counts = (s) => b.items.filter((i) => i.state === s).length;
   const head =
@@ -33,7 +34,7 @@ export function batchCard(b) {
     <div class="card batch" id="batch">
       <div class="card-head">
         <div class="grow"><h3>${esc(head)}</h3><div class="muted small">De ${esc(b.label)} a ${b.targets.map(esc).join(', ')}</div></div>
-        ${b.status === 'running' ? '<button class="danger subtle small" data-act="batch-cancel">Cancelar</button>' : ''}
+        ${b.status === 'running' ? '<button class="danger subtle small" data-act="batch-cancel">Cancelar</button>' : dismissible ? '<button class="small subtle" data-act="batch-dismiss" aria-label="Cerrar">Cerrar</button>' : ''}
       </div>
       <progress class="meter" max="${b.total}" value="${b.finished}" aria-label="${b.finished} de ${b.total}"></progress>
       <details ${b.status === 'running' || counts('error') || counts('warn') ? 'open' : ''}>
