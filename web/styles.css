@@ -525,6 +525,12 @@ details.pending[open] summary::after { content: ' ▾'; }
 .repo-layout .card h3 { display: flex; gap: 8px; align-items: center; }
 .repo-layout .card > :last-child { margin-bottom: 0; }
 
+/* Ajustes: tarjetas repartidas en columnas equilibradas (sin huecos), una sola en pantallas estrechas. */
+.settings-grid { columns: 2 380px; column-gap: 18px; }
+.settings-grid > .card { break-inside: avoid; margin: 0 0 18px; display: block; width: 100%; }
+.settings-grid .card h3 { display: flex; gap: 8px; align-items: center; }
+.settings-grid .card > :last-child { margin-bottom: 0; }
+
 .commits .title { overflow-wrap: anywhere; }
 
 .local-path { font-size: 12px; word-break: break-all; margin: -6px 0 12px; }
@@ -898,6 +904,9 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--r
 .activity-icon.err { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 .nowrap { white-space: nowrap; }
 .path { overflow-wrap: anywhere; }
+.group-title { margin: 18px 0 2px; display: flex; gap: 8px; align-items: baseline; }
+.remote-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.remote-badges a.badge { text-decoration: none; }
 h2 code { font-size: .55em; vertical-align: middle; }
 .people-list .grow { min-width: 0; overflow-wrap: anywhere; }
 .share-list li { align-items: flex-start; }

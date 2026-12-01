@@ -449,10 +449,32 @@ await evaluate(`document.querySelector('#modal').close()`);
 await open('#/espejos/proyecto-antiguo/pull-requests');
 await shot('39-pull-requests');
 if (!(await evaluate(`document.body.textContent.includes('Nuevo diseño') && document.body.textContent.includes('Borrador')`))) problems.push('las pull requests no se muestran');
-// Este equipo ya no existe: sus enlaces antiguos llevan a Inicio y no está en el menú.
-await open('#/equipo/identidad');
-if ((await evaluate('location.hash')) !== '#/') problems.push(`#/equipo no lleva a Inicio: ${await evaluate('location.hash')}`);
-if (await evaluate(`!!document.querySelector('#sidebar a[href^="#/equipo"]')`)) problems.push('el menú aún tiene "Este equipo"');
+// Este equipo: buscar proyectos y verlos agrupados.
+await open('#/equipo');
+if (await evaluate(`document.querySelector('#sidebar a[data-section="equipo"]').hidden`)) problems.push('el menú no muestra "Este equipo" en local');
+// Inicio ya pudo empezar una búsqueda: se espera a que acabe (con la puesta al día en marcha, puede tardar).
+for (let i = 0; i < 150 && (await evaluate(`!!document.querySelector('#scan')?.disabled`)); i++) await sleep(200);
+await evaluate(`document.querySelector('#scan').click()`);
+for (let i = 0; i < 150 && !(await evaluate(`document.body.textContent.includes('proyectos encontrados ')`)); i++) await sleep(200);
+await settle();
+await shot('41-este-equipo');
+const groups = await evaluate(`[...document.querySelectorAll('.group-title')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
+if (JSON.stringify(groups) !== JSON.stringify(['Con Minigit 1', 'Sin Minigit 1'])) {
+  const server = await evaluate("fetch('/api/local/projects').then((r) => r.json()).then((d) => d.status + ' ' + d.projects.length)");
+  const pages = await evaluate("document.querySelectorAll('#view > .page').length + ' página(s); hash ' + location.hash");
+  problems.push(`grupos de este equipo: ${JSON.stringify(groups)} (servidor: ${server}; ${pages})`);
+}
+// Conectar a Minigit el proyecto que iba directo a la plataforma (el espejo se sugiere solo).
+await evaluate(`document.querySelector('[data-connect]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await shot('42-conectar');
+if ((await evaluate(`document.querySelector('#modal select[name="mirror"]').value`)) !== 'proyecto-antiguo') problems.push('no se sugiere el espejo del repositorio');
+await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+for (let i = 0; i < 30 && !(await evaluate(`[...document.querySelectorAll('.group-title')].some((h) => h.textContent.includes('Con Minigit') && h.textContent.includes('2'))`)); i++) await sleep(200);
+const afterConnect = await evaluate(`[...document.querySelectorAll('.group-title')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
+if (JSON.stringify(afterConnect) !== JSON.stringify(['Con Minigit 2'])) problems.push(`tras conectar: ${JSON.stringify(afterConnect)}`);
+const remoteNow = (await git(path.join(tmp, 'equipo', 'trabajo', 'proyecto-antiguo'), 'remote', 'get-url', 'plataforma')).code === 0;
+if (!remoteNow) problems.push('el origin anterior no quedó guardado como "plataforma"');
 // Clonar un espejo en este equipo desde su página.
 await open('#/espejos/documentacion');
 await evaluate(`document.querySelector('[data-action="clone-here"]').click()`);
@@ -460,6 +482,35 @@ for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[ope
 await evaluate(`(() => { const f = document.querySelector('#modal form'); f.parent.value = ${JSON.stringify(path.join(tmp, 'equipo'))}; f.requestSubmit(); })()`);
 for (let i = 0; i < 50 && !existsSync(path.join(tmp, 'equipo', 'documentacion', '.git')); i++) await sleep(200);
 if (!existsSync(path.join(tmp, 'equipo', 'documentacion', '.git'))) problems.push('clonar desde la página del espejo no creó la carpeta');
+// Un proyecto: cambiar un archivo en el clon, verlo, guardarlo y subirlo a Minigit (que lo replica).
+const clonePath = path.join(tmp, 'equipo', 'web-principal');
+await writeFile(path.join(clonePath, 'README.md'), '# Web principal\n\nCambiado desde el navegador.\n');
+await writeFile(path.join(clonePath, 'notas.txt'), 'nuevo\n');
+await open(`#/equipo/proyecto?ruta=${encodeURIComponent(clonePath)}`);
+await shot('43-proyecto');
+const listed = await evaluate(`[...document.querySelectorAll('input[name="pick"]')].map((i) => i.value).sort()`);
+if (JSON.stringify(listed) !== JSON.stringify(['README.md', 'notas.txt'])) problems.push(`cambios del proyecto: ${JSON.stringify(listed)}`);
+await evaluate(`(() => { const f = document.querySelector('#publish-form'); f.message.value = 'Cambio desde Minigit'; f.requestSubmit(); })()`);
+for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('Todo guardado')`)); i++) await sleep(200);
+await settle();
+const pushedSubject = (await git(repo, 'log', '-1', '--format=%s', 'refs/heads/main')).stdout.trim();
+if (pushedSubject !== 'Cambio desde Minigit') problems.push(`el commit no llegó a Minigit (${pushedSubject})`);
+// Identidad propia del proyecto, desde su página.
+const localEmail = async (dir: string) => (await git(dir, 'config', 'user.email')).stdout.trim();
+await evaluate(`(() => { const f = document.querySelector('#identity-form'); f.email.value = 'ana@proyecto.example'; f.requestSubmit(); })()`);
+for (let i = 0; i < 30 && (await localEmail(clonePath)) !== 'ana@proyecto.example'; i++) await sleep(200);
+if ((await localEmail(clonePath)) !== 'ana@proyecto.example') problems.push('no se guardó la identidad del proyecto');
+// Identidad por carpeta: los proyectos de dentro la usan.
+await open('#/equipo/identidad');
+await evaluate(`document.querySelector('[data-act="add-folder"]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+await evaluate(`(() => { const f = document.querySelector('#modal form'); f.folder.value = ${JSON.stringify(path.join(tmp, 'equipo'))}; f.email.value = 'ana@equipo.example'; f.requestSubmit(); })()`);
+const docs = path.join(tmp, 'equipo', 'documentacion');
+for (let i = 0; i < 30 && (await localEmail(docs)) !== 'ana@equipo.example'; i++) await sleep(200);
+if ((await localEmail(docs)) !== 'ana@equipo.example') problems.push('la identidad de la carpeta no llega a sus proyectos');
+await settle();
+await settle();
+await shot('44-identidad');
 // Ajustes: conectores con su estado y poner al día a mano.
 await open('#/ajustes');
 if ((await evaluate(`document.querySelectorAll('.badge.ok').length`)) < 4) problems.push('ajustes: no se ven los conectores con credenciales y el disco');

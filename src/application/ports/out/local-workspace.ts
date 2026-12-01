@@ -17,6 +17,28 @@ export interface ScanProgress {
   readonly current: string;
 }
 
+export interface FileChange {
+  // Código de git status (por ejemplo "M", "A", "D", "R", "??" para los nuevos sin seguir).
+  readonly code: string;
+  readonly file: string;
+  // En los renombrados, el nombre anterior.
+  readonly from: string | null;
+}
+
+export interface ProjectStatus {
+  readonly branch: string | null;
+  // Rama remota a la que sigue (por ejemplo origin/main), o null.
+  readonly upstream: string | null;
+  // Commits guardados que no están en el remoto, y del remoto que no están aquí.
+  readonly ahead: number;
+  readonly behind: number;
+  readonly changes: readonly FileChange[];
+  readonly incoming: readonly string[];
+  readonly outgoing: readonly string[];
+  // No se pudo consultar el remoto (sin red...): el estado es el último conocido.
+  readonly offline: boolean;
+}
+
 // Qué pasaría al conectar una carpeta a Minigit.
 export interface FolderPreview {
   readonly exists: boolean;
@@ -47,6 +69,18 @@ export interface LocalWorkspace {
   // Cambia la dirección de un remoto, o lo crea si no existe.
   setRemote(dir: string, name: string, url: string): Promise<void>;
   renameRemote(dir: string, from: string, to: string): Promise<void>;
+  // Estado frente a su remoto (antes trae lo nuevo de origin, si se puede).
+  status(dir: string, fetch: boolean): Promise<ProjectStatus>;
+  // Devuelve un archivo cambiado a como estaba en el último commit (o lo borra si es nuevo). Solo archivos que
+  // aparezcan entre los cambios.
+  discardFile(dir: string, file: string): Promise<void>;
+  discardAll(dir: string): Promise<void>;
+  // Git los ignora solo en este ordenador (.git/info/exclude), sin cambiar el repositorio.
+  ignoreLocally(dir: string, files: readonly string[]): Promise<void>;
+  // Trae lo nuevo (rebase, guardando y recuperando los cambios sin guardar). Si choca, lo deja como estaba.
+  pull(dir: string): Promise<void>;
+  // Guarda los cambios en un commit (si hay) y los sube; si alguien subió antes, trae lo suyo y reintenta.
+  commitAndPush(dir: string, message: string): Promise<void>;
   // La ventana del sistema para elegir una carpeta: la ruta elegida, o null si se cancela. Lanza un error si este
   // sistema no tiene esa ventana (entonces la ruta se escribe a mano).
   pickFolder(title: string): Promise<string | null>;

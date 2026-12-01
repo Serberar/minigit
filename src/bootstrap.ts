@@ -215,7 +215,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
     accountSetup: new AccountSetupUseCase({ setup: parts.connectorSetup?.(connectors) ?? new EnvironmentConnectorSetup(), catalog, api: connectors }),
-    localIdentity: new LocalIdentityUseCase({ enabled: local, store: new GitLocalIdentity(parts.localIdentity) }),
+    localIdentity: new LocalIdentityUseCase({ enabled: local, store: new GitLocalIdentity(parts.localIdentity), workspace, projects: localProjects }),
     explore: new ExploreRepositoryUseCase({ catalog, repositories, browser: new GitRepositoryBrowser(reposDir) }),
     listAccounts: new ListAccountsUseCase({ connectors, api: connectors }),
     listPlatformRepositories: new ListPlatformRepositoriesUseCase({ catalog, connectors, api: connectors }),

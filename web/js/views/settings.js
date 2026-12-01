@@ -8,7 +8,7 @@ const SECURE = { tls: 'TLS', starttls: 'STARTTLS', none: 'sin cifrar' };
 
 export async function settingsPage(_params, view) {
   let [s, connectors] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/connectors')]);
-  const [desktop, me] = await Promise.all([s.desktop ? api('GET', '/api/desktop') : null, s.local ? api('GET', '/api/local/identity') : null]);
+  const [desktop, me] = await Promise.all([s.desktop ? api('GET', '/api/desktop') : null, s.local ? api('GET', '/api/local/identity').then((v) => v.global) : null]);
   const theme = getTheme();
 
   const reconcileFacts = (r) => `
@@ -21,111 +21,107 @@ export async function settingsPage(_params, view) {
 
   view.innerHTML = `
     <div class="intro"><div><h2>Ajustes</h2><p>${s.desktop ? 'Cómo funciona Minigit en este equipo. Las cuentas de las plataformas se configuran en <a href="#/cuentas">Cuentas</a>.' : 'Cómo está configurada esta instalación de Minigit (se cambia con variables de entorno, ver el README) y las preferencias de esta interfaz.'}</p></div></div>
-    <div class="repo-layout">
-      <div class="col">
-        <div class="card" id="server-card">
-          <h3>Servidor</h3>
-          <dl class="facts">
-            <dt>Versión</dt><dd>${esc(s.version)}</dd>
-            <dt>En marcha</dt><dd title="${esc(when(s.startedAt))}">desde ${ago(s.startedAt)}</dd>
-            <dt>Dónde se ejecuta</dt><dd>${s.local ? 'En este equipo' : 'En un servidor'}</dd>
-            <dt>Dirección</dt><dd><code>${esc(s.serverUrl)}</code></dd>
-            <dt>Dirección pública</dt><dd>${s.publicUrl ? `<code>${esc(s.publicUrl)}</code>` : `<span class="muted">${s.desktop ? 'no hace falta: la app consulta las plataformas cada pocos minutos' : 'sin definir (MINIGIT_PUBLIC_URL): sin webhooks automáticos'}</span>`}</dd>
-            <dt>Datos</dt><dd><code class="path">${esc(s.dataDir)}</code></dd>
-            <dt>Disco</dt><dd>${s.diskHealthy ? '<span class="badge ok">Se puede escribir</span>' : '<span class="badge err">No se puede escribir</span>'}</dd>
-            <dt>Almacenamiento</dt><dd>${s.storage === 'sqlite' ? 'SQLite (minigit.db)' : 'Archivos JSON'}</dd>
-            <dt>Programas</dt><dd>Node ${esc(s.node)} · git ${esc(s.git)}</dd>
-            <dt>Registro</dt><dd>${esc(s.log.format)}, nivel ${esc(s.log.level)}</dd>
-          </dl>
-        </div>
-        <div class="card">
-          <h3>Conectores <span class="muted small">${connectors.filter((c) => c.configured).length} de ${connectors.length} con credenciales</span></h3>
-          <ul class="people-list">${connectors
-            .map(
-              (c) => `<li><span class="grow"><strong>${esc(c.label)}</strong></span>
-                ${c.configured ? '<span class="badge ok">Con credenciales</span>' : '<span class="badge neutral">Sin credenciales</span>'}
-                <a class="button small" href="#/cuentas/${encodeURIComponent(c.id)}">Ver cuenta</a></li>`,
-            )
-            .join('')}</ul>
-          <p class="muted small spaced-top">Sin credenciales, Minigit no puede replicar en esa plataforma ni usar su API.</p>
-        </div>
-        <div class="card">
-          <h3>Puesta al día</h3>
-          <div id="reconcile-facts">${reconcileFacts(s.reconcile)}</div>
-          <div class="actions spaced-top"><button data-action="reconcile">Poner al día ahora</button></div>
-        </div>
+    <div class="settings-grid">
+      ${
+        me
+          ? `<div class="card" id="identity-card">
+              <h3>Tu firma en los commits</h3>
+              <p class="muted small">El nombre y el correo que git pone en cada commit que hagas en este equipo. Para usar otros en una carpeta concreta (la del trabajo, por ejemplo): <a href="#/equipo/identidad">Este equipo → Identidad por carpeta</a>.</p>
+              <form id="identity-form">
+                <label>Nombre <input name="name" required maxlength="100" value="${esc(me.name)}" autocomplete="name"></label>
+                <label>Correo <input name="email" type="email" required maxlength="200" value="${esc(me.email)}" autocomplete="email"></label>
+                <div class="modal-actions"><button type="submit" class="primary">Guardar</button></div>
+              </form>
+            </div>`
+          : ''
+      }
+      ${
+        desktop
+          ? `<div class="card" id="desktop-card">
+              <h3>App de escritorio</h3>
+              <p class="muted">Minigit funciona en este equipo en segundo plano: replica tus push y cada ${s.reconcile.pollMinutes || '?'} min mira si algo ha cambiado en las plataformas. Mientras está cerrado no replica; al volver a abrirlo se pone al día solo.</p>
+              <label class="choice"><input type="checkbox" id="autostart" ${desktop.autostart ? 'checked' : ''}> Arrancar Minigit al iniciar sesión</label>
+              <div class="actions spaced-top"><button class="danger subtle" data-action="quit">Salir de Minigit</button></div>
+            </div>`
+          : ''
+      }
+      <div class="card">
+        <h3>Puesta al día</h3>
+        <div id="reconcile-facts">${reconcileFacts(s.reconcile)}</div>
+        <div class="actions spaced-top"><button data-action="reconcile">Poner al día ahora</button></div>
       </div>
-      <div class="col">
+      <div class="card">
+        <h3>Conectores <span class="muted small">${connectors.filter((c) => c.configured).length} de ${connectors.length} con credenciales</span></h3>
+        <ul class="people-list">${connectors
+          .map(
+            (c) => `<li><span class="grow"><strong>${esc(c.label)}</strong></span>
+              ${c.configured ? '<span class="badge ok">Con credenciales</span>' : '<span class="badge neutral">Sin credenciales</span>'}
+              <a class="button small" href="#/cuentas/${encodeURIComponent(c.id)}">Ver cuenta</a></li>`,
+          )
+          .join('')}</ul>
+        <p class="muted small spaced-top">Sin credenciales, Minigit no puede replicar en esa plataforma ni usar su API.</p>
+      </div>
+      <div class="card">
+        <h3>Avisos</h3>
         ${
-          me
-            ? `<div class="card" id="identity-card">
-                <h3>Tu firma en los commits</h3>
-                <p class="muted small">El nombre y el correo que git pone en cada commit que hagas en este equipo.</p>
-                <form id="identity-form">
-                  <label>Nombre <input name="name" required maxlength="100" value="${esc(me.name)}" autocomplete="name"></label>
-                  <label>Correo <input name="email" type="email" required maxlength="200" value="${esc(me.email)}" autocomplete="email"></label>
-                  <div class="modal-actions"><button type="submit" class="primary">Guardar</button></div>
-                </form>
-              </div>`
-            : ''
+          s.email
+            ? `<dl class="facts">
+                <dt>Por correo a</dt><dd>${s.email.to.map((x) => esc(x)).join(', ')}</dd>
+                <dt>Desde</dt><dd>${esc(s.email.from)}</dd>
+                <dt>Servidor</dt><dd><code>${esc(s.email.host)}:${s.email.port}</code> (${SECURE[s.email.secure] ?? esc(s.email.secure)})</dd>
+              </dl>`
+            : '<p class="muted">Sin correo: los avisos (cambios pendientes, divergencias, fallos) van al registro y a la actividad. Para recibirlos por correo, define SMTP_HOST, SMTP_FROM y MINIGIT_NOTIFY_EMAIL.</p>'
         }
-        ${
-          desktop
-            ? `<div class="card" id="desktop-card">
-                <h3>App de escritorio</h3>
-                <p class="muted">Minigit funciona en este equipo en segundo plano: replica tus push y cada ${s.reconcile.pollMinutes || '?'} min mira si algo ha cambiado en las plataformas. Mientras está cerrado no replica; al volver a abrirlo se pone al día solo.</p>
-                <label class="choice"><input type="checkbox" id="autostart" ${desktop.autostart ? 'checked' : ''}> Arrancar Minigit al iniciar sesión</label>
-                <div class="actions spaced-top"><button class="danger subtle" data-action="quit">Salir de Minigit</button></div>
-              </div>`
-            : ''
-        }
-        <div class="card">
-          <h3>Avisos</h3>
-          ${
-            s.email
-              ? `<dl class="facts">
-                  <dt>Por correo a</dt><dd>${s.email.to.map((x) => esc(x)).join(', ')}</dd>
-                  <dt>Desde</dt><dd>${esc(s.email.from)}</dd>
-                  <dt>Servidor</dt><dd><code>${esc(s.email.host)}:${s.email.port}</code> (${SECURE[s.email.secure] ?? esc(s.email.secure)})</dd>
-                </dl>`
-              : '<p class="muted">Sin correo: los avisos (cambios pendientes, divergencias, fallos) van al registro y a la actividad. Para recibirlos por correo, define SMTP_HOST, SMTP_FROM y MINIGIT_NOTIFY_EMAIL.</p>'
-          }
-          <div class="actions spaced-top"><button data-action="test-notify">Probar avisos</button></div>
-        </div>
-        <div class="card">
-          <h3>Token de acceso</h3>
-          <p>${
-            s.token.source === 'env'
-              ? 'Viene de la variable MINIGIT_API_TOKEN. Para cambiarlo, cambia la variable y reinicia Minigit.'
-              : `Generado por Minigit y guardado en <code class="path">${esc(s.token.file)}</code>. Para cambiarlo, borra ese archivo (o define MINIGIT_API_TOKEN) y reinicia Minigit.`
-          }</p>
-          <p class="muted small">Sirve para entrar en esta interfaz y para la API. Al cambiarlo, todas las sesiones tienen que volver a entrar.</p>
-        </div>
-        <div class="card">
-          <h3>Límites</h3>
-          <dl class="facts">
-            <dt>Tamaño de un push</dt><dd>hasta ${bytes(s.limits.maxPushBytes)}</dd>
-            <dt>Tiempo de una operación git</dt><dd>${s.limits.gitTimeoutSeconds} s</dd>
-            ${s.local ? `<dt>Dónde busca proyectos</dt><dd>${s.localRoots.length ? s.localRoots.map((r) => `<code class="path">${esc(r)}</code>`).join(' ') : 'los discos o la carpeta del usuario'}</dd>` : ''}
-          </dl>
-        </div>
-        <div class="card">
-          <h3>Apariencia</h3>
-          <fieldset class="choices">
-            <legend class="muted">Tema</legend>
-            ${[
-              ['system', 'Como el sistema'],
-              ['light', 'Claro'],
-              ['dark', 'Oscuro'],
-            ]
-              .map(([v, l]) => `<label class="choice"><input type="radio" name="theme" value="${v}" ${theme === v ? 'checked' : ''}> ${l}</label>`)
-              .join('')}
-          </fieldset>
-        </div>
-        <div class="card">
-          <h3>Atajos de teclado</h3>
-          <dl class="facts keys">${SHORTCUTS.map(([k, d]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd>`).join('')}</dl>
-        </div>
+        <div class="actions spaced-top"><button data-action="test-notify">Probar avisos</button></div>
+      </div>
+      <div class="card">
+        <h3>Apariencia</h3>
+        <fieldset class="choices">
+          <legend class="muted">Tema</legend>
+          ${[
+            ['system', 'Como el sistema'],
+            ['light', 'Claro'],
+            ['dark', 'Oscuro'],
+          ]
+            .map(([v, l]) => `<label class="choice"><input type="radio" name="theme" value="${v}" ${theme === v ? 'checked' : ''}> ${l}</label>`)
+            .join('')}
+        </fieldset>
+      </div>
+      <div class="card" id="server-card">
+        <h3>Servidor</h3>
+        <dl class="facts">
+          <dt>Versión</dt><dd>${esc(s.version)}</dd>
+          <dt>En marcha</dt><dd title="${esc(when(s.startedAt))}">desde ${ago(s.startedAt)}</dd>
+          <dt>Dónde se ejecuta</dt><dd>${s.local ? 'En este equipo: «Este equipo» está disponible.' : 'En un servidor: «Este equipo» está desactivado.'}</dd>
+          <dt>Dirección</dt><dd><code>${esc(s.serverUrl)}</code></dd>
+          <dt>Dirección pública</dt><dd>${s.publicUrl ? `<code>${esc(s.publicUrl)}</code>` : `<span class="muted">${s.desktop ? 'no hace falta: la app consulta las plataformas cada pocos minutos' : 'sin definir (MINIGIT_PUBLIC_URL): sin webhooks automáticos'}</span>`}</dd>
+          <dt>Datos</dt><dd><code class="path">${esc(s.dataDir)}</code></dd>
+          <dt>Disco</dt><dd>${s.diskHealthy ? '<span class="badge ok">Se puede escribir</span>' : '<span class="badge err">No se puede escribir</span>'}</dd>
+          <dt>Almacenamiento</dt><dd>${s.storage === 'sqlite' ? 'SQLite (minigit.db)' : 'Archivos JSON'}</dd>
+          <dt>Programas</dt><dd>Node ${esc(s.node)} · git ${esc(s.git)}</dd>
+          <dt>Registro</dt><dd>${esc(s.log.format)}, nivel ${esc(s.log.level)}</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h3>Token de acceso</h3>
+        <p>${
+          s.token.source === 'env'
+            ? 'Viene de la variable MINIGIT_API_TOKEN. Para cambiarlo, cambia la variable y reinicia Minigit.'
+            : `Generado por Minigit y guardado en <code class="path">${esc(s.token.file)}</code>. Para cambiarlo, borra ese archivo (o define MINIGIT_API_TOKEN) y reinicia Minigit.`
+        }</p>
+        <p class="muted small">Sirve para entrar en esta interfaz y para la API. Al cambiarlo, todas las sesiones tienen que volver a entrar.</p>
+      </div>
+      <div class="card">
+        <h3>Límites</h3>
+        <dl class="facts">
+          <dt>Tamaño de un push</dt><dd>hasta ${bytes(s.limits.maxPushBytes)}</dd>
+          <dt>Tiempo de una operación git</dt><dd>${s.limits.gitTimeoutSeconds} s</dd>
+          ${s.local ? `<dt>Dónde busca proyectos</dt><dd>${s.localRoots.length ? s.localRoots.map((r) => `<code class="path">${esc(r)}</code>`).join(' ') : 'los discos o la carpeta del usuario'}</dd>` : ''}
+        </dl>
+      </div>
+      <div class="card">
+        <h3>Atajos de teclado</h3>
+        <dl class="facts keys">${SHORTCUTS.map(([k, d]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd>`).join('')}</dl>
       </div>
     </div>`;
   view.onchange = (e) => {
@@ -150,7 +146,7 @@ export async function settingsPage(_params, view) {
     e.preventDefault();
     const form = e.target;
     void busy(form.querySelector('[type=submit]'), async () => {
-      await api('POST', '/api/local/identity', Object.fromEntries(new FormData(form)));
+      await api('POST', '/api/local/identity/global', Object.fromEntries(new FormData(form)));
       toast('Firma guardada');
     });
   };
