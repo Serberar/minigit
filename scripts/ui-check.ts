@@ -3,7 +3,7 @@
 // guarda capturas y falla si la página tiene algún error de JavaScript o una petición falla.
 //   node scripts/ui-check.ts [carpeta de capturas]
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -95,7 +95,28 @@ const apiFor = (platform: string) => ({
         updatedAt: new Date(Date.now() - i * 86_400_000).toISOString(),
         defaultBranch: 'main',
         archived: false,
-      }));
+      }))
+      .concat(
+        // Repositorios de otros (organizaciones, otras personas) a los que "ana" tiene acceso.
+        (existsSync(path.join(tmp, 'r', platform)) ? readdirSync(path.join(tmp, 'r', platform)) : [])
+          .filter((owner) => owner !== 'ana' && !owner.endsWith('.git'))
+          .flatMap((owner) =>
+            readdirSync(path.join(tmp, 'r', platform, owner))
+              .filter((n) => n.endsWith('.git'))
+              .map((n) => ({
+                fullName: `${owner}/${n.slice(0, -4)}`,
+                name: n.slice(0, -4),
+                owner,
+                private: true,
+                description: '',
+                remote: path.join(tmp, 'r', platform, owner, n),
+                webUrl: '',
+                updatedAt: new Date(Date.now() - 400 * 86_400_000).toISOString(),
+                defaultBranch: 'main',
+                archived: false,
+              })),
+          ),
+      );
   },
   createRepository: async (r: { owner: string | null; name: string }) => {
     const p = repoDir(platform, r.owner ?? 'ana', r.name);
@@ -545,6 +566,25 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   await evaluate(`document.querySelector('[data-act="batch-dismiss"]')?.click()`);
   await sleep(200);
   if (await evaluate(`!!document.querySelector('#batch')`)) problems.push('inicio: la tarjeta de la conversión no se cierra');
+  await evaluate(`document.querySelector('.tabs [data-tab="minigit"]').click()`);
+  await settle();
+
+  // Compartidos contigo: dos de un curso antiguo y uno de la empresa; se ocultan los del curso de una vez.
+  for (const [owner, name] of [['curso-2023', 'html'], ['curso-2023', 'javascript'], ['empresa', 'sgi']]) await git(tmp, 'init', '-q', '--bare', '--initial-branch=main', repoDir('gitlab', owner, name));
+  await evaluate(`document.querySelector('[data-act="refresh"]').click()`);
+  for (let i = 0; i < 30 && (await evaluate(`document.querySelector('[data-act="refresh"]').disabled`)); i++) await sleep(200);
+  await evaluate(`document.querySelector('.tabs [data-tab="compartidos"]')?.click()`);
+  await settle();
+  await shot('01d-inicio-compartidos');
+  if ((await evaluate(`document.querySelectorAll('.project-list > li').length`)) !== 3) problems.push('inicio: compartidos contigo no muestra los 3 de otros');
+  await evaluate(`window.confirm = () => true; document.querySelector('[data-act="hide-group"][data-group="curso-2023"]').click()`);
+  for (let i = 0; i < 30 && (await evaluate(`document.querySelectorAll('.project-list > li').length`)) !== 1; i++) await sleep(200);
+  await evaluate(`location.reload()`);
+  for (let i = 0; i < 50 && !(await evaluate(`!!document.querySelector('.tabs [data-tab="compartidos"]')`)); i++) await sleep(200);
+  await evaluate(`document.querySelector('.tabs [data-tab="compartidos"]').click()`);
+  await settle();
+  const sharedLeft = await evaluate(`[...document.querySelectorAll('.project-list > li strong')].map((s) => s.textContent)`);
+  if (JSON.stringify(sharedLeft) !== JSON.stringify(['empresa/sgi (GitLab)'])) problems.push(`inicio: tras ocultar el grupo y recargar quedan ${JSON.stringify(sharedLeft)}`);
   await evaluate(`document.querySelector('.tabs [data-tab="minigit"]').click()`);
   await settle();
 

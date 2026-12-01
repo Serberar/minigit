@@ -118,3 +118,19 @@ describe('inicio: lo guardado un momento no se queda viejo', () => {
     assert.equal(v.repositories[0]!.mirror, 'web');
   });
 });
+
+describe('inicio: ocultar repositorios', () => {
+  it('se guarda en Minigit, se ve en la lista y se puede deshacer; datos raros se rechazan', async () => {
+    const t = createTestApp();
+    t.api.repositories['uno'] = [repo('uno', 'curso/a'), repo('uno', 'curso/b'), repo('uno', 'empresa/sgi')];
+    await t.app.projects.setHidden({ remotes: ['https://uno.example/curso/a.git', 'https://uno.example/curso/b.git'], hidden: true });
+    let v = await t.app.projects.list({});
+    assert.deepEqual(v.repositories.map((r) => [r.fullName, r.hidden]), [['curso/a', true], ['curso/b', true], ['empresa/sgi', false]]);
+    await t.app.projects.setHidden({ remotes: ['https://uno.example/curso/b.git'], hidden: false });
+    v = await t.app.projects.list({});
+    assert.deepEqual(v.repositories.filter((r) => r.hidden).map((r) => r.fullName), ['curso/a']);
+    for (const remotes of [[], [''], Array.from({ length: 1001 }, (_, i) => `r${i}`)]) {
+      await assert.rejects(t.app.projects.setHidden({ remotes, hidden: true }), (e: any) => e.kind === 'validation');
+    }
+  });
+});

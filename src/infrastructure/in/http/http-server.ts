@@ -402,6 +402,14 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   // Inicio: GET /api/projects (?refresh=1 vuelve a preguntar a los servicios); POST /api/projects/archive.
   if (resource === 'projects') {
     if (name === undefined && method === 'GET') return sendJson(res, 200, await app.projects.list({ refresh: url.searchParams.get('refresh') === '1' }));
+    if (name === 'hide' && action === undefined && method === 'POST') {
+      const body = await readJson(req);
+      const remotes = body['remotes'];
+      if (!Array.isArray(remotes) || remotes.some((r) => typeof r !== 'string')) throw new HttpError(400, 'Falta el campo "remotes" (lista de repositorios).');
+      if (typeof body['hidden'] !== 'boolean') throw new HttpError(400, 'Falta el campo "hidden" (true o false).');
+      await app.projects.setHidden({ remotes: remotes as string[], hidden: body['hidden'] });
+      return send(res, 204, 'text/plain; charset=utf-8', '');
+    }
     if (name === 'archive' && action === undefined && method === 'POST') {
       const body = await readJson(req);
       if (typeof body['archived'] !== 'boolean') throw new HttpError(400, 'Falta el campo "archived" (true o false).');

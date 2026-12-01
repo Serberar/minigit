@@ -41,7 +41,15 @@ export async function homePage({ query }, view) {
   const info = await serverInfo().catch(() => ({ local: false }));
   let data = await api('GET', '/api/projects');
   let batch = await loadBatch().catch(() => null);
-  const hidden = new Set(store.get('ocultos', []));
+  // Lo que se ocultó antes en esta ventana pasa a guardarse en Minigit (así no se pierde).
+  const old = store.get('ocultos', []);
+  if (Array.isArray(old) && old.length) {
+    await api('POST', '/api/projects/hide', { remotes: old, hidden: true }).catch(() => undefined);
+    store.set('ocultos', []);
+    data = await api('GET', '/api/projects');
+  }
+  // El grupo (o la persona) de un repositorio: lo primero de su nombre completo.
+  const groupOf = (r) => r.fullName.split('/')[0];
   const picked = new Set();
 
   const reload = async (refresh = true) => {
@@ -56,12 +64,14 @@ export async function homePage({ query }, view) {
   const tabs = () => {
     const list = [{ id: 'minigit', label: 'Minigit', count: data.mirrors.filter((m) => state.archived || !m.archived).length }];
     for (const a of data.accounts) {
-      list.push({ id: a.platform, label: a.login ? `${a.label} · ${a.login}` : a.label, count: data.repositories.filter((r) => r.platform === a.platform && r.mine && loose(r) && !hidden.has(r.remote)).length, error: a.error });
+      list.push({ id: a.platform, label: a.login ? `${a.label} · ${a.login}` : a.label, count: data.repositories.filter((r) => r.platform === a.platform && r.mine && loose(r) && !r.hidden).length, error: a.error });
     }
     const shared = data.repositories.filter((r) => !r.mine && loose(r));
-    if (shared.length) list.push({ id: 'compartidos', label: 'Compartidos contigo', count: shared.filter((r) => !hidden.has(r.remote)).length });
+    if (shared.length) list.push({ id: 'compartidos', label: 'Compartidos contigo', count: shared.filter((r) => !r.hidden).length });
     return list;
   };
+
+  const hiddenCount = () => data.repositories.filter((r) => r.hidden && !r.mirror).length;
 
   const paint = () => {
     const all = tabs();
@@ -83,7 +93,7 @@ export async function homePage({ query }, view) {
       <div class="toolbar">
         <input id="home-search" type="search" placeholder="Buscar proyecto… (/)" aria-label="Buscar proyecto" value="${esc(state.query)}">
         <label class="choice"><input type="checkbox" id="show-archived" ${state.archived ? 'checked' : ''}> Ver archivados</label>
-        ${hidden.size ? `<label class="choice"><input type="checkbox" id="show-hidden" ${state.showHidden ? 'checked' : ''}> Ver ocultos (${hidden.size})</label>` : ''}
+        ${hiddenCount() ? `<label class="choice"><input type="checkbox" id="show-hidden" ${state.showHidden ? 'checked' : ''}> Ver ocultos (${hiddenCount()})</label>` : ''}
       </div>
       <div id="tab-body">${state.tab === 'minigit' ? minigitTab() : repoTab(tab)}</div>`;
     syncPicked();
@@ -135,13 +145,16 @@ export async function homePage({ query }, view) {
     if (tab?.error) return `<div class="result err">No se pudo leer ${esc(tab.label)}: ${esc(tab.error)}. Revisa su token en <a href="#/cuentas">Cuentas</a>.</div>`;
     const mineTab = state.tab !== 'compartidos';
     const base = data.repositories.filter((r) => (mineTab ? r.platform === state.tab && r.mine : !r.mine) && loose(r));
-    const visible = base.filter((r) => (state.showHidden || !hidden.has(r.remote)) && (matches(r.fullName) || matches(r.description)));
+    const visible = base.filter((r) => (state.showHidden || !r.hidden) && (matches(r.fullName) || matches(r.description)));
+    // En compartidos, ocultar de una vez todos los de un grupo o persona.
+    const groups = mineTab ? [] : [...new Set(base.filter((r) => !r.hidden).map(groupOf))].map((g) => [g, base.filter((r) => !r.hidden && groupOf(r) === g).length]);
     const intro = mineTab
       ? `<p class="muted small">Los que solo están en ${esc(tab?.label ?? '')}. Al pasarlos a Minigit, se crean también en tus otros servicios con todo su contenido, y desde entonces Minigit los mantiene iguales. El original no se toca.</p>`
       : '<p class="muted small">Repositorios de organizaciones o de otras personas a los que tienes acceso. Puedes pasarlos a Minigit igual que los tuyos, u ocultar los que no uses.</p>';
     if (!base.length) return `${intro}${emptyState(mineTab ? 'No queda ninguno por pasar a Minigit: todos están ya en Minigit.' : 'No hay ninguno.')}`;
     return `
       ${intro}
+      ${groups.length > 1 ? `<div class="toolbar"><span class="muted small">Ocultar todos los de:</span> ${groups.map(([g, n]) => `<button class="small subtle" data-act="hide-group" data-group="${esc(g)}">${esc(g)} (${n})</button>`).join(' ')}</div>` : ''}
       <div class="toolbar">
         <label class="choice"><input type="checkbox" id="pick-all"> Marcar todos (${visible.length})</label>
         <button class="primary" id="convert-picked" disabled>Pasar marcados a Minigit</button>
@@ -158,14 +171,14 @@ export async function homePage({ query }, view) {
           <strong>${esc(state.tab === 'compartidos' ? `${r.fullName} (${r.label})` : r.name)}</strong>
           <span class="badge neutral">${r.private ? 'Privado' : 'Público'}</span>
           ${r.archived ? '<span class="badge neutral">Archivado</span>' : ''}
-          ${hidden.has(r.remote) ? '<span class="badge neutral">Oculto</span>' : ''}
+          ${r.hidden ? '<span class="badge neutral">Oculto</span>' : ''}
           ${r.alsoIn.length ? `<span class="badge warn" title="Hay uno con el mismo nombre en ${esc(r.alsoIn.join(', '))}: al pasarlo a Minigit se usa ese mismo">También en ${esc(r.alsoIn.join(', '))}</span>` : ''}
           ${r.description ? `<div class="muted small">${esc(r.description)}</div>` : ''}
         </div>
         <div class="row-actions">
           <button class="small primary" data-act="adopt-one" data-index="${i}">Pasar a Minigit</button>
           <button class="small subtle" data-act="archive" data-index="${i}" data-archived="${r.archived ? '0' : '1'}">${r.archived ? 'Desarchivar' : 'Archivar'}</button>
-          ${state.tab === 'compartidos' || hidden.has(r.remote) ? `<button class="small subtle" data-act="hide" data-index="${i}">${hidden.has(r.remote) ? 'Mostrar' : 'Ocultar'}</button>` : ''}
+          ${state.tab === 'compartidos' || r.hidden ? `<button class="small subtle" data-act="hide" data-index="${i}">${r.hidden ? 'Mostrar' : 'Ocultar'}</button>` : ''}
         </div>
       </li>`;
   };
@@ -247,6 +260,14 @@ export async function homePage({ query }, view) {
     if (e.target.closest('#convert-picked')) return void adopt(data.repositories.filter((r) => picked.has(r.remote))).catch((err) => toast(err.message, true));
   };
 
+  // Ocultar o mostrar: se guarda en Minigit y se ve al momento.
+  const hide = async (repos, value) => {
+    await api('POST', '/api/projects/hide', { remotes: repos.map((r) => r.remote), hidden: value });
+    for (const r of data.repositories) if (repos.includes(r)) r.hidden = value;
+    paint();
+    toast(value ? `${plural(repos.length, 'repositorio oculto', 'repositorios ocultos')}` : 'Vuelve a verse');
+  };
+
   const act = async (btn) => {
     const repo = btn.dataset.index !== undefined ? data.repositories[Number(btn.dataset.index)] : null;
     switch (btn.dataset.act) {
@@ -271,10 +292,12 @@ export async function homePage({ query }, view) {
       case 'adopt-one':
         return adopt([repo]);
       case 'hide':
-        if (hidden.has(repo.remote)) hidden.delete(repo.remote);
-        else hidden.add(repo.remote);
-        store.set('ocultos', [...hidden]);
-        return paint();
+        return hide([repo], !repo.hidden);
+      case 'hide-group': {
+        const list = data.repositories.filter((r) => !r.mine && !r.hidden && groupOf(r) === btn.dataset.group);
+        if (!confirm(`¿Ocultar los ${list.length} repositorios de ${btn.dataset.group}? Siguen en su servicio: solo dejan de salir aquí (con "Ver ocultos" los vuelves a ver).`)) return;
+        return hide(list, true);
+      }
       case 'archive': {
         const archived = btn.dataset.archived === '1';
         const what = btn.dataset.mirror ? `el proyecto ${btn.dataset.mirror} en todos sus servicios` : repo.fullName;

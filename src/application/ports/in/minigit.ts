@@ -588,6 +588,8 @@ export interface ProjectRepositoryView extends PlatformRepositoryView {
   readonly mine: boolean;
   // Otras cuentas con un repositorio del mismo nombre que aún no está en Minigit.
   readonly alsoIn: readonly string[];
+  // Lo ocultó el usuario (no estorba en su pestaña).
+  readonly hidden: boolean;
 }
 
 export interface ProjectsView {
@@ -606,6 +608,8 @@ export interface Projects {
   list(input: { refresh?: boolean | undefined }): Promise<ProjectsView>;
   // Archiva o desarchiva un proyecto de Minigit (en todos sus servicios) o un repositorio de una cuenta.
   setArchived(input: { mirror?: string | undefined; platform?: string | undefined; remote?: string | undefined; archived: boolean }): Promise<{ outcomes: readonly OutcomeView[] }>;
+  // Oculta o vuelve a mostrar repositorios en Inicio (solo en Minigit: no cambia nada en los servicios).
+  setHidden(input: { remotes: readonly string[]; hidden: boolean }): Promise<void>;
 }
 
 export interface PlatformSettingsView {

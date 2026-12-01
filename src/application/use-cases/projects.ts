@@ -18,6 +18,7 @@ import type {
 } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
+import type { HiddenRepositories } from '../ports/out/hidden-repositories.ts';
 import type { PlatformApi } from '../ports/out/platform-api.ts';
 
 export interface ProjectsDeps {
@@ -29,6 +30,7 @@ export interface ProjectsDeps {
   readonly connectors: ConnectorCatalog;
   readonly api: PlatformApi;
   readonly clock: Clock;
+  readonly hidden: HiddenRepositories;
   // Minigit funciona en este equipo (hay carpetas del disco que buscar y conectar).
   readonly local: boolean;
 }
@@ -57,7 +59,8 @@ export class ProjectsUseCase implements Projects {
   async list(input: { refresh?: boolean | undefined }): Promise<ProjectsView> {
     const { listAccounts, listMirrors, local } = this.#deps;
     if (input.refresh) this.#cache.clear();
-    const [accountViews, mirrorViews, folders] = await Promise.all([listAccounts.execute(), listMirrors.execute(), this.#folders()]);
+    const [accountViews, mirrorViews, folders, hiddenList] = await Promise.all([listAccounts.execute(), listMirrors.execute(), this.#folders(), this.#deps.hidden.list()]);
+    const hidden = new Set(hiddenList);
     const usable = accountViews.filter((a) => a.automate && !a.error);
     const lists = await Promise.all(
       usable.map(async (a) => {
@@ -87,6 +90,7 @@ export class ProjectsUseCase implements Projects {
         platform: account.platform,
         label: account.label,
         mine: Boolean(account.account) && r.owner.toLowerCase() === account.account!.login.toLowerCase(),
+        hidden: hidden.has(r.remote),
         alsoIn: r.mirror ? [] : [...new Set(loose.filter((x) => x.platform !== account.platform && x.name === r.name.toLowerCase()).map((x) => x.label))],
       })),
     );
@@ -116,6 +120,12 @@ export class ProjectsUseCase implements Projects {
     } catch (error) {
       return { outcomes: [{ platform, label: connector.label, result: 'failed', detail: message(error) }] };
     }
+  }
+
+  async setHidden(input: { remotes: readonly string[]; hidden: boolean }): Promise<void> {
+    if (input.remotes.length === 0 || input.remotes.length > 1000) throw DomainError.validation('Indica qué repositorios ocultar o mostrar.');
+    if (input.remotes.some((r) => typeof r !== 'string' || !r.trim() || r.length > 2048)) throw DomainError.validation('Repositorio no válido.');
+    await this.#deps.hidden.set(input.remotes, input.hidden);
   }
 
   async #repositories(platform: string): Promise<PlatformRepositoryView[]> {

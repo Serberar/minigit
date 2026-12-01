@@ -68,6 +68,7 @@ import type { SyncRecordStore } from './application/ports/out/sync-record-store.
 import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
 import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
 import { JsonWebhookSecrets } from './infrastructure/out/persistence/json-webhook-secrets.ts';
+import { JsonHiddenRepositories } from './infrastructure/out/persistence/json-hidden-repositories.ts';
 
 export const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -231,6 +232,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
       connectors,
       api: connectors,
       clock,
+      hidden: new JsonHiddenRepositories(config.dataDir),
       local: local,
     }),
     adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock }),

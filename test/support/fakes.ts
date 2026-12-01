@@ -32,6 +32,7 @@ import { AccountSetupUseCase } from '../../src/application/use-cases/account-set
 import { AdoptBatchUseCase } from '../../src/application/use-cases/adopt-batch.ts';
 import { ProjectsUseCase } from '../../src/application/use-cases/projects.ts';
 import type { ConnectorSetup } from '../../src/application/ports/out/connector-setup.ts';
+import type { HiddenRepositories } from '../../src/application/ports/out/hidden-repositories.ts';
 import type { GitIdentity, LocalIdentityStore, SshKey } from '../../src/application/ports/out/local-identity.ts';
 import { GetOverviewUseCase } from '../../src/application/use-cases/get-overview.ts';
 import { ExploreRepositoryUseCase } from '../../src/application/use-cases/explore-repository.ts';
@@ -706,6 +707,19 @@ export class MemoryConnectorSetup implements ConnectorSetup {
   }
 }
 
+export class MemoryHiddenRepositories implements HiddenRepositories {
+  readonly remotes = new Set<string>();
+  async list() {
+    return [...this.remotes];
+  }
+  async set(remotes: readonly string[], hidden: boolean) {
+    for (const r of remotes) {
+      if (hidden) this.remotes.add(r);
+      else this.remotes.delete(r);
+    }
+  }
+}
+
 export class FixedClock implements Clock {
   current = new Date('2026-01-01T10:00:00Z');
   now() {
@@ -798,6 +812,7 @@ export function createTestApp() {
       connectors,
       api,
       clock,
+      hidden: new MemoryHiddenRepositories(),
       local: true,
     }),
     adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock }),
