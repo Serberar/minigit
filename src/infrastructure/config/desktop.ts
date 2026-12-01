@@ -63,6 +63,23 @@ export async function clearRunning(dataDir: string): Promise<void> {
 
 // Abre una dirección http(s) de este equipo en el navegador por defecto. Solo direcciones de 127.0.0.1: nunca
 // se pasa nada que el sistema pudiera interpretar como una orden.
+// Una página https cualquiera, sin comillas ni espacios (se abre con el navegador de siempre, sin shell).
+const EXTERNAL_URL = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9\/_.~%:@!$&'()*+,;=?#-]*)?$/;
+
+export function openExternal(url: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+  if (!EXTERNAL_URL.test(url)) return Promise.reject(new Error(`Dirección no permitida: ${url}`));
+  const [cmd, args] =
+    platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]] : platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
 const LOCAL_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/[A-Za-z0-9/_.?=&#-]*$/;
 
 export function openInBrowser(url: string, platform: NodeJS.Platform = process.platform): Promise<void> {

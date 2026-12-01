@@ -40,6 +40,10 @@ describe('HTTP de la app de escritorio', () => {
           autostart = on;
         },
         openWindow: async () => void calls.push('open'),
+        openLink: async (url) => {
+          if (!url.startsWith('https://')) throw new Error(`Dirección no permitida: ${url}`);
+          calls.push(`link:${url}`);
+        },
         quit: () => calls.push('quit'),
       },
     });
@@ -78,9 +82,11 @@ describe('HTTP de la app de escritorio', () => {
     assert.deepEqual(await on.json(), { autostart: true });
     assert.equal((await fetch(`${base}/api/desktop/autostart`, { method: 'POST', headers: auth, body: JSON.stringify({ enabled: 'sí' }) })).status, 400);
     assert.equal((await fetch(`${base}/api/desktop/open`, { method: 'POST', headers: auth })).status, 204);
+    assert.equal((await fetch(`${base}/api/desktop/open-link`, { method: 'POST', headers: auth, body: JSON.stringify({ url: 'https://gitlab.com/-/user_settings/personal_access_tokens' }) })).status, 204);
+    assert.equal((await fetch(`${base}/api/desktop/open-link`, { method: 'POST', headers: auth, body: JSON.stringify({ url: 'file:///C:/x' }) })).status, 400);
     assert.equal((await fetch(`${base}/api/desktop/quit`, { method: 'POST', headers: auth })).status, 202);
     await new Promise((r) => setTimeout(r, 200));
-    assert.deepEqual(calls, ['autostart:true', 'open', 'quit']);
+    assert.deepEqual(calls, ['autostart:true', 'open', 'link:https://gitlab.com/-/user_settings/personal_access_tokens', 'quit']);
   });
 
   it('en un servidor no existen ni la entrada con código ni los controles de escritorio, ni las cuentas desde la interfaz', async () => {

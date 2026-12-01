@@ -368,35 +368,42 @@ else {
   await shot('33-commit');
   if (!(await evaluate(`document.querySelectorAll('.diff-file').length > 0`))) problems.push('el detalle del commit no muestra archivos');
 }
-// Cuentas: los repositorios de una y convertir uno en espejo.
-await open('#/cuentas/github');
-await shot('07-cuenta-repositorios');
-const adoptButton = await evaluate(`[...document.querySelectorAll('#repo-list li')].findIndex((li) => li.textContent.includes('proyecto-antiguo'))`);
-if (adoptButton < 0) problems.push('la cuenta no muestra el repositorio proyecto-antiguo');
+// Cuentas: solo las conectadas, y "Ver sus proyectos" lleva a su pestaña de Inicio.
+await open('#/cuentas');
+await shot('07-cuentas');
+const cards = await evaluate(`[...document.querySelectorAll('.card.account h3')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
+if (JSON.stringify(cards) !== JSON.stringify(['GitHub Conectada', 'GitLab Conectada', 'Forgejo Solo git'])) problems.push(`cuentas: ${JSON.stringify(cards)}`);
+await evaluate(`document.querySelector('.card.account a[href^="#/?pestana=github"]').click()`);
+await settle();
+if ((await evaluate(`document.querySelector('.tabs .tab.active')?.dataset.tab`)) !== 'github') problems.push('cuentas: "Ver sus proyectos" no abre la pestaña de GitHub en Inicio');
+// Pasar a Minigit uno solo desde su pestaña de Inicio.
+const adoptButton = await evaluate(`[...document.querySelectorAll('.project-list > li')].findIndex((li) => li.textContent.includes('proyecto-antiguo'))`);
+if (adoptButton < 0) problems.push('inicio: la pestaña de GitHub no muestra proyecto-antiguo');
 else {
-  await evaluate(`document.querySelectorAll('#repo-list li')[${adoptButton}].querySelector('[data-adopt]').click()`);
-  await sleep(500);
+  await evaluate(`document.querySelectorAll('.project-list > li')[${adoptButton}].querySelector('[data-act="adopt-one"]').click()`);
+  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
   await shot('08-convertir-en-espejo');
   await evaluate(`document.querySelector('#modal form').requestSubmit()`);
-  for (let i = 0; i < 50 && !(await evaluate(`location.hash.startsWith('#/espejos/proyecto-antiguo')`)); i++) await sleep(200);
-  await settle();
+  for (let i = 0; i < 100 && (await git(repoDir('gitlab', 'ana', 'proyecto-antiguo'), 'rev-parse', '--verify', '-q', 'refs/heads/main').catch(() => ({ code: 1 }))).code !== 0; i++) await sleep(200);
+  for (let i = 0; i < 100 && !(await evaluate(`/Conversión terminada/.test(document.querySelector('#batch h3')?.textContent ?? '')`)); i++) await sleep(200);
+  await open('#/espejos/proyecto-antiguo');
   await shot('09-espejo-convertido');
   const status = await evaluate(`document.querySelector('.repo-head .badge')?.textContent`);
   if (status !== 'Sincronizado') problems.push(`el espejo convertido no está sincronizado: ${status}`);
   const copied = existsSync(repoDir('gitlab', 'ana', 'proyecto-antiguo')) && (await git(repoDir('gitlab', 'ana', 'proyecto-antiguo'), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code === 0;
   if (!copied) problems.push('la rama main no llegó al repositorio creado en GitLab');
 }
-// Convertir varios a la vez: marcar todos los que aún no son espejo y pasarlos a GitLab en segundo plano.
-await open('#/cuentas/github');
-const pickable = await evaluate(`document.querySelectorAll('#repo-list [data-pick]').length`);
+// Convertir varios a la vez desde Inicio: marcar todos los que aún no son espejo y pasarlos a GitLab en segundo plano.
+await open('#/?pestana=github');
+const pickable = await evaluate(`document.querySelectorAll('.project-list [data-pick]').length`);
 if (pickable !== 3) problems.push(`convertir varios: se esperaban 3 repositorios por convertir y hay ${pickable}`);
 await evaluate(`(() => { const all = document.querySelector('#pick-all'); all.checked = true; all.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-if ((await evaluate(`document.querySelector('#convert-picked').textContent`)) !== 'Convertir 3 marcados') problems.push('convertir varios: el botón no cuenta los marcados');
+if ((await evaluate(`document.querySelector('#convert-picked').textContent`)) !== 'Pasar 3 a Minigit') problems.push('convertir varios: el botón no cuenta los marcados');
 await evaluate(`document.querySelector('#convert-picked').click()`);
 for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
 await shot('09b-convertir-varios');
 await evaluate(`document.querySelector('#modal form').requestSubmit()`);
-for (let i = 0; i < 150 && !(await evaluate(`/Conversión terminada/.test(document.querySelector('#batch h3')?.textContent ?? '')`)); i++) await sleep(200);
+for (let i = 0; i < 150 && !(await evaluate(`/Conversión terminada/.test(document.querySelector('#batch h3')?.textContent ?? '') && document.querySelectorAll('#batch .people-list li').length === 3`)); i++) await sleep(200);
 await settle();
 await shot('09c-conversion-terminada');
 const batchStates = await evaluate(`[...document.querySelectorAll('#batch .people-list li')].map((li) => li.querySelector('.badge').textContent)`);
@@ -405,7 +412,8 @@ for (const name of ['blog', 'utilidades']) {
   const ok = existsSync(repoDir('gitlab', 'ana', name)) && (await git(repoDir('gitlab', 'ana', name), 'rev-parse', '--verify', '-q', 'refs/heads/main')).code === 0;
   if (!ok) problems.push(`convertir varios: la rama main de ${name} no llegó a GitLab`);
 }
-if ((await evaluate(`document.querySelectorAll('#repo-list [data-pick]').length`)) !== 0) problems.push('convertir varios: al terminar, la lista sigue ofreciendo convertir');
+if ((await evaluate(`document.querySelectorAll('.project-list [data-pick]').length`)) !== 0) problems.push('convertir varios: al terminar, la lista sigue ofreciendo convertir');
+await evaluate(`document.querySelector('[data-act="batch-dismiss"]')?.click()`);
 // Ajustes del repositorio en las plataformas del espejo convertido (las dos con API simulada).
 await open('#/espejos/proyecto-antiguo/configuracion');
 await shot('36-ajustes-repositorio');
@@ -454,7 +462,11 @@ for (let i = 0; i < 150 && !(await evaluate(`document.body.textContent.includes(
 await settle();
 await shot('41-este-equipo');
 const groups = await evaluate(`[...document.querySelectorAll('.group-title')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
-if (JSON.stringify(groups) !== JSON.stringify(['Con Minigit 1', 'Sin Minigit 1'])) problems.push(`grupos de este equipo: ${JSON.stringify(groups)}`);
+if (JSON.stringify(groups) !== JSON.stringify(['Con Minigit 1', 'Sin Minigit 1'])) {
+  const server = await evaluate("fetch('/api/local/projects').then((r) => r.json()).then((d) => d.status + ' ' + d.projects.length)");
+  const pages = await evaluate("document.querySelectorAll('#view > .page').length + ' página(s); hash ' + location.hash");
+  problems.push(`grupos de este equipo: ${JSON.stringify(groups)} (servidor: ${server}; ${pages})`);
+}
 // Conectar a Minigit el proyecto que iba directo a la plataforma (el espejo se sugiere solo).
 await evaluate(`document.querySelector('[data-connect]').click()`);
 for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
@@ -537,6 +549,8 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   await open('#/');
   await evaluate(`document.querySelector('[data-act="refresh"]').click()`);
   for (let i = 0; i < 30 && (await evaluate(`document.querySelector('[data-act="refresh"]').disabled`)); i++) await sleep(200);
+  await settle();
+  await evaluate(`document.querySelector('.tabs [data-tab="minigit"]').click()`);
   await settle();
   await shot('01-inicio');
   const tabNames = await evaluate(`[...document.querySelectorAll('.tabs [data-tab]')].map((b) => b.dataset.tab)`);
@@ -640,7 +654,7 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
     connectors: opened.connectors,
     connectorSetup: opened.setup,
     logger: createLogger({ format: 'text', level: 'error', write: () => undefined }),
-    desktop: { autostart: async () => true, setAutostart: async () => undefined, openWindow: async () => undefined, quit: () => undefined },
+    desktop: { autostart: async () => true, setAutostart: async () => undefined, openWindow: async () => undefined, openLink: async () => undefined, quit: () => undefined },
   });
   await new Promise<void>((r) => desk.server.listen(4991, '127.0.0.1', r));
   // Entrar como lo hace la app al abrir el navegador: con un código de un solo uso.
@@ -650,19 +664,41 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   if (!(await evaluate(`!document.querySelector('#app').hidden && document.querySelector('#login').hidden`))) problems.push('escritorio: el código de entrada no abrió la sesión');
   await open('#/cuentas');
   await shot('50-escritorio-cuentas');
-  if ((await evaluate(`document.querySelectorAll('[data-act="edit-account"]').length`)) !== 3) problems.push('escritorio: no se puede configurar cada plataforma desde Cuentas');
-  await evaluate(`document.querySelector('[data-act="add-account"]').click()`);
-  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
-  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.family.value = 'gitlab'; f.family.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await sleep(100);
+  if (!(await evaluate(`document.body.textContent.includes('Todavía no has conectado ninguna cuenta')`))) problems.push('escritorio: sin cuentas no dice que no hay ninguna');
+  if (await evaluate(`document.querySelectorAll('.card.account').length`)) problems.push('escritorio: sin cuentas no debería haber tarjetas');
+  // Añadir cuenta → GitLab: la ventana explica cómo crear el token y su página.
+  const addFrom = async (family: string) => {
+    await evaluate(`document.querySelector('[data-act="add-menu"]').click()`);
+    await evaluate(`document.querySelector('[data-act="add"][data-family="${family}"]').click()`);
+    for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(100);
+  };
+  await addFrom('gitlab');
+  await sleep(400);
   await shot('51-escritorio-nueva-cuenta');
-  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.account.value = 'trabajo'; f['f:TOKEN'].value = 'glpat-de-prueba'; f['f:URL'].value = 'https://127.0.0.1:1'; f.requestSubmit(); })()`);
-  for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('GitLab (trabajo)')`)); i++) await sleep(200);
-  if (!(await evaluate(`document.body.textContent.includes('GitLab (trabajo)')`))) problems.push('escritorio: la cuenta nueva no aparece en Cuentas');
+  if ((await evaluate(`document.querySelector('#modal [data-action="token-page"]').title`)) !== 'https://gitlab.com/-/user_settings/personal_access_tokens?name=Minigit&description=Minigit&scopes=api,write_repository') problems.push('escritorio: la página del token de GitLab no es la esperada');
+  if ((await evaluate(`document.querySelector('#token-host').textContent`)) !== 'gitlab.com') problems.push('escritorio: no dice en qué servidor se crea el token');
+  if (await evaluate(`!!document.querySelector('#modal form').account`)) problems.push('escritorio: pide nombre para la primera cuenta de un servicio');
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.querySelector('details').open = true; f['f:URL'].value = 'https://127.0.0.1:1'; f['f:URL'].dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  if ((await evaluate(`document.querySelector('#modal [data-action="token-page"]').title`)) !== 'https://127.0.0.1:1/-/user_settings/personal_access_tokens?name=Minigit&description=Minigit&scopes=api,write_repository') problems.push('escritorio: con otro servidor, la página del token no cambia');
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f['f:TOKEN'].value = 'glpat-de-prueba'; f.requestSubmit(); })()`);
+  for (let i = 0; i < 50 && (await evaluate(`document.querySelector('#modal').open`)); i++) await sleep(200);
+  await settle();
+  // Una segunda cuenta del mismo servicio necesita nombre.
+  await addFrom('gitlab');
+  if (!(await evaluate(`!!document.querySelector('#modal form').account`))) problems.push('escritorio: la segunda cuenta de un servicio no pide nombre');
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.account.value = 'trabajo'; f['f:TOKEN'].value = 'glpat-otro'; f.querySelector('details').open = true; f['f:URL'].value = 'https://127.0.0.1:2'; f.requestSubmit(); })()`);
+  for (let i = 0; i < 50 && (await evaluate(`document.querySelector('#modal').open`)); i++) await sleep(200);
   await settle();
   await shot('52-escritorio-cuenta-guardada');
+  const deskCards = await evaluate(`[...document.querySelectorAll('.card.account h3')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
+  if (JSON.stringify(deskCards) !== JSON.stringify(['GitLab El token falla', 'GitLab (trabajo) El token falla'])) problems.push(`escritorio: tarjetas ${JSON.stringify(deskCards)}`);
+  if ((await evaluate(`document.querySelectorAll('.card.account [data-act="change"].primary').length`)) !== 2) problems.push('escritorio: con el token fallando, "Cambiar token" no se destaca');
   const stored = await readFile(path.join(vaultDir, 'credentials.enc'), 'utf8').catch(() => '');
   if (!stored || stored.includes('glpat-de-prueba')) problems.push('escritorio: la cuenta no se guardó cifrada');
+  // Quitar una.
+  await evaluate(`window.confirm = () => true; document.querySelectorAll('.card.account [data-act="remove"]')[1].click()`);
+  for (let i = 0; i < 30 && (await evaluate(`document.querySelectorAll('.card.account').length`)) !== 1; i++) await sleep(200);
+  if ((await evaluate(`document.querySelectorAll('.card.account').length`)) !== 1) problems.push('escritorio: quitar una cuenta no la quita');
   await open('#/ajustes');
   if (!(await evaluate(`!!document.querySelector('#desktop-card #autostart')?.checked`))) problems.push('escritorio: Ajustes no muestra el arranque automático');
   await shot('53-escritorio-ajustes');

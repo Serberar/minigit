@@ -30,6 +30,7 @@ import {
   freePort,
   installedExePath,
   openAppWindow,
+  openExternal,
   pngToIco,
   readRunning,
   startMenuShortcut,
@@ -361,6 +362,7 @@ async function main(): Promise<void> {
         await (enabled ? autostart.enable() : autostart.disable());
       },
       openWindow,
+      openLink: (url) => (NO_BROWSER ? Promise.resolve(void logger.info('Enlace pedido (sin navegador en este modo)', { event: 'desktop_link' })) : openExternal(url)),
       quit: () => stop(0),
     },
   });

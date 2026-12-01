@@ -14,7 +14,16 @@ export const SETUP_FAMILIES: readonly SetupFamilyDescriptor[] = [
     id: 'github',
     label: 'GitHub',
     prefix: 'GITHUB',
-    help: 'Un token de acceso con permiso de escritura en el contenido de los repositorios (y en su administración, para crear repositorios, webhooks y colaboradores). Para subir claves SSH, el permiso de claves públicas.',
+    help: 'Un token clásico (sirve para todos tus repositorios, también los de organizaciones y en los que colaboras).',
+    defaultHost: 'github.com',
+    // Página del token clásico. GitHub solo documenta rellenarla desde el enlace para los tokens de grano fino:
+    // aquí se dice qué marcar.
+    tokenPage: 'https://{host}/settings/tokens/new',
+    tokenSteps: [
+      'En "Note" escribe Minigit y elige una caducidad ("Expiration").',
+      'Marca las casillas "repo" y "workflow". Si quieres subir claves SSH desde Minigit, marca también "admin:public_key".',
+      'Pulsa "Generate token" (abajo del todo) y copia el token: empieza por ghp_ y solo se ve esta vez.',
+    ],
     fields: [
       { key: 'TOKEN', label: 'Token', kind: 'secret', required: true, placeholder: 'ghp_… o github_pat_…', help: '' },
       { key: 'URL', label: 'Servidor', kind: 'url', required: false, placeholder: 'https://github.com', help: 'Solo para GitHub Enterprise Server. Vacío: github.com.' },
@@ -24,7 +33,15 @@ export const SETUP_FAMILIES: readonly SetupFamilyDescriptor[] = [
     id: 'gitlab',
     label: 'GitLab',
     prefix: 'GITLAB',
-    help: 'Un token de acceso personal con el permiso api.',
+    help: 'Un token de acceso personal.',
+    defaultHost: 'gitlab.com',
+    // GitLab documenta rellenar el nombre y los permisos desde el enlace.
+    tokenPage: 'https://{host}/-/user_settings/personal_access_tokens?name=Minigit&description=Minigit&scopes=api,write_repository',
+    tokenSteps: [
+      'El nombre (Minigit) y los permisos "api" y "write_repository" ya vienen puestos.',
+      'Elige una fecha de caducidad ("Expiration date").',
+      'Pulsa "Create token" y copia el token: empieza por glpat- y solo se ve esta vez.',
+    ],
     fields: [
       { key: 'TOKEN', label: 'Token', kind: 'secret', required: true, placeholder: 'glpat-…', help: '' },
       { key: 'URL', label: 'Servidor', kind: 'url', required: false, placeholder: 'https://gitlab.com', help: 'Solo si es una instancia propia. Vacío: gitlab.com.' },
@@ -34,7 +51,14 @@ export const SETUP_FAMILIES: readonly SetupFamilyDescriptor[] = [
     id: 'forgejo',
     label: 'Forgejo',
     prefix: 'FORGEJO',
-    help: 'Tu usuario y un token de acceso con permiso de escritura en repositorios (Codeberg u otra instancia de Forgejo).',
+    help: 'Tu usuario y un token de acceso (Codeberg u otro servidor Forgejo).',
+    defaultHost: 'codeberg.org',
+    tokenPage: 'https://{host}/user/settings/applications',
+    tokenSteps: [
+      'En "Generar nuevo token" ("Generate new token") pon el nombre Minigit.',
+      'En el acceso a repositorios elige "Todos" y da lectura y escritura a "repository", "issue" y "user", y lectura a "organization".',
+      'Pulsa "Generar token" y copia el token: solo se ve esta vez.',
+    ],
     fields: [
       { key: 'USER', label: 'Usuario', kind: 'text', required: true, placeholder: 'tu-usuario', help: '' },
       { key: 'TOKEN', label: 'Token', kind: 'secret', required: true, placeholder: '', help: '' },

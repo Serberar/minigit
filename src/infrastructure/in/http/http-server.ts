@@ -35,6 +35,8 @@ export interface DesktopControls {
   setAutostart(enabled: boolean): Promise<void>;
   // Abre la interfaz en el navegador, con la sesión ya iniciada.
   openWindow(): Promise<void>;
+  // Abre una página https en el navegador de siempre (donde la persona tiene sus sesiones iniciadas).
+  openLink(url: string): Promise<void>;
   quit(): void;
 }
 
@@ -217,6 +219,15 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
       if (typeof enabled !== 'boolean') throw new HttpError(400, 'Falta el campo "enabled" (true o false).');
       await desktop.setAutostart(enabled);
       return sendJson(res, 200, { autostart: await desktop.autostart() });
+    }
+    if (name === 'open-link' && action === undefined) {
+      const link = field(await readJson(req), 'url');
+      try {
+        await desktop.openLink(link);
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : String(error));
+      }
+      return send(res, 204, 'text/plain; charset=utf-8', '');
     }
     if (name === 'open' && action === undefined) {
       await desktop.openWindow();

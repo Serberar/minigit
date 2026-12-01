@@ -208,6 +208,13 @@ export async function homePage({ query }, view) {
   };
 
   paint();
+  // Un enlace puede abrir directamente la pestaña de una cuenta (por ejemplo, desde Cuentas).
+  if (query.get('pestana')) {
+    state.tab = query.get('pestana');
+    store.set('tab', state.tab);
+    history.replaceState(null, '', '#/');
+    paint();
+  }
   // El atajo "n" (o un enlace) abre "Nuevo proyecto".
   if (query.get('nuevo')) {
     history.replaceState(null, '', '#/');

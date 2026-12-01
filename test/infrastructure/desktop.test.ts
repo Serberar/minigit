@@ -13,6 +13,7 @@ import {
   desktopDataDir,
   freePort,
   openAppWindow,
+  openExternal,
   openInBrowser,
   pngToIco,
   readRunning,
@@ -93,6 +94,12 @@ describe('app de escritorio: lo que necesita del sistema', () => {
     ]);
     for (const url of ['https://atacante.example/', 'http://127.0.0.1:7171/" --disable-web-security', 'file:///C:/x']) {
       await assert.rejects(openAppWindow(url, tmp, 'win32', () => true), /no permitida/, url);
+    }
+  });
+
+  it('los enlaces externos solo pueden ser páginas https normales', async () => {
+    for (const url of ['http://github.com/x', 'file:///C:/Windows/calc.exe', 'https://github.com/x" & calc', 'https://user:pw@github.com/', 'javascript:alert(1)', 'https://github.com/a b', 'ms-settings:']) {
+      await assert.rejects(openExternal(url), /no permitida/, url);
     }
   });
 

@@ -15,6 +15,12 @@ export interface SetupFamily {
   readonly id: string;
   readonly label: string;
   readonly help: string;
+  // Servidor por defecto (sin "https://"), y la página donde se crea el token: {host} se cambia por el
+  // servidor de la cuenta.
+  readonly defaultHost: string;
+  readonly tokenPage: string;
+  // Qué hacer en esa página, paso a paso.
+  readonly tokenSteps: readonly string[];
   readonly fields: readonly SetupField[];
 }
 

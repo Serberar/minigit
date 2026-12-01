@@ -42,12 +42,20 @@ export async function computerPage(_params, view) {
                   .join('')}`
       }`;
   };
+  // Pregunta por el progreso mientras se busca. Un fallo pasajero no la para (se reintenta) y nunca hay dos
+  // preguntando a la vez; solo para cuando la búsqueda acaba o la página ya no está a la vista.
   const poll = async () => {
-    // Ya no está a la vista: deja de preguntar.
+    clearTimeout(timer);
     if (!view.isConnected) return;
-    data = await api('GET', '/api/local/projects');
-    paint();
-    if (data.status === 'scanning') timer = setTimeout(() => void poll().catch(() => undefined), 1000);
+    try {
+      const next = await api('GET', '/api/local/projects');
+      if (!next || !Array.isArray(next.projects)) throw new Error('respuesta inesperada');
+      data = next;
+      if (view.isConnected) paint();
+    } catch (err) {
+      console.error('Este equipo: no se pudo consultar la búsqueda; se reintenta.', err);
+    }
+    if (data.status === 'scanning' && view.isConnected) timer = setTimeout(() => void poll(), 1000);
   };
   paint();
   if (data.status === 'scanning') void poll();

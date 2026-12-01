@@ -3,7 +3,7 @@ import { $, api, busy, serverInfo, toast, whenUnauthorized } from './core.js';
 import { currentPath, go, render, route } from './router.js';
 import { installShortcuts } from './shortcuts.js';
 import { applyTheme } from './theme.js';
-import { accountRepositoriesPage, accountsPage } from './views/accounts.js';
+import { accountsPage } from './views/accounts.js';
 import { activityPage } from './views/activity.js';
 import { computerPage } from './views/computer.js';
 import { projectPage } from './views/project.js';
@@ -21,7 +21,8 @@ route('/espejos/:name', 'espejos', mirrorPage);
 route('/espejos/:name/:tab', 'espejos', mirrorPage);
 route('/espejos/:name/:tab/:arg', 'espejos', mirrorPage);
 route('/cuentas', 'cuentas', accountsPage);
-route('/cuentas/:platform', 'cuentas', accountRepositoriesPage);
+// Los proyectos de una cuenta están en su pestaña de Inicio.
+route('/cuentas/:platform', 'inicio', ({ platform }) => go(`/?pestana=${encodeURIComponent(platform)}`));
 route('/actividad', 'actividad', activityPage);
 route('/equipo', 'equipo', computerPage);
 route('/equipo/proyecto', 'equipo', projectPage);

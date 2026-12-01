@@ -935,3 +935,16 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 4p
 .folder-pick input { flex: 1; min-width: 0; }
 pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .project-list li { flex-wrap: wrap; } .project-list .row-actions { justify-content: flex-start; } }
+
+/* Cuentas */
+.menu-button { position: relative; }
+.menu-button .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 200px; display: flex; flex-direction: column; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 14%); }
+.menu-button .menu[hidden] { display: none; }
+.menu-button .menu button { justify-content: flex-start; border: 0; background: none; box-shadow: none; text-align: left; padding: 8px 12px; }
+.menu-button .menu button:hover { background: var(--surface-2); }
+ol.token-steps { display: block; padding-left: 1.2em; margin: 0 0 12px; }
+ol.token-steps > li { display: list-item; margin-bottom: 16px; }
+ol.token-steps > li::marker { color: var(--accent); font-weight: 700; }
+ol.token-steps > li > strong { display: block; margin-bottom: 6px; }
+ol.token-steps ul { margin: 8px 0 0; padding-left: 1.1em; color: var(--muted); }
+ol.token-steps ul li { margin-bottom: 4px; }

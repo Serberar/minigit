@@ -897,6 +897,9 @@ export interface AccountSetupView {
     readonly id: string;
     readonly label: string;
     readonly help: string;
+    readonly defaultHost: string;
+    readonly tokenPage: string;
+    readonly tokenSteps: readonly string[];
     readonly fields: readonly { readonly key: string; readonly label: string; readonly kind: 'secret' | 'url' | 'text'; readonly required: boolean; readonly placeholder: string; readonly help: string }[];
   }[];
   readonly accounts: readonly {

@@ -665,6 +665,9 @@ export class MemoryConnectorSetup implements ConnectorSetup {
         id: 'uno',
         label: 'UNO',
         help: '',
+        defaultHost: 'uno.example',
+        tokenPage: 'https://{host}/tokens',
+        tokenSteps: ['Crea el token'],
         fields: [
           { key: 'TOKEN', label: 'Token', kind: 'secret' as const, required: true, placeholder: '', help: '' },
           { key: 'URL', label: 'Servidor', kind: 'url' as const, required: false, placeholder: '', help: '' },
