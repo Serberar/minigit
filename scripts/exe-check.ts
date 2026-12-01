@@ -61,6 +61,8 @@ try {
   check(html.includes('<script type="module" src="/js/main.js">'), 'no sirve la página de la interfaz');
   check((await fetch(`${base}/js/main.js`)).status === 200, 'no sirve los módulos de la interfaz');
   check((await fetch(`${base}/styles.css`)).status === 200, 'no sirve los estilos');
+  const icon = await fetch(`${base}/icono.png`);
+  check(icon.status === 200 && icon.headers.get('content-type') === 'image/png', 'no sirve el icono de la ventana');
   const info = (await (await fetch(`${base}/api/info`, { headers: auth })).json()) as { desktop: boolean; local: boolean; version: string };
   check(info.desktop && info.local, `no se identifica como app de escritorio: ${JSON.stringify(info)}`);
   const extracted = readdirSync(appDir).filter((d) => !d.endsWith('.tmp'));

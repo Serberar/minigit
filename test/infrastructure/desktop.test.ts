@@ -8,8 +8,11 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  appWindowArgs,
+  appWindowBrowsers,
   desktopDataDir,
   freePort,
+  openAppWindow,
   openInBrowser,
   pngToIco,
   readRunning,
@@ -73,6 +76,24 @@ describe('app de escritorio: lo que necesita del sistema', () => {
     }
     await writeFile(path.join(tmp, 'desktop.json'), 'no es json');
     assert.equal(await readRunning(tmp), null);
+  });
+
+  it('ventana de aplicación: Edge primero y después Chrome; con un perfil propio y sin barra de direcciones', async () => {
+    const env = { 'ProgramFiles(x86)': 'C:\PF86', ProgramFiles: 'C:\PF', LOCALAPPDATA: 'C:\L' };
+    const win = appWindowBrowsers('win32', env);
+    assert.equal(win[0], path.join('C:\PF86', 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
+    assert.ok(win.indexOf(path.join('C:\PF', 'Google', 'Chrome', 'Application', 'chrome.exe')) > win.indexOf(path.join('C:\L', 'Microsoft', 'Edge', 'Application', 'msedge.exe')));
+    assert.ok(appWindowBrowsers('linux', { PATH: ['/usr/bin', '/opt/x'].join(path.delimiter) }).includes(path.join('/usr/bin', 'google-chrome')));
+    assert.deepEqual(appWindowArgs('http://127.0.0.1:7171/entrar?codigo=abc', 'C:\datos\ventana'), [
+      '--app=http://127.0.0.1:7171/entrar?codigo=abc',
+      '--user-data-dir=C:\datos\ventana',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--window-size=1280,860',
+    ]);
+    for (const url of ['https://atacante.example/', 'http://127.0.0.1:7171/" --disable-web-security', 'file:///C:/x']) {
+      await assert.rejects(openAppWindow(url, tmp, 'win32', () => true), /no permitida/, url);
+    }
   });
 
   it('el navegador solo abre direcciones de este equipo', async () => {

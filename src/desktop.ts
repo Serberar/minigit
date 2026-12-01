@@ -29,7 +29,7 @@ import {
   desktopDataDir,
   freePort,
   installedExePath,
-  openInBrowser,
+  openAppWindow,
   pngToIco,
   readRunning,
   startMenuShortcut,
@@ -339,7 +339,9 @@ async function main(): Promise<void> {
   const openWindow = async () => {
     if (!instance) return;
     if (NO_BROWSER) return void logger.info('Ventana pedida (sin navegador en este modo)', { event: 'desktop_open' });
-    await openInBrowser(`http://127.0.0.1:${port}/entrar?codigo=${instance.auth.loginCode()}`);
+    // En su propia ventana de aplicación (o, si no se puede, en el navegador).
+    const how = await openAppWindow(`http://127.0.0.1:${port}/entrar?codigo=${instance.auth.loginCode()}`, path.join(dataDir, 'ventana'));
+    if (how === 'browser') logger.info('Sin Edge ni Chrome: Minigit se abre en el navegador', { event: 'desktop_open' });
   };
   const autostart = systemAutostart(startArgv());
   instance = createMinigit({

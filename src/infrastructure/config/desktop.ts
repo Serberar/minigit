@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -62,8 +63,10 @@ export async function clearRunning(dataDir: string): Promise<void> {
 
 // Abre una dirección http(s) de este equipo en el navegador por defecto. Solo direcciones de 127.0.0.1: nunca
 // se pasa nada que el sistema pudiera interpretar como una orden.
+const LOCAL_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/[A-Za-z0-9/_.?=&#-]*$/;
+
 export function openInBrowser(url: string, platform: NodeJS.Platform = process.platform): Promise<void> {
-  if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/[A-Za-z0-9/_.?=&#-]*$/.test(url)) return Promise.reject(new Error(`Dirección no permitida: ${url}`));
+  if (!LOCAL_URL.test(url)) return Promise.reject(new Error(`Dirección no permitida: ${url}`));
   const [cmd, args] =
     platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]] : platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   return new Promise((resolve, reject) => {
@@ -249,4 +252,48 @@ export function windowsDesktopFolder(): Promise<string> {
       else resolve(folder);
     }),
   );
+}
+
+// Navegadores que pueden abrir una página como ventana de aplicación (sin pestañas ni barra de direcciones),
+// del preferido al último. En Windows, Edge viene siempre.
+export function appWindowBrowsers(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform === 'win32') {
+    const roots = [env['ProgramFiles(x86)'], env['ProgramFiles'], env['LOCALAPPDATA']].filter((r): r is string => Boolean(r?.trim()));
+    return [
+      ...roots.map((r) => path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
+      ...roots.map((r) => path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe')),
+    ];
+  }
+  if (platform === 'darwin') {
+    return ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'];
+  }
+  const dirs = (env['PATH'] ?? '').split(path.delimiter).filter(Boolean);
+  return ['microsoft-edge', 'google-chrome', 'chromium', 'chromium-browser'].flatMap((name) => dirs.map((d) => path.join(d, name)));
+}
+
+// Los argumentos para abrir `url` como ventana de aplicación, con un perfil propio (no se mezcla con el
+// navegador de cada día: ni sus pestañas ni sus sesiones).
+export function appWindowArgs(url: string, profileDir: string): string[] {
+  return [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'];
+}
+
+// Abre la interfaz como una ventana de aplicación. Si no hay ningún navegador que lo permita, en el navegador
+// de siempre. Devuelve cuál de las dos.
+export async function openAppWindow(url: string, profileDir: string, platform: NodeJS.Platform = process.platform, exists: (file: string) => boolean = existsSync): Promise<'window' | 'browser'> {
+  if (!LOCAL_URL.test(url)) throw new Error(`Dirección no permitida: ${url}`);
+  const browser = appWindowBrowsers(platform).find((b) => exists(b));
+  if (!browser) {
+    await openInBrowser(url, platform);
+    return 'browser';
+  }
+  await mkdir(profileDir, { recursive: true });
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(browser, appWindowArgs(url, profileDir), { detached: true, stdio: 'ignore', windowsHide: false });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+  return 'window';
 }

@@ -75,6 +75,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   '/index.html': 'index.html',
   '/styles.css': 'styles.css',
   '/favicon.svg': 'favicon.svg',
+  '/icono.png': 'icono.png',
 };
 // Módulos de la interfaz: /js/<nombre>.js y /js/<carpeta>/<nombre>.js, sin otra forma de ruta posible.
 const MODULE_PATH = /^\/js\/(?:[a-z]+\/)?[a-z0-9-]+\.js$/;
@@ -83,6 +84,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
 };
 const STATUS_BY_KIND: Readonly<Record<string, number>> = { validation: 400, not_found: 404, conflict: 409, unauthorized: 401 };
 // Las plataformas mandan avisos de hasta unos pocos megas (las más generosas, 25).
