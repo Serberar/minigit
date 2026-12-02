@@ -1,41 +1,37 @@
 # Minigit
 
-App de escritorio para Windows que mantiene tus repositorios iguales en todas tus cuentas de git (GitHub, GitLab y Forgejo, como Codeberg). Haces un `git push` y Minigit lo copia a todas. Desde la misma app pasas tus proyectos de una cuenta a otra, los descargas, los archivas o los haces privados, sin entrar en la web de ningún servicio.
+App de escritorio para Windows que mantiene tus repositorios iguales en todas tus cuentas de git: GitHub, GitLab y Forgejo (como Codeberg). Haces un `git push` y Minigit lo copia a todas. Desde la misma app pasas tus proyectos de una cuenta a otra, los descargas, los archivas, los haces privados o los borras, sin entrar en la web de ningún servicio.
 
-Funciona en tu ordenador, en segundo plano, con un icono junto al reloj. No hay ningún servidor intermedio: tus tokens y tu código no salen de tu equipo más que hacia tus propias cuentas.
+Funciona en tu ordenador, en segundo plano, con un icono junto al reloj. No hay ningún servidor intermedio: tus tokens y tu código solo salen de tu equipo hacia tus propias cuentas.
+
+## Documentación
+
+- [Guía de uso](docs/guia.md): cada pantalla y lo que puedes hacer en ella, con los problemas frecuentes.
+- [Cómo funciona](docs/como-funciona.md): qué pasa con cada push, la puesta al día, qué guarda, la seguridad y cómo está hecho.
+- [Tokens](docs/tokens.md): cómo crear paso a paso el token de GitHub y el de GitLab, y los permisos exactos que necesita cada uno.
 
 ## Qué hace
 
-- **Un push, todas las cuentas.** Cada proyecto de Minigit tiene su copia en cada servicio. Tu carpeta hace push a Minigit y Minigit lo replica en todos a la vez.
+- **Un push, todas las cuentas.** Cada proyecto de Minigit tiene su copia en cada cuenta. Tu carpeta hace push a Minigit y Minigit lo replica en todas a la vez. Si una no responde, lo reintenta solo; si alguna tiene cambios distintos, no sobrescribe nada y te deja elegir.
 - **Inicio, el panel de tus proyectos.** Una pestaña con los que lleva Minigit, otra por cada cuenta conectada (los que todavía solo están allí) y otra con los compartidos contigo. Marcas uno o varios y eliges arriba qué hacer:
-  - *Pasar a Minigit*: lo crea en tus otras cuentas con todo su contenido (ramas y etiquetas) y desde entonces los mantiene iguales. Con muchos a la vez lo hace en segundo plano, de uno en uno. Los archivados quedan archivados también en las copias, y las copias conservan el nombre del original.
+  - *Pasar a Minigit*: lo crea en tus otras cuentas con todo su contenido (ramas y etiquetas) y desde entonces las mantiene iguales. Con muchos a la vez lo hace en segundo plano.
   - *Descargar* a tu carpeta de trabajo, *Abrir en la web*, *Archivar* / *Desarchivar*, *Hacer privado* / *Hacer público*, *Ocultar* / *Mostrar*.
-  - *Borrar*: borra de verdad un proyecto en todos sus servicios y en Minigit (o un repositorio suelto en su cuenta), por ejemplo para limpiar repos viejos. Pide tu *clave para borrar*, que pones una vez en Ajustes, y avisa de que no se puede deshacer. Las carpetas de tu ordenador no se tocan. En GitHub el token necesita además el permiso `delete_repo`; GitLab guarda lo borrado 30 días antes de eliminarlo del todo.
+  - *Borrar*: lo borra de verdad en todas sus cuentas y en Minigit, por ejemplo para limpiar repositorios viejos. Pide tu clave para borrar y nunca toca las carpetas de tu ordenador.
   - Solo se ven las acciones que valen para lo que has marcado.
-- **Este equipo.** Los proyectos git de tu ordenador y a dónde hace push cada uno: con un clic, *Conectar a Minigit* (tu `origin` pasa a ser Minigit y el de antes se guarda como `plataforma`). *Conectar una carpeta* engancha a un proyecto una carpeta que aún no usa git: hace el primer commit y lo sube. Cada proyecto tiene su página con sus cambios, traer, guardar y subir, descartar e ignorar archivos.
+- **La página de cada proyecto.** Ramas y su estado en cada cuenta, código, commits, etiquetas, issues, pull requests, personas con acceso y configuración (nombre, descripción, visibilidad, rama por defecto, archivado), todo en todas las cuentas a la vez.
+- **Este equipo.** Los proyectos git de tu ordenador y a dónde hace push cada uno. Con un clic, *Conectar a Minigit*. Cada proyecto tiene su página con:
+  - sus cambios (y lo que cambió en cada archivo), y guardar y subir;
+  - traer lo nuevo y los últimos commits;
+  - y ramas: cambiar, crear, juntar en la principal con vista previa y choques, y borrar.
 - **Cuentas.** Añades cada cuenta con su token, y la propia app te dice cómo crearlo y te abre la página. Puedes tener varias del mismo servicio.
-- **Actividad.** Todo lo que ha pasado: cada push replicado, conversiones, cambios hechos en las plataformas, problemas.
-- **Ajustes.** Tu firma en los commits (nombre y correo de git), tu carpeta de trabajo, el arranque con Windows y la apariencia.
-
-## Cómo funciona
-
-Cada proyecto de Minigit es un repositorio en tu equipo con una copia en cada cuenta. Al recibir un push, Minigit lo envía a todas:
-
-| Qué pasa | Estado | Qué hace Minigit |
-| --- | --- | --- |
-| Todas aceptan el cambio | Al día | Nada más |
-| Alguna no responde | Pendiente | Lo reintenta solo hasta que llega |
-| Alguna tiene commits propios que no están en las demás | Cambios distintos | No sobrescribe nada: te enseña las diferencias y eliges cuál vale |
-
-- **Cambios hechos directamente en un servicio** (por ejemplo, un merge en la web de GitHub): Minigit mira cada pocos minutos si hay algo nuevo y lo copia a las demás.
-- **Con Minigit cerrado** tu push no se pierde: queda guardado y se replica en cuanto lo vuelves a abrir.
-- **Proyectos archivados**: no admiten cambios, y Minigit rechaza el push diciéndote cómo desarchivarlo.
-- **Nunca reescribe historia**: no acepta push forzados ni borra nada sin preguntarte.
+- **Actividad.** Todo lo que ha pasado: cada push replicado, conversiones, cambios hechos desde la app, borrados y problemas.
+- **Ajustes.** Tu carpeta de trabajo, tu firma en los commits, la clave para borrar, el arranque con Windows y la apariencia.
+- **Avisos y actualizaciones.** Te avisa junto al reloj si un cambio no llega a alguna cuenta o si hay una versión nueva, que se instala con un botón.
 
 ## Instalación
 
 1. Descarga `Minigit.exe` de la última versión, en la sección *Releases* de este repositorio.
-2. Ábrelo una vez. Se instala para tu usuario (no pide permisos de administrador), crea los accesos directos en el menú Inicio y en el escritorio, y queda configurado para arrancar al iniciar sesión.
+2. Ábrelo una vez. Se instala para tu usuario (no pide permisos de administrador), crea accesos directos en el menú Inicio y en el escritorio, y queda configurado para arrancar al iniciar sesión.
 3. Se abre en su propia ventana. Al cerrarla sigue funcionando en segundo plano: el icono junto al reloj la vuelve a abrir.
 
 Necesita Windows 10 u 11 y git instalado.
@@ -43,11 +39,40 @@ Necesita Windows 10 u 11 y git instalado.
 ## Primeros pasos
 
 1. **Cuentas → Añadir cuenta**, y elige el servicio. La ventana te abre la página para crear el token y te dice qué marcar:
-   - GitHub: un token clásico con `repo` y `workflow`.
+   - GitHub: un token clásico con `repo` y `workflow`, y `delete_repo` si quieres poder borrar repositorios desde Minigit.
    - GitLab: un token con `api` y `write_repository` (ya vienen marcados).
    - Forgejo / Codeberg: lectura y escritura en `repository` e `issue`, y lectura en `user` y `organization`.
-2. **Inicio → pestaña de tu cuenta**: marca los proyectos (o *Marcar todos*) y pulsa *Pasar a Minigit*.
-3. **Este equipo**: conecta a Minigit las carpetas de tu ordenador. A partir de ahí trabajas como siempre: `git commit` y `git push`.
+
+   El paso a paso completo está en [Tokens](docs/tokens.md).
+2. **Ajustes → Carpeta de trabajo**: la carpeta donde guardas tus proyectos.
+3. **Inicio → pestaña de tu cuenta**: marca los proyectos (o *Marcar todos*) y pulsa *Pasar a Minigit*.
+4. **Este equipo**: conecta a Minigit las carpetas de tu ordenador. A partir de ahí trabajas como siempre: `git commit` y `git push`.
+
+## Cómo funciona, en corto
+
+| Qué pasa al hacer push | Estado | Qué hace Minigit |
+| --- | --- | --- |
+| Todas las cuentas aceptan el cambio | Al día | Nada más |
+| Alguna no responde | Pendiente | Lo reintenta solo cada minuto hasta que llega |
+| Alguna tiene commits que no están en las demás | Cambios distintos | No sobrescribe nada: te enseña las diferencias y eliges cuál vale |
+
+- **Cambios hechos directamente en un servicio** (por ejemplo, un merge en la web de GitHub): Minigit mira cada 10 minutos si hay algo nuevo y lo copia a las demás cuentas.
+- **Con Minigit cerrado** tu push no se pierde: se replica en cuanto lo vuelves a abrir.
+- **Proyectos archivados**: no admiten cambios, y Minigit rechaza el push diciéndote cómo desarchivarlo.
+- **Nunca reescribe historia**: no acepta push forzados ni borra nada sin preguntarte.
+
+Más detalle en [Cómo funciona](docs/como-funciona.md).
+
+## Borrar repositorios
+
+*Borrar*, en Inicio, elimina un proyecto en todas sus cuentas y después en Minigit (o un repositorio tuyo que solo está en una cuenta). Para que no pase por error:
+
+- Pide tu **clave para borrar**, que pones una vez en *Ajustes*. Solo se guarda una huella cifrada de ella, y tras cinco intentos fallidos se bloquea cinco minutos.
+- Antes de borrar enseña exactamente qué se borra y dónde.
+- Borra una cuenta detrás de otra y se para en el primer fallo, para que nunca quede un proyecto a medias sin saberlo.
+- Las carpetas de tu ordenador no se tocan.
+
+En GitHub el borrado es inmediato y definitivo, y el token necesita el permiso `delete_repo`. En gitlab.com el proyecto se puede recuperar durante 30 días.
 
 ## Actualizaciones
 
@@ -60,6 +85,7 @@ Todo está en `%LOCALAPPDATA%\Minigit`:
 - `repos`: un repositorio por proyecto.
 - `minigit.db`: los proyectos, su estado y la actividad.
 - `secrets`: tus tokens, cifrados con la protección de datos de Windows (solo tu usuario de Windows puede descifrarlos).
+- `delete-key.json`: la huella de tu clave para borrar (nunca la clave).
 - `minigit.log`: el registro, por si algo falla.
 
 La app se instala en `%LOCALAPPDATA%\Programs\Minigit`.
