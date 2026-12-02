@@ -965,3 +965,20 @@ ol.token-steps > li::marker { color: var(--accent); font-weight: 700; }
 ol.token-steps > li > strong { display: block; margin-bottom: 6px; }
 ol.token-steps ul { margin: 8px 0 0; padding-left: 1.1em; color: var(--muted); }
 ol.token-steps ul li { margin-bottom: 4px; }
+
+/* Página de un proyecto de este equipo: el estado en una frase, sus cambios con sus diferencias y su historia. */
+.state-line { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+.state-line .state-icon { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; flex: none; }
+.state-line.ok .state-icon { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.state-line.warn .state-icon { background: var(--warn-bg); color: var(--warn); }
+.change-list, .history-list { list-style: none; margin: 0; padding: 0; }
+.change-list > li { border-bottom: 1px solid var(--border); }
+.change-list > li:last-child { border-bottom: none; }
+.change-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; }
+.change-row > .pick { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; }
+.change-row .link-button { text-align: left; text-decoration: none; color: inherit; font-size: 14px; }
+.change-row .link-button:hover { text-decoration: underline; }
+.file-diff { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 420px; }
+.history-list > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.history-list > li:last-child { border-bottom: none; }
+.link-button.danger-text { color: var(--danger); }

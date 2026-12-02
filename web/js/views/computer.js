@@ -136,7 +136,7 @@ function projectRow(p) {
     </li>`;
 }
 
-async function connectProject(p, done) {
+export async function connectProject(p, done) {
   if (!p) return;
   const mirrors = await api('GET', '/api/mirrors');
   if (!mirrors.length) return toast('Primero crea un espejo (o convierte el repositorio en uno desde Cuentas).', true);

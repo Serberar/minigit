@@ -485,7 +485,11 @@ export class MemoryWorkspace implements LocalWorkspace {
   }
   readonly statuses = new Map<string, ProjectStatus>();
   async status(dir: string) {
-    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], offline: false };
+    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], recent: [], offline: false };
+  }
+  async diffFile(dir: string, file: string) {
+    if (!(await this.status(dir)).changes.some((c) => c.file === file)) throw new Error(`${file} no tiene cambios.`);
+    return { text: `@@ -1 +1 @@\n-antes\n+después`, binary: false, truncated: false };
   }
   async discardFile(dir: string, file: string) {
     const s = await this.status(dir);

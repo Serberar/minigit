@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
 import { errorText, mirrorName, plainText } from '../../domain/values.ts';
-import type { FolderPreviewView, LocalProjects, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
+import type { FileDiffView, FolderPreviewView, LocalProjects, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { LocalRepositories } from '../ports/out/local-repositories.ts';
@@ -214,6 +214,18 @@ export class LocalProjectsUseCase implements LocalProjects {
     return this.#status(input.path, false);
   }
 
+  async diff(input: { path: string; file: string }): Promise<FileDiffView> {
+    this.#project(input.path);
+    if (!input.file || input.file.length > 4096) throw DomainError.validation('Indica el archivo.');
+    let d;
+    try {
+      d = await this.#deps.workspace.diffFile(input.path, input.file);
+    } catch (error) {
+      throw DomainError.conflict(errorText(error, 500));
+    }
+    return { file: plainText(input.file, 4096), text: plainText(d.text, 400_000), binary: d.binary, truncated: d.truncated };
+  }
+
   async ignore(input: { path: string; files: readonly string[] }): Promise<ProjectStatusView> {
     this.#project(input.path);
     if (input.files.length === 0 || input.files.length > 500) throw DomainError.validation('Indica qué archivos ignorar.');
@@ -267,6 +279,7 @@ export class LocalProjectsUseCase implements LocalProjects {
       changes: s.changes.map((c) => ({ code: c.code, file: plainText(c.file, 4096), from: c.from === null ? null : plainText(c.from, 4096) })),
       incoming: s.incoming.map((x) => plainText(x, 300)),
       outgoing: s.outgoing.map((x) => plainText(x, 300)),
+      recent: s.recent.map((c) => ({ sha: c.sha, subject: plainText(c.subject, 300), author: plainText(c.author, 200), date: c.date, pushed: c.pushed })),
       offline: s.offline,
     };
   }

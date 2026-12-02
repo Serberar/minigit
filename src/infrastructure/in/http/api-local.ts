@@ -41,6 +41,8 @@ export async function localRoutes(r: ApiRequest): Promise<typeof NEXT | void> {
         }
         case 'pull':
           return sendJson(res, 200, await p.pull({ path }));
+        case 'diff':
+          return sendJson(res, 200, await p.diff({ path, file: field(body, 'file') }));
         case 'publish':
           return sendJson(res, 200, await p.publish({ path, message: typeof body['message'] === 'string' ? body['message'] : '' }));
       }

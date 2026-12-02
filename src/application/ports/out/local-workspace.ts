@@ -32,8 +32,17 @@ export interface ProjectStatus {
   readonly changes: readonly FileChange[];
   readonly incoming: readonly string[];
   readonly outgoing: readonly string[];
+  // Los últimos commits de la rama (el más nuevo primero); pushed: ya está en la rama remota.
+  readonly recent: readonly { readonly sha: string; readonly subject: string; readonly author: string; readonly date: string; readonly pushed: boolean }[];
   // No se pudo consultar el remoto (sin red...): el estado es el último conocido.
   readonly offline: boolean;
+}
+
+// Lo que ha cambiado en un archivo (diferencias de git), acotado.
+export interface FileDiff {
+  readonly text: string;
+  readonly binary: boolean;
+  readonly truncated: boolean;
 }
 
 // Qué pasaría al conectar una carpeta a Minigit.
@@ -73,6 +82,9 @@ export interface LocalWorkspace {
   // Devuelve un archivo cambiado a como estaba en el último commit (o lo borra si es nuevo). Solo archivos que
   // aparezcan entre los cambios.
   discardFile(dir: string, file: string): Promise<void>;
+  // Las diferencias de un archivo con cambios frente al último commit (un archivo nuevo, entero). Solo archivos que
+  // aparezcan entre los cambios.
+  diffFile(dir: string, file: string): Promise<FileDiff>;
   discardAll(dir: string): Promise<void>;
   // Git los ignora solo en este ordenador (.git/info/exclude), sin cambiar el repositorio.
   ignoreLocally(dir: string, files: readonly string[]): Promise<void>;

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { FileChange, FolderPreview, LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
+import type { FileChange, FileDiff, FolderPreview, LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
 import { runGit } from './run-git.ts';
 
 // Carpetas que nunca tienen proyectos del usuario y harían la búsqueda eterna.
@@ -138,8 +138,48 @@ export class GitLocalWorkspace implements LocalWorkspace {
       changes,
       incoming: behind ? await subjects('HEAD..@{u}') : [],
       outgoing: ahead ? await subjects('@{u}..HEAD') : [],
+      recent: await this.#recent(dir, upstream !== null),
       offline,
     };
+  }
+
+  // Los últimos 10 commits; los que no están en la rama remota, marcados (sin rama remota, ninguno está subido).
+  async #recent(dir: string, tracked: boolean): Promise<{ sha: string; subject: string; author: string; date: string; pushed: boolean }[]> {
+    const log = await runGit(['-C', dir, 'log', '-10', '--format=%H%x1f%s%x1f%an%x1f%cI', 'HEAD']);
+    if (log.code !== 0) return [];
+    const unpushed = new Set(tracked ? (await runGit(['-C', dir, 'rev-list', '@{u}..HEAD'])).stdout.split(/\r?\n/).filter(Boolean) : []);
+    return log.stdout
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const [sha = '', subject = '', author = '', date = ''] = line.split('\x1f');
+        return { sha, subject, author, date, pushed: tracked && !unpushed.has(sha) };
+      });
+  }
+
+  async diffFile(dir: string, file: string): Promise<FileDiff> {
+    const change = (await this.status(dir, false)).changes.find((c) => c.file === file);
+    if (!change) throw new Error(`${file} no tiene cambios.`);
+    const MAX_LINES = 3000;
+    const hasHead = (await runGit(['-C', dir, 'rev-parse', '--verify', '-q', 'HEAD'])).code === 0;
+    // Un archivo nuevo (o un proyecto sin commits): el archivo entero, como líneas añadidas.
+    if (change.code === '??' || !hasHead) {
+      const full = path.join(dir, file);
+      const info = await stat(full).catch(() => null);
+      if (!info?.isFile()) return { text: '', binary: false, truncated: false };
+      const data = await readFile(full);
+      if (data.subarray(0, 8000).includes(0)) return { text: '', binary: true, truncated: false };
+      const lines = data.toString('utf8').split(/\r?\n/);
+      const shown = lines.slice(0, MAX_LINES);
+      return { text: `@@ archivo nuevo @@\n${shown.map((l) => `+${l}`).join('\n')}`, binary: false, truncated: lines.length > MAX_LINES };
+    }
+    const paths = change.from ? [change.from, file] : [file];
+    const out = await this.#git(dir, ['diff', 'HEAD', '--no-color', '--no-ext-diff', '--find-renames', '--', ...paths]);
+    if (/^Binary files /m.test(out)) return { text: '', binary: true, truncated: false };
+    const lines = out.split(/\r?\n/);
+    const start = lines.findIndex((l) => l.startsWith('@@'));
+    const body = start >= 0 ? lines.slice(start) : [];
+    return { text: body.slice(0, MAX_LINES).join('\n'), binary: false, truncated: body.length > MAX_LINES };
   }
 
   async discardFile(dir: string, file: string): Promise<void> {

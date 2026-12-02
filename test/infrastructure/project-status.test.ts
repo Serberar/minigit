@@ -62,6 +62,20 @@ describe('estado y acciones de un proyecto con git real', () => {
     assert.deepEqual([byFile['b2.txt']?.code, byFile['b2.txt']?.from], ['R', 'b.txt']);
   });
 
+  it('los últimos commits marcan los que faltan por subir, y enseña qué cambió en cada archivo', async () => {
+    const s = await ws.status(mine, false);
+    assert.deepEqual(s.recent.slice(0, 2).map((c) => [c.subject, c.pushed]), [['Mi cambio', false], ['b.txt', true]]);
+    const changed = await ws.diffFile(mine, 'a.txt');
+    assert.match(changed.text, /^@@/);
+    assert.match(changed.text, /-uno\n\+uno cambiado/);
+    const added = await ws.diffFile(mine, 'nuevo [1].txt');
+    assert.match(added.text, /\+nuevo/);
+    await writeFile(path.join(mine, 'binario.bin'), Buffer.from([0, 1, 2, 0, 3]));
+    assert.equal((await ws.diffFile(mine, 'binario.bin')).binary, true);
+    await rm(path.join(mine, 'binario.bin'));
+    await assert.rejects(ws.diffFile(mine, '../fuera.txt'), /no tiene cambios/);
+  });
+
   it('ignora en este ordenador un archivo con caracteres especiales, sin tocar el repositorio', async () => {
     await ws.ignoreLocally(mine, ['nuevo [1].txt']);
     const s = await ws.status(mine, false);

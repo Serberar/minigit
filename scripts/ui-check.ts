@@ -499,6 +499,11 @@ await writeFile(path.join(clonePath, 'README.md'), '# Web principal\n\nCambiado 
 await writeFile(path.join(clonePath, 'notas.txt'), 'nuevo\n');
 await open(`#/equipo/proyecto?ruta=${encodeURIComponent(clonePath)}`);
 await shot('43-proyecto');
+if (!(await evaluate(`document.querySelector('.state-line').textContent.includes('2 cambios sin guardar')`))) problems.push('proyecto: la frase de estado no dice los cambios');
+await evaluate(`document.querySelector('[data-diff="README.md"]').click()`);
+for (let i = 0; i < 30 && !(await evaluate(`!!document.querySelector('.file-diff tr.add')`)); i++) await sleep(100);
+if (!(await evaluate(`[...document.querySelectorAll('.file-diff tr.add')].some((tr) => tr.textContent.includes('Cambiado desde el navegador'))`))) problems.push('proyecto: al abrir un archivo no se ve lo que cambió');
+await shot('43b-proyecto-diferencias');
 const listed = await evaluate(`[...document.querySelectorAll('input[name="pick"]')].map((i) => i.value).sort()`);
 if (JSON.stringify(listed) !== JSON.stringify(['README.md', 'notas.txt'])) problems.push(`cambios del proyecto: ${JSON.stringify(listed)}`);
 await evaluate(`(() => { const f = document.querySelector('#publish-form'); f.message.value = 'Cambio desde Minigit'; f.requestSubmit(); })()`);
@@ -506,6 +511,8 @@ for (let i = 0; i < 50 && !(await evaluate(`document.body.textContent.includes('
 await settle();
 const pushedSubject = (await git(repo, 'log', '-1', '--format=%s', 'refs/heads/main')).stdout.trim();
 if (pushedSubject !== 'Cambio desde Minigit') problems.push(`el commit no llegó a Minigit (${pushedSubject})`);
+if (!(await evaluate(`document.querySelector('.state-line').textContent.includes('Todo al día')`))) problems.push('proyecto: tras guardar y subir no dice que está al día');
+if (!(await evaluate(`document.querySelector('.history-list li')?.textContent.includes('Cambio desde Minigit')`))) problems.push('proyecto: la historia no enseña el commit nuevo');
 // Pie: quién lo ha hecho y la versión; sin la app de escritorio, no se buscan actualizaciones.
 if (!(await evaluate(`document.querySelector('.sidebar-foot').textContent.includes('Creado por Sergio Bernabé')`))) problems.push('el pie no dice quién lo ha creado');
 if (!(await evaluate(`document.querySelector('#check-update').hidden`))) problems.push('sin la app de escritorio se ofrece buscar actualizaciones');

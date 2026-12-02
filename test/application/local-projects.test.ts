@@ -154,6 +154,7 @@ describe('estado y acciones de un proyecto de este equipo', () => {
       changes: [{ code: 'M', file: 'a.txt', from: null }, { code: '??', file: 'secreto.env', from: null }],
       incoming: ['Arreglo de otra persona'],
       outgoing: ['Mi commit'],
+      recent: [{ sha: 'a'.repeat(40), subject: 'Mi commit', author: 'Ana', date: '2026-01-01T00:00:00Z', pushed: false }],
       offline: false,
     });
     await p().scan();
@@ -169,6 +170,15 @@ describe('estado y acciones de un proyecto de este equipo', () => {
     const after = await p().publish({ path: '/disco/web', message: 'Arreglo el menú' });
     assert.deepEqual([after.changes.length, after.ahead], [0, 0]);
     assert.deepEqual(t.workspace.actions, ['ignore:secreto.env', 'pull', 'push:Arreglo el menú']);
+  });
+
+  it('enseña qué cambió en un archivo con cambios, y nada de los demás', async () => {
+    const d = await p().diff({ path: '/disco/web', file: 'a.txt' });
+    assert.deepEqual([d.file, d.binary, /\+después/.test(d.text)], ['a.txt', false, true]);
+    assert.equal((await p().status({ path: '/disco/web' })).recent[0]?.subject, 'Mi commit');
+    await assert.rejects(p().diff({ path: '/disco/web', file: '../../secreto' }), kind('conflict'));
+    await assert.rejects(p().diff({ path: '/disco/web', file: '' }), kind('validation'));
+    await assert.rejects(p().diff({ path: 'C:/Windows', file: 'a.txt' }), kind('validation'));
   });
 
   it('descartar un archivo que no tiene cambios es un conflicto con el motivo; todos, a la vez', async () => {

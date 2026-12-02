@@ -27,7 +27,15 @@ export interface ProjectStatusView {
   readonly changes: readonly { readonly code: string; readonly file: string; readonly from: string | null }[];
   readonly incoming: readonly string[];
   readonly outgoing: readonly string[];
+  readonly recent: readonly { readonly sha: string; readonly subject: string; readonly author: string; readonly date: string; readonly pushed: boolean }[];
   readonly offline: boolean;
+}
+
+export interface FileDiffView {
+  readonly file: string;
+  readonly text: string;
+  readonly binary: boolean;
+  readonly truncated: boolean;
 }
 
 // Qué pasaría al conectar una carpeta a un proyecto de Minigit.
@@ -77,6 +85,8 @@ export interface LocalProjects {
   status(input: { path: string }): Promise<ProjectStatusView>;
   // Descarta los cambios de un archivo, o de todos si no se indica.
   discard(input: { path: string; file?: string | undefined }): Promise<ProjectStatusView>;
+  // Qué ha cambiado en un archivo con cambios.
+  diff(input: { path: string; file: string }): Promise<FileDiffView>;
   // Que git ignore esos archivos solo en este ordenador.
   ignore(input: { path: string; files: readonly string[] }): Promise<ProjectStatusView>;
   pull(input: { path: string }): Promise<ProjectStatusView>;
