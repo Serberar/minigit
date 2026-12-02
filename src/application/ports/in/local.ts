@@ -28,6 +28,20 @@ export interface ProjectStatusView {
   readonly incoming: readonly string[];
   readonly outgoing: readonly string[];
   readonly recent: readonly { readonly sha: string; readonly subject: string; readonly author: string; readonly date: string; readonly pushed: boolean }[];
+  readonly merging: boolean;
+  readonly offline: boolean;
+}
+
+export interface BranchesView {
+  readonly current: string | null;
+  readonly main: string;
+  readonly branches: readonly { readonly name: string; readonly current: boolean; readonly upstream: string | null; readonly remoteOnly: boolean; readonly unique: number }[];
+}
+
+export interface MergePreviewView {
+  readonly branch: string;
+  readonly into: string;
+  readonly commits: readonly string[];
   readonly offline: boolean;
 }
 
@@ -85,6 +99,15 @@ export interface LocalProjects {
   status(input: { path: string }): Promise<ProjectStatusView>;
   // Descarta los cambios de un archivo, o de todos si no se indica.
   discard(input: { path: string; file?: string | undefined }): Promise<ProjectStatusView>;
+  // Ramas: verlas, cambiar, crear, juntar una en la principal (con vista previa) y borrar.
+  branches(input: { path: string }): Promise<BranchesView>;
+  switchBranch(input: { path: string; branch: string; carry: boolean }): Promise<ProjectStatusView>;
+  createBranch(input: { path: string; name: string; from?: string | undefined }): Promise<ProjectStatusView>;
+  mergePreview(input: { path: string; branch: string }): Promise<MergePreviewView>;
+  // Si chocan: conflicts con los archivos; con keepConflicts quedan para resolverlos, si no, todo como estaba.
+  merge(input: { path: string; branch: string; keepConflicts: boolean }): Promise<{ conflicts: readonly string[]; status: ProjectStatusView }>;
+  abortMerge(input: { path: string }): Promise<ProjectStatusView>;
+  deleteBranch(input: { path: string; name: string; force: boolean }): Promise<BranchesView>;
   // Qué ha cambiado en un archivo con cambios.
   diff(input: { path: string; file: string }): Promise<FileDiffView>;
   // Que git ignore esos archivos solo en este ordenador.

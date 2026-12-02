@@ -408,7 +408,7 @@ function openResolve(m, p, reload) {
 }
 
 // Borrar una rama o etiqueta en todas partes: dónde está y confirmación escribiendo su nombre.
-function openDeleteRef(m, p, reload) {
+export function openDeleteRef(m, p, reload) {
   const what = p.kind === 'branch' ? 'la rama' : 'la etiqueta';
   const distinct = new Set(p.places.filter((x) => x.commit).map((x) => x.commit)).size > 1;
   openModal(

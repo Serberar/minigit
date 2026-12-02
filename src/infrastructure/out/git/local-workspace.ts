@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { FileChange, FileDiff, FolderPreview, LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
+import type { BranchList, FileChange, FileDiff, FolderPreview, LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../../application/ports/out/local-workspace.ts';
 import { runGit } from './run-git.ts';
 
 // Carpetas que nunca tienen proyectos del usuario y harían la búsqueda eterna.
@@ -139,6 +139,7 @@ export class GitLocalWorkspace implements LocalWorkspace {
       incoming: behind ? await subjects('HEAD..@{u}') : [],
       outgoing: ahead ? await subjects('@{u}..HEAD') : [],
       recent: await this.#recent(dir, upstream !== null),
+      merging: (await runGit(['-C', dir, 'rev-parse', '--verify', '-q', 'MERGE_HEAD'])).code === 0,
       offline,
     };
   }
@@ -234,6 +235,113 @@ export class GitLocalWorkspace implements LocalWorkspace {
       run = await push();
     }
     if (run.code !== 0) throw new Error(run.stderr.trim().split(/\r?\n/).slice(-4).join(' ') || 'git push falló.');
+  }
+
+  // Ramas del proyecto: las de este ordenador (con cuántos commits solo tiene cada una) y las que solo están en
+  // el remoto. La principal es la que el remoto marca como tal (origin/HEAD), o main / master.
+  async branches(dir: string): Promise<BranchList> {
+    const current = (await runGit(['-C', dir, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim() || null;
+    const local = (await this.#git(dir, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%1f%(upstream:short)']))
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const [name = '', upstream = ''] = line.split('\x1f');
+        return { name, upstream: upstream || null };
+      });
+    const names = new Set(local.map((b) => b.name));
+    const remote = (await this.#git(dir, ['for-each-ref', 'refs/remotes/origin', '--format=%(refname:short)']).catch(() => ''))
+      .split(/\r?\n/)
+      .map((r) => r.trim().replace(/^origin\//, ''))
+      .filter((r) => r && r !== 'HEAD' && r !== 'origin' && !names.has(r));
+    const originHead = (await runGit(['-C', dir, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])).stdout.trim().replace(/^origin\//, '');
+    const main = originHead || (names.has('main') ? 'main' : names.has('master') ? 'master' : (current ?? 'main'));
+    const unique = async (name: string): Promise<number> => {
+      // Con --branches, --exclude va sin refs/heads/ delante.
+      const r = await runGit(['-C', dir, 'rev-list', '--count', `refs/heads/${name}`, '--not', `--exclude=${name}`, '--branches', '--remotes']);
+      return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
+    };
+    return {
+      current,
+      main,
+      branches: [
+        ...(await Promise.all(local.map(async (b) => ({ name: b.name, current: b.name === current, upstream: b.upstream, remoteOnly: false, unique: await unique(b.name) })))),
+        ...remote.map((name) => ({ name, current: false, upstream: `origin/${name}`, remoteOnly: true, unique: 0 })),
+      ],
+    };
+  }
+
+  // Cambia de rama. Con cambios sin guardar, solo si se pide llevarlos (y git no deja que se pierdan: si chocan
+  // con la otra rama, no cambia). Una rama que solo está en el remoto se baja y queda siguiéndola.
+  async switchBranch(dir: string, branch: string, carry: boolean): Promise<void> {
+    if (!carry && (await this.status(dir, false)).changes.length) throw new Error('Tienes cambios sin guardar: guárdalos antes, o llévatelos a la otra rama.');
+    const exists = (await runGit(['-C', dir, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`])).code === 0;
+    const args = exists ? ['switch', '--', branch] : ['switch', '--track', `origin/${branch}`];
+    const run = await runGit(['-C', dir, ...args]);
+    if (run.code !== 0) {
+      if (/would be overwritten|overwritten by checkout/i.test(run.stderr)) throw new Error('Tus cambios sin guardar chocan con los de esa rama: guárdalos antes de cambiar.');
+      throw new Error(run.stderr.trim().split(/\r?\n/).slice(-2).join(' ') || 'No se pudo cambiar de rama.');
+    }
+  }
+
+  // Crea una rama desde otra (o desde la actual) y se cambia a ella; los cambios sin guardar vienen con ella.
+  async createBranch(dir: string, name: string, from: string | null): Promise<void> {
+    if ((await runGit(['-C', dir, 'check-ref-format', '--branch', name])).code !== 0) throw new Error(`"${name}" no vale como nombre de rama.`);
+    if ((await runGit(['-C', dir, 'rev-parse', '--verify', '-q', `refs/heads/${name}`])).code === 0) throw new Error(`Ya hay una rama ${name}.`);
+    const run = await runGit(['-C', dir, 'switch', '-c', name, ...(from ? [from] : [])]);
+    if (run.code !== 0) throw new Error(run.stderr.trim().split(/\r?\n/).slice(-2).join(' ') || 'No se pudo crear la rama.');
+  }
+
+  // Qué se añadiría a `into` al juntar `branch` (trae antes lo último del remoto, si puede).
+  async mergePreview(dir: string, branch: string, into: string): Promise<{ commits: string[]; offline: boolean }> {
+    const offline = (await runGit(['-C', dir, 'fetch', '--quiet', 'origin'], { timeoutMs: 30_000 })).code !== 0;
+    const base = (await runGit(['-C', dir, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${into}`])).code === 0 ? `origin/${into}` : into;
+    const log = await runGit(['-C', dir, 'log', '--format=%s', '-50', `${base}..${branch}`]);
+    return { commits: log.stdout.split(/\r?\n/).filter(Boolean), offline };
+  }
+
+  // Junta `branch` en `into`: pasa a `into`, la pone al día con el remoto y junta. Si chocan, o lo deja como
+  // estaba (y dice qué archivos chocan), o deja los choques para resolverlos en el editor (keepConflicts).
+  async merge(dir: string, branch: string, into: string, keepConflicts: boolean): Promise<{ conflicts: string[] }> {
+    if ((await this.status(dir, false)).changes.length) throw new Error('Tienes cambios sin guardar: guárdalos antes de juntar.');
+    const back = (await runGit(['-C', dir, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim();
+    await this.switchBranch(dir, into, false);
+    await runGit(['-C', dir, 'fetch', '--quiet', 'origin'], { timeoutMs: 30_000 });
+    if ((await runGit(['-C', dir, 'rev-parse', '--verify', '-q', '@{u}'])).code === 0) {
+      const ff = await runGit(['-C', dir, 'merge', '--ff-only', '--quiet', '@{u}']);
+      if (ff.code !== 0) {
+        if (back) await runGit(['-C', dir, 'switch', '--', back]);
+        throw new Error(`${into} tiene commits propios que no están en el remoto y el remoto tiene otros: sube o trae ${into} antes de juntar.`);
+      }
+    }
+    const run = await runGit(['-C', dir, 'merge', '--no-edit', '--no-ff', '--', branch], { timeoutMs: 120_000 });
+    if (run.code === 0) return { conflicts: [] };
+    const conflicts = (await runGit(['-C', dir, 'diff', '--name-only', '--diff-filter=U'])).stdout.split(/\r?\n/).filter(Boolean);
+    if (!conflicts.length) {
+      await runGit(['-C', dir, 'merge', '--abort']);
+      if (back) await runGit(['-C', dir, 'switch', '--', back]);
+      throw new Error(run.stderr.trim().split(/\r?\n/).slice(-2).join(' ') || 'No se pudo juntar.');
+    }
+    if (!keepConflicts) {
+      await runGit(['-C', dir, 'merge', '--abort']);
+      if (back) await runGit(['-C', dir, 'switch', '--', back]);
+    }
+    return { conflicts };
+  }
+
+  // Deja una unión a medias como estaba antes de empezarla.
+  async abortMerge(dir: string): Promise<void> {
+    await this.#git(dir, ['merge', '--abort']);
+  }
+
+  // Borra una rama de este ordenador. Si tiene commits que no están en ninguna otra, solo con force.
+  async deleteBranch(dir: string, name: string, force: boolean): Promise<void> {
+    const current = (await runGit(['-C', dir, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim();
+    if (current === name) throw new Error('No se puede borrar la rama en la que estás: cambia antes a otra.');
+    const run = await runGit(['-C', dir, 'branch', force ? '-D' : '-d', '--', name]);
+    if (run.code !== 0) {
+      if (/not fully merged/i.test(run.stderr)) throw new Error(`${name} tiene commits que no están en ninguna otra rama.`);
+      throw new Error(run.stderr.trim().split(/\r?\n/).slice(-2).join(' ') || 'No se pudo borrar la rama.');
+    }
   }
 
   async pickFolder(title: string): Promise<string | null> {

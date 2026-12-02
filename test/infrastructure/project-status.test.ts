@@ -116,4 +116,67 @@ describe('estado y acciones de un proyecto con git real', () => {
     assert.equal(await git(mine, 'rev-parse', 'HEAD'), before);
     assert.ok(!existsSync(path.join(mine, '.git', 'rebase-merge')) && !existsSync(path.join(mine, '.git', 'rebase-apply')), 'sin rebase a medias');
   });
+
+  it('ramas: crear (con los cambios), cambiar, juntar en la principal, choques sin dejar nada a medias y borrar', async () => {
+    const work = path.join(tmp, 'ramas');
+    await git(tmp, 'clone', '-q', remote, work);
+    // Una rama que solo está en el remoto (la subió otra persona).
+    await git(theirs, 'fetch', '-q', 'origin');
+    await git(theirs, 'switch', '-q', '-C', 'de-otro', 'origin/main');
+    await commit(theirs, 'otro.txt', 'otro\n', 'Rama de otro');
+    await git(theirs, 'push', '-q', 'origin', 'de-otro');
+    await git(work, 'fetch', '-q', 'origin');
+    let list = await ws.branches(work);
+    assert.equal(list.main, 'main');
+    assert.deepEqual(list.branches.map((b) => [b.name, b.current, b.remoteOnly]), [['main', true, false], ['de-otro', false, true]]);
+
+    // Crear una rama se lleva los cambios sin guardar.
+    await writeFile(path.join(work, 'portada.txt'), 'portada\n');
+    await ws.createBranch(work, 'nueva-portada', null);
+    assert.equal((await ws.status(work, false)).branch, 'nueva-portada');
+    assert.ok((await ws.status(work, false)).changes.some((c) => c.file === 'portada.txt'));
+    await assert.rejects(ws.createBranch(work, 'nueva-portada', null), /Ya hay una rama/);
+    await assert.rejects(ws.createBranch(work, 'mal nombre..', null), /no vale como nombre/);
+    // Con cambios sin guardar no se cambia sin pedirlo.
+    await assert.rejects(ws.switchBranch(work, 'main', false), /cambios sin guardar/);
+    await git(work, 'add', '-A');
+    await git(work, 'commit', '-q', '-m', 'Nueva portada');
+    list = await ws.branches(work);
+    assert.equal(list.branches.find((b) => b.name === 'nueva-portada')?.unique, 1, 'un commit que solo tiene ella');
+
+    // Juntar: vista previa y unión sin choques.
+    assert.deepEqual((await ws.mergePreview(work, 'nueva-portada', 'main')).commits, ['Nueva portada']);
+    assert.deepEqual(await ws.merge(work, 'nueva-portada', 'main', false), { conflicts: [] });
+    assert.equal((await ws.status(work, false)).branch, 'main');
+    assert.ok(existsSync(path.join(work, 'portada.txt')));
+    // Ya juntada: se borra sin forzar.
+    await ws.deleteBranch(work, 'nueva-portada', false);
+    assert.ok(!(await ws.branches(work)).branches.some((b) => b.name === 'nueva-portada'));
+
+    // Choques: sin pedir dejarlos, todo queda como estaba (en la rama de antes y sin unión a medias).
+    await ws.createBranch(work, 'choque', null);
+    await commit(work, 'a.txt', 'de la rama\n', 'a.txt en la rama');
+    await ws.switchBranch(work, 'main', false);
+    await commit(work, 'a.txt', 'de main\n', 'a.txt en main');
+    await ws.switchBranch(work, 'choque', false);
+    assert.deepEqual(await ws.merge(work, 'choque', 'main', false), { conflicts: ['a.txt'] });
+    let s = await ws.status(work, false);
+    assert.deepEqual([s.branch, s.merging, s.changes.length], ['choque', false, 0]);
+    // Pidiendo dejarlos: quedan para resolverlos, y se puede volver atrás.
+    assert.deepEqual(await ws.merge(work, 'choque', 'main', true), { conflicts: ['a.txt'] });
+    s = await ws.status(work, false);
+    assert.deepEqual([s.branch, s.merging], ['main', true]);
+    await ws.abortMerge(work);
+    assert.equal((await ws.status(work, false)).merging, false);
+    // Una rama con commits que no están en ninguna otra: solo se borra forzando; la actual, nunca.
+    await assert.rejects(ws.deleteBranch(work, 'choque', false), /commits que no están en ninguna otra/);
+    await assert.rejects(ws.deleteBranch(work, 'main', true), /la rama en la que estás/);
+    await ws.deleteBranch(work, 'choque', true);
+
+    // Cambiar a una rama que solo está en el remoto la baja y la deja siguiéndola.
+    await ws.switchBranch(work, 'de-otro', false);
+    s = await ws.status(work, false);
+    assert.deepEqual([s.branch, s.upstream], ['de-otro', 'origin/de-otro']);
+    assert.ok(existsSync(path.join(work, 'otro.txt')));
+  });
 });

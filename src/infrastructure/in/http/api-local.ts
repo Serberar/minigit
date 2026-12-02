@@ -41,6 +41,20 @@ export async function localRoutes(r: ApiRequest): Promise<typeof NEXT | void> {
         }
         case 'pull':
           return sendJson(res, 200, await p.pull({ path }));
+        case 'branches':
+          return sendJson(res, 200, await p.branches({ path }));
+        case 'switch-branch':
+          return sendJson(res, 200, await p.switchBranch({ path, branch: field(body, 'branch'), carry: body['carry'] === true }));
+        case 'create-branch':
+          return sendJson(res, 200, await p.createBranch({ path, name: field(body, 'name'), from: typeof body['from'] === 'string' ? body['from'] : undefined }));
+        case 'merge-preview':
+          return sendJson(res, 200, await p.mergePreview({ path, branch: field(body, 'branch') }));
+        case 'merge':
+          return sendJson(res, 200, await p.merge({ path, branch: field(body, 'branch'), keepConflicts: body['keepConflicts'] === true }));
+        case 'abort-merge':
+          return sendJson(res, 200, await p.abortMerge({ path }));
+        case 'delete-branch':
+          return sendJson(res, 200, await p.deleteBranch({ path, name: field(body, 'name'), force: body['force'] === true }));
         case 'diff':
           return sendJson(res, 200, await p.diff({ path, file: field(body, 'file') }));
         case 'publish':

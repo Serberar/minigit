@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.ts';
-import { errorText, mirrorName, plainText } from '../../domain/values.ts';
-import type { FileDiffView, FolderPreviewView, LocalProjects, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
+import { branchName, errorText, mirrorName, plainText } from '../../domain/values.ts';
+import type { BranchesView, FileDiffView, FolderPreviewView, LocalProjects, MergePreviewView, LocalProjectsView, LocalProjectView, ProjectStatusView } from '../ports/in/minigit.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
 import type { LocalRepositories } from '../ports/out/local-repositories.ts';
@@ -214,6 +214,74 @@ export class LocalProjectsUseCase implements LocalProjects {
     return this.#status(input.path, false);
   }
 
+  async branches(input: { path: string }): Promise<BranchesView> {
+    this.#project(input.path);
+    const b = await this.#do(() => this.#deps.workspace.branches(input.path));
+    return {
+      current: b.current === null ? null : plainText(b.current, 255),
+      main: plainText(b.main, 255),
+      branches: b.branches.map((x) => ({ name: plainText(x.name, 255), current: x.current, upstream: x.upstream === null ? null : plainText(x.upstream, 300), remoteOnly: x.remoteOnly, unique: x.unique })),
+    };
+  }
+
+  async switchBranch(input: { path: string; branch: string; carry: boolean }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    const branch = branchName(input.branch);
+    await this.#act(() => this.#deps.workspace.switchBranch(input.path, branch, input.carry));
+    await this.refresh(input.path);
+    return this.#status(input.path, false);
+  }
+
+  async createBranch(input: { path: string; name: string; from?: string | undefined }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    const name = branchName(input.name.trim());
+    const from = input.from?.trim() ? branchName(input.from.trim()) : null;
+    await this.#act(() => this.#deps.workspace.createBranch(input.path, name, from));
+    await this.refresh(input.path);
+    return this.#status(input.path, false);
+  }
+
+  async mergePreview(input: { path: string; branch: string }): Promise<MergePreviewView> {
+    this.#project(input.path);
+    const branch = branchName(input.branch);
+    const { main } = await this.#do(() => this.#deps.workspace.branches(input.path));
+    if (branch === main) throw DomainError.validation(`${branch} ya es la rama principal.`);
+    const p = await this.#do(() => this.#deps.workspace.mergePreview(input.path, branch, main));
+    return { branch, into: plainText(main, 255), commits: p.commits.map((c) => plainText(c, 300)), offline: p.offline };
+  }
+
+  async merge(input: { path: string; branch: string; keepConflicts: boolean }): Promise<{ conflicts: readonly string[]; status: ProjectStatusView }> {
+    this.#project(input.path);
+    const branch = branchName(input.branch);
+    const { main } = await this.#do(() => this.#deps.workspace.branches(input.path));
+    if (branch === main) throw DomainError.validation(`${branch} ya es la rama principal.`);
+    const r = await this.#do(() => this.#deps.workspace.merge(input.path, branch, main, input.keepConflicts));
+    await this.refresh(input.path);
+    return { conflicts: r.conflicts.map((f) => plainText(f, 4096)), status: await this.#status(input.path, false) };
+  }
+
+  async abortMerge(input: { path: string }): Promise<ProjectStatusView> {
+    this.#project(input.path);
+    await this.#act(() => this.#deps.workspace.abortMerge(input.path));
+    return this.#status(input.path, false);
+  }
+
+  async deleteBranch(input: { path: string; name: string; force: boolean }): Promise<BranchesView> {
+    this.#project(input.path);
+    const name = branchName(input.name);
+    await this.#act(() => this.#deps.workspace.deleteBranch(input.path, name, input.force));
+    return this.branches(input);
+  }
+
+  // Una operación del disco que devuelve algo: su error, como conflicto con el motivo.
+  async #do<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      throw DomainError.conflict(errorText(error, 500));
+    }
+  }
+
   async diff(input: { path: string; file: string }): Promise<FileDiffView> {
     this.#project(input.path);
     if (!input.file || input.file.length > 4096) throw DomainError.validation('Indica el archivo.');
@@ -279,6 +347,7 @@ export class LocalProjectsUseCase implements LocalProjects {
       changes: s.changes.map((c) => ({ code: c.code, file: plainText(c.file, 4096), from: c.from === null ? null : plainText(c.from, 4096) })),
       incoming: s.incoming.map((x) => plainText(x, 300)),
       outgoing: s.outgoing.map((x) => plainText(x, 300)),
+      merging: s.merging,
       recent: s.recent.map((c) => ({ sha: c.sha, subject: plainText(c.subject, 300), author: plainText(c.author, 200), date: c.date, pushed: c.pushed })),
       offline: s.offline,
     };

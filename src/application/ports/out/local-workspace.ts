@@ -34,8 +34,28 @@ export interface ProjectStatus {
   readonly outgoing: readonly string[];
   // Los últimos commits de la rama (el más nuevo primero); pushed: ya está en la rama remota.
   readonly recent: readonly { readonly sha: string; readonly subject: string; readonly author: string; readonly date: string; readonly pushed: boolean }[];
+  // Hay una unión de ramas a medias (con choques por resolver).
+  readonly merging: boolean;
   // No se pudo consultar el remoto (sin red...): el estado es el último conocido.
   readonly offline: boolean;
+}
+
+export interface BranchInfo {
+  readonly name: string;
+  readonly current: boolean;
+  // Rama remota a la que sigue (origin/x), o null.
+  readonly upstream: string | null;
+  // Solo está en el remoto: no está bajada a este ordenador.
+  readonly remoteOnly: boolean;
+  // Commits que solo tiene esta rama (se perderían al borrarla).
+  readonly unique: number;
+}
+
+export interface BranchList {
+  readonly current: string | null;
+  // La rama principal (la que el remoto marca como tal, o main / master).
+  readonly main: string;
+  readonly branches: readonly BranchInfo[];
 }
 
 // Lo que ha cambiado en un archivo (diferencias de git), acotado.
@@ -92,6 +112,18 @@ export interface LocalWorkspace {
   pull(dir: string): Promise<void>;
   // Guarda los cambios en un commit (si hay) y los sube; si alguien subió antes, trae lo suyo y reintenta.
   commitAndPush(dir: string, message: string): Promise<void>;
+  branches(dir: string): Promise<BranchList>;
+  // Cambia de rama; con cambios sin guardar, solo si carry (y sin perder nada).
+  switchBranch(dir: string, branch: string, carry: boolean): Promise<void>;
+  // Crea una rama (desde from, o desde la actual) y se cambia a ella.
+  createBranch(dir: string, name: string, from: string | null): Promise<void>;
+  // Lo que se añadiría a into al juntar branch.
+  mergePreview(dir: string, branch: string, into: string): Promise<{ commits: string[]; offline: boolean }>;
+  // Junta branch en into. Si chocan: los archivos, y o lo deja como estaba o deja los choques (keepConflicts).
+  merge(dir: string, branch: string, into: string, keepConflicts: boolean): Promise<{ conflicts: string[] }>;
+  abortMerge(dir: string): Promise<void>;
+  // Borra una rama de este ordenador (con commits únicos, solo con force).
+  deleteBranch(dir: string, name: string, force: boolean): Promise<void>;
   // La ventana del sistema para elegir una carpeta: la ruta elegida, o null si se cancela. Lanza un error si este
   // sistema no tiene esa ventana (entonces la ruta se escribe a mano).
   pickFolder(title: string): Promise<string | null>;

@@ -982,3 +982,7 @@ ol.token-steps ul li { margin-bottom: 4px; }
 .history-list > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .history-list > li:last-child { border-bottom: none; }
 .link-button.danger-text { color: var(--danger); }
+.branch-button { background: none; border: 1px solid var(--border); border-radius: 8px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 15px; vertical-align: middle; }
+.branch-button:hover { border-color: var(--accent); }
+.branch-list li { align-items: center; }
+.modal-actions.stacked { flex-direction: column; align-items: stretch; }

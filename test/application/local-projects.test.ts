@@ -155,6 +155,7 @@ describe('estado y acciones de un proyecto de este equipo', () => {
       incoming: ['Arreglo de otra persona'],
       outgoing: ['Mi commit'],
       recent: [{ sha: 'a'.repeat(40), subject: 'Mi commit', author: 'Ana', date: '2026-01-01T00:00:00Z', pushed: false }],
+      merging: false,
       offline: false,
     });
     await p().scan();
@@ -170,6 +171,24 @@ describe('estado y acciones de un proyecto de este equipo', () => {
     const after = await p().publish({ path: '/disco/web', message: 'Arreglo el menú' });
     assert.deepEqual([after.changes.length, after.ahead], [0, 0]);
     assert.deepEqual(t.workspace.actions, ['ignore:secreto.env', 'pull', 'push:Arreglo el menú']);
+  });
+
+  it('ramas: nombres válidos, no juntar la principal consigo misma, choques con sus archivos y borrar', async () => {
+    assert.equal((await p().branches({ path: '/disco/web' })).main, 'main');
+    for (const bad of ['', 'mal nombre', '../x', '-x', 'a..b']) {
+      await assert.rejects(p().createBranch({ path: '/disco/web', name: bad }), kind('validation'), bad);
+    }
+    assert.equal((await p().createBranch({ path: '/disco/web', name: ' nueva ' })).branch, 'nueva');
+    await assert.rejects(p().switchBranch({ path: '/disco/web', branch: 'main', carry: false }), kind('conflict'), 'con cambios sin guardar');
+    assert.equal((await p().switchBranch({ path: '/disco/web', branch: 'main', carry: true })).branch, 'main');
+    await assert.rejects(p().mergePreview({ path: '/disco/web', branch: 'main' }), kind('validation'));
+    assert.deepEqual((await p().mergePreview({ path: '/disco/web', branch: 'nueva' })).commits, ['Trabajo en nueva']);
+    t.workspace.mergeConflicts = ['a.txt'];
+    assert.deepEqual((await p().merge({ path: '/disco/web', branch: 'nueva', keepConflicts: false })).conflicts, ['a.txt']);
+    await p().abortMerge({ path: '/disco/web' });
+    await p().deleteBranch({ path: '/disco/web', name: 'nueva', force: true });
+    assert.deepEqual(t.workspace.actions, ['create:nueva:', 'switch:main', 'merge:nueva->main', 'abort-merge', 'delete:nueva:forzado']);
+    await assert.rejects(p().branches({ path: 'C:/Windows' }), kind('validation'));
   });
 
   it('enseña qué cambió en un archivo con cambios, y nada de los demás', async () => {

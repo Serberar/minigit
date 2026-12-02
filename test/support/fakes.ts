@@ -1,4 +1,4 @@
-import type { LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../src/application/ports/out/local-workspace.ts';
+import type { BranchList, LocalProject, LocalWorkspace, ProjectStatus, ScanProgress } from '../../src/application/ports/out/local-workspace.ts';
 import type { ActivityEntry, ActivityLog } from '../../src/application/ports/out/activity-log.ts';
 import { ListActivityUseCase, withActivity } from '../../src/application/activity.ts';
 import type { RepositoryBrowser } from '../../src/application/ports/out/repository-browser.ts';
@@ -485,7 +485,35 @@ export class MemoryWorkspace implements LocalWorkspace {
   }
   readonly statuses = new Map<string, ProjectStatus>();
   async status(dir: string) {
-    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], recent: [], offline: false };
+    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], recent: [], merging: false, offline: false };
+  }
+  // Ramas de cada proyecto (por defecto, solo main) y lo que se pide hacer con ellas.
+  readonly branchLists = new Map<string, BranchList>();
+  mergeConflicts: string[] = [];
+  async branches(dir: string): Promise<BranchList> {
+    return this.branchLists.get(dir) ?? { current: 'main', main: 'main', branches: [{ name: 'main', current: true, upstream: 'origin/main', remoteOnly: false, unique: 0 }] };
+  }
+  async switchBranch(dir: string, branch: string, carry: boolean) {
+    if (!carry && (await this.status(dir)).changes.length) throw new Error('Tienes cambios sin guardar.');
+    this.actions.push(`switch:${branch}`);
+    this.statuses.set(dir, { ...(await this.status(dir)), branch });
+  }
+  async createBranch(dir: string, name: string, from: string | null) {
+    this.actions.push(`create:${name}:${from ?? ''}`);
+    this.statuses.set(dir, { ...(await this.status(dir)), branch: name });
+  }
+  async mergePreview(_dir: string, branch: string) {
+    return { commits: [`Trabajo en ${branch}`], offline: false };
+  }
+  async merge(_dir: string, branch: string, into: string, keepConflicts: boolean) {
+    this.actions.push(`merge:${branch}->${into}${keepConflicts ? ':dejar' : ''}`);
+    return { conflicts: this.mergeConflicts };
+  }
+  async abortMerge() {
+    this.actions.push('abort-merge');
+  }
+  async deleteBranch(_dir: string, name: string, force: boolean) {
+    this.actions.push(`delete:${name}${force ? ':forzado' : ''}`);
   }
   async diffFile(dir: string, file: string) {
     if (!(await this.status(dir)).changes.some((c) => c.file === file)) throw new Error(`${file} no tiene cambios.`);

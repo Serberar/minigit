@@ -513,6 +513,34 @@ const pushedSubject = (await git(repo, 'log', '-1', '--format=%s', 'refs/heads/m
 if (pushedSubject !== 'Cambio desde Minigit') problems.push(`el commit no llegó a Minigit (${pushedSubject})`);
 if (!(await evaluate(`document.querySelector('.state-line').textContent.includes('Todo al día')`))) problems.push('proyecto: tras guardar y subir no dice que está al día');
 if (!(await evaluate(`document.querySelector('.history-list li')?.textContent.includes('Cambio desde Minigit')`))) problems.push('proyecto: la historia no enseña el commit nuevo');
+// Ramas: crear una, guardar en ella, juntarla en la principal y borrarla.
+await evaluate(`document.querySelector('[data-act="branches"]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal[open] #new-branch')`)); i++) await sleep(100);
+await shot('43c-ramas');
+await evaluate(`(() => { const f = document.querySelector('#new-branch'); f.name.value = 'nueva-portada'; f.requestSubmit(); })()`);
+for (let i = 0; i < 30 && !(await evaluate(`document.querySelector('[data-act="branches"]')?.textContent.includes('nueva-portada')`)); i++) await sleep(200);
+if (!(await evaluate(`document.querySelector('[data-act="branches"]').textContent.includes('nueva-portada')`))) problems.push('ramas: crear una rama no cambia a ella');
+await writeFile(path.join(clonePath, 'portada.txt'), 'portada nueva' + String.fromCharCode(10));
+await evaluate(`document.querySelector('[data-act="refresh"]').click()`);
+for (let i = 0; i < 30 && !(await evaluate(`!!document.querySelector('#publish-form')`)); i++) await sleep(200);
+await evaluate(`(() => { const f = document.querySelector('#publish-form'); f.message.value = 'Portada nueva'; f.requestSubmit(); })()`);
+for (let i = 0; i < 50 && !(await evaluate(`!!document.querySelector('[data-act="merge"]')`)); i++) await sleep(200);
+if (!(await evaluate(`document.querySelector('.state-line').textContent.includes('¿Has terminado?')`))) problems.push('ramas: en una rama al día no ofrece juntarla');
+await evaluate(`document.querySelector('[data-act="merge"]').click()`);
+for (let i = 0; i < 30 && !(await evaluate(`!!document.querySelector('#modal[open] form')`)); i++) await sleep(200);
+if (!(await evaluate(`document.querySelector('#modal').textContent.includes('Portada nueva')`))) problems.push('ramas: la vista previa de juntar no enseña el commit');
+await shot('43d-juntar');
+await evaluate(`document.querySelector('#modal form').requestSubmit()`);
+for (let i = 0; i < 50 && !(await evaluate(`document.querySelector('[data-act="branches"]')?.textContent.includes('main')`)); i++) await sleep(200);
+if (!existsSync(path.join(clonePath, 'portada.txt')) || (await git(clonePath, 'rev-parse', '--abbrev-ref', 'HEAD')).stdout.trim() !== 'main') problems.push('ramas: juntar no deja la rama en main');
+await evaluate(`document.querySelector('[data-act="push"]')?.click()`);
+for (let i = 0; i < 50 && !(await evaluate(`document.querySelector('.state-line').textContent.includes('Todo al día')`)); i++) await sleep(200);
+if ((await git(repo, 'log', '-5', '--format=%s', 'refs/heads/main')).stdout.includes('Portada nueva') !== true) problems.push('ramas: lo juntado no llegó a Minigit');
+await evaluate(`window.confirm = () => false; document.querySelector('[data-act="branches"]').click()`);
+for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('#modal [data-delete="nueva-portada"]')`)); i++) await sleep(100);
+await evaluate(`window.confirm = (q) => !q.includes('también'); document.querySelector('#modal [data-delete="nueva-portada"]').click()`);
+for (let i = 0; i < 30 && (await git(clonePath, 'rev-parse', '--verify', '-q', 'refs/heads/nueva-portada')).code === 0; i++) await sleep(200);
+if ((await git(clonePath, 'rev-parse', '--verify', '-q', 'refs/heads/nueva-portada')).code === 0) problems.push('ramas: borrar no quita la rama juntada');
 // Pie: quién lo ha hecho y la versión; sin la app de escritorio, no se buscan actualizaciones.
 if (!(await evaluate(`document.querySelector('.sidebar-foot').textContent.includes('Creado por Sergio Bernabé')`))) problems.push('el pie no dice quién lo ha creado');
 if (!(await evaluate(`document.querySelector('#check-update').hidden`))) problems.push('sin la app de escritorio se ofrece buscar actualizaciones');
