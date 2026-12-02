@@ -165,7 +165,12 @@ describe('estado y acciones de un proyecto con git real', () => {
     // Pidiendo dejarlos: quedan para resolverlos, y se puede volver atrás.
     assert.deepEqual(await ws.merge(work, 'choque', 'main', true), { conflicts: ['a.txt'] });
     s = await ws.status(work, false);
-    assert.deepEqual([s.branch, s.merging], ['main', true]);
+    assert.deepEqual([s.branch, s.merging, s.conflicts], ['main', true, ['a.txt']]);
+    // Con las marcas de choque todavía en el archivo, no se guarda nada.
+    await assert.rejects(ws.commitAndPush(work, 'Junta choque'), /choques sin resolver en a\.txt/);
+    // Resuelto en el editor (sin marcas), ya no cuenta como choque aunque git no lo sepa todavía.
+    await writeFile(path.join(work, 'a.txt'), 'lo bueno de los dos\n');
+    assert.deepEqual((await ws.status(work, false)).conflicts, []);
     await ws.abortMerge(work);
     assert.equal((await ws.status(work, false)).merging, false);
     // Una rama con commits que no están en ninguna otra: solo se borra forzando; la actual, nunca.

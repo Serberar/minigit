@@ -348,6 +348,7 @@ export class LocalProjectsUseCase implements LocalProjects {
       incoming: s.incoming.map((x) => plainText(x, 300)),
       outgoing: s.outgoing.map((x) => plainText(x, 300)),
       merging: s.merging,
+      conflicts: s.conflicts.map((f) => plainText(f, 4096)),
       recent: s.recent.map((c) => ({ sha: c.sha, subject: plainText(c.subject, 300), author: plainText(c.author, 200), date: c.date, pushed: c.pushed })),
       offline: s.offline,
     };

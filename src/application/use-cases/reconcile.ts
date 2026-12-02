@@ -48,11 +48,24 @@ export class ReconcileUseCase implements Reconcile {
 
   async #run(input: { pollPlatforms: boolean }): Promise<ReconcileReport> {
     const report = { retried: 0, synced: 0, pulled: 0, errors: [] as string[] };
-    for (const mirror of await this.#deps.catalog.list()) {
+    const mirrors = await this.#deps.catalog.list();
+    // Primero lo de todos los espejos que no espera a las plataformas (reintentos y lo que llegó sin replicarse):
+    // un push no debe quedarse esperando detrás de las consultas de los demás espejos.
+    for (const mirror of mirrors) {
       try {
-        await this.#mirror(mirror, input.pollPlatforms, report);
+        await this.#local(mirror, report);
       } catch (error) {
         report.errors.push(`${mirror.name}: ${errorText(error, 500)}`);
+      }
+    }
+    // Después, si se pide, consultar las plataformas (lo lento: una consulta por plataforma y espejo).
+    if (input.pollPlatforms) {
+      for (const mirror of mirrors) {
+        try {
+          await this.#remote(mirror, report);
+        } catch (error) {
+          report.errors.push(`${mirror.name}: ${errorText(error, 500)}`);
+        }
       }
     }
     this.#last = { ...report, errors: [...report.errors], at: this.#deps.clock.now().toISOString(), pollPlatforms: input.pollPlatforms };
@@ -63,7 +76,7 @@ export class ReconcileUseCase implements Reconcile {
     return this.#last;
   }
 
-  async #mirror(mirror: Mirror, poll: boolean, report: { retried: number; synced: number; pulled: number; errors: string[] }): Promise<void> {
+  async #local(mirror: Mirror, report: { retried: number; synced: number; pulled: number; errors: string[] }): Promise<void> {
     const { records, clock, retryPending, syncMirror } = this.#deps;
     const name = mirror.name;
 
@@ -80,8 +93,10 @@ export class ReconcileUseCase implements Reconcile {
     const synced = await syncMirror.execute({ mirror: name });
     report.synced += synced.branches.length;
     for (const e of synced.errors) report.errors.push(`${name}/${e.branch}: ${e.error}`);
+  }
 
-    if (!poll) return;
+  async #remote(mirror: Mirror, report: { retried: number; synced: number; pulled: number; errors: string[] }): Promise<void> {
+    const name = mirror.name;
     for (const target of mirror.targets) {
       // Cada plataforma por separado: si una falla, las demás se consultan igual.
       try {

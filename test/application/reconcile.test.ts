@@ -100,6 +100,19 @@ describe('puesta al día periódica', () => {
     assert.deepEqual(t.git.calls.map((c) => `${c.op}:${c.platform}:${c.branch}`), ['push:uno:nueva', 'push:dos:nueva', 'push:tres:nueva']);
   });
 
+  it('lo que llegó sin replicarse se envía antes de consultar ninguna plataforma (no espera detrás de las consultas)', async () => {
+    await t.app.registerMirror.execute({ name: 'zeta', targets: [{ platform: 'uno', remote: 'https://uno.example/u/zeta.git' }, { platform: 'dos', remote: 'https://dos.example/u/zeta.git' }] });
+    t.repositories.heads.set('nueva', SHA_C);
+    t.repositories.branches = [
+      { branch: 'main', commit: SHA_A },
+      { branch: 'nueva', commit: SHA_C },
+    ] as never;
+    await reconcile(true);
+    const firstList = t.git.sequence.findIndex((x) => x.startsWith('list:'));
+    const lastPush = t.git.sequence.map((x) => x.startsWith('push:')).lastIndexOf(true);
+    assert.ok(firstList > lastPush, `orden: ${t.git.sequence.join(', ')}`);
+  });
+
   it('consultando las plataformas, trae un avance hecho sin aviso y lo replica', async () => {
     t.repositories.parents.set(SHA_B, SHA_A);
     t.git.platformHeads.set('dos/main', SHA_B);

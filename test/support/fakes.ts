@@ -310,6 +310,7 @@ export class ScriptedGit implements RemoteGit {
 
   async push(r: PushRequest): Promise<PushOutcome> {
     this.calls.push({ op: 'push', platform: r.platform, branch: r.branch, commit: r.commit, remote: r.remote, ...(r.lease !== undefined ? { lease: r.lease } : {}) });
+    this.sequence.push(`push:${r.mirror}:${r.platform}`);
     // Con lease, la plataforma solo acepta si sigue donde se esperaba.
     const current = this.platformHeads.get(`${r.platform}/${r.branch}`) ?? null;
     if (r.lease !== undefined && this.platformHeads.size > 0 && current !== r.lease) {
@@ -336,7 +337,10 @@ export class ScriptedGit implements RemoteGit {
     this.calls.push({ op: 'fetch', platform: t.platform, remote: t.remote });
     return this.#answer(t, this.nextFetch[t.platform]);
   }
+  // El orden en que se envía y se consulta (envíos y consultas de ramas).
+  readonly sequence: string[] = [];
   async listRemoteBranches(t: RemoteTarget) {
+    this.sequence.push(`list:${t.mirror}:${t.platform}`);
     const outcome = this.#answer(t, this.nextFetch[t.platform]);
     const branches = new Map<string, string>();
     for (const [key, sha] of this.platformHeads) {
@@ -485,7 +489,7 @@ export class MemoryWorkspace implements LocalWorkspace {
   }
   readonly statuses = new Map<string, ProjectStatus>();
   async status(dir: string) {
-    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], recent: [], merging: false, offline: false };
+    return this.statuses.get(dir) ?? { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changes: [], incoming: [], outgoing: [], recent: [], merging: false, conflicts: [], offline: false };
   }
   // Ramas de cada proyecto (por defecto, solo main) y lo que se pide hacer con ellas.
   readonly branchLists = new Map<string, BranchList>();

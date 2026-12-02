@@ -32,8 +32,8 @@ export async function projectPage({ query }, view) {
   const summary = () => {
     const hasOrigin = Boolean(project?.remotes.some((r) => r.name === 'origin'));
     if (s.merging) {
-      const pending = s.changes.filter((c) => /U|AA|DD/.test(c.code)).length;
-      return ['warn', pending ? `Estás juntando ramas: resuelve ${plural(pending, 'choque')} en tu editor y después guarda.` : 'Choques resueltos: guarda para terminar de juntar.', '<button data-act="open-folder">Abrir carpeta</button> <button class="danger subtle" data-act="abort-merge">Dejarlo como estaba</button>'];
+      const pending = s.conflicts.length;
+      return ['warn', pending ? `Estás juntando ramas: resuelve los choques de ${plural(pending, 'archivo')} (${s.conflicts.join(', ')}) en tu editor y después guarda.` : 'Choques resueltos: guarda para terminar de juntar.', '<button data-act="open-folder">Abrir carpeta</button> <button class="danger subtle" data-act="abort-merge">Dejarlo como estaba</button>'];
     }
     if (s.changes.length) return ['warn', `Tienes ${plural(s.changes.length, 'cambio')} sin guardar.`, '<button class="primary" data-act="focus-save">Guardar y subir</button>'];
     if (s.behind && s.ahead) return ['warn', `Hay ${plural(s.behind, 'commit nuevo', 'commits nuevos')} en el remoto y tienes ${plural(s.ahead, 'commit')} sin subir.`, '<button class="primary" data-act="sync">Traer y subir</button>'];

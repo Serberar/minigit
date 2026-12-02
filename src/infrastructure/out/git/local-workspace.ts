@@ -124,6 +124,7 @@ export class GitLocalWorkspace implements LocalWorkspace {
       const from = code[0] === 'R' || code[0] === 'C' ? (parts[++i] ?? null) : null;
       changes.push({ code: code.trim(), file: part.slice(3), from });
     }
+    const merging = (await runGit(['-C', dir, 'rev-parse', '--verify', '-q', 'MERGE_HEAD'])).code === 0;
     const upstream = /\.\.\.(\S+)/.exec(head)?.[1] ?? null;
     const ahead = Number(/ahead (\d+)/.exec(head)?.[1] ?? 0);
     const behind = Number(/behind (\d+)/.exec(head)?.[1] ?? 0);
@@ -139,7 +140,8 @@ export class GitLocalWorkspace implements LocalWorkspace {
       incoming: behind ? await subjects('HEAD..@{u}') : [],
       outgoing: ahead ? await subjects('@{u}..HEAD') : [],
       recent: await this.#recent(dir, upstream !== null),
-      merging: (await runGit(['-C', dir, 'rev-parse', '--verify', '-q', 'MERGE_HEAD'])).code === 0,
+      merging,
+      conflicts: merging ? await this.#unresolved(dir, changes) : [],
       offline,
     };
   }
@@ -223,8 +225,22 @@ export class GitLocalWorkspace implements LocalWorkspace {
     }
   }
 
+  // Archivos de una unión que todavía tienen las marcas de choque de git (aunque git ya no los vea como choque).
+  async #unresolved(dir: string, changes: readonly FileChange[]): Promise<string[]> {
+    const out: string[] = [];
+    for (const c of changes) {
+      if (c.code === 'D' || c.code === '??') continue;
+      const text = await readFile(path.join(dir, c.file), 'utf8').catch(() => '');
+      if (/^(<{7}|>{7})( |$)/m.test(text)) out.push(c.file);
+    }
+    return out;
+  }
+
   async commitAndPush(dir: string, message: string): Promise<void> {
-    if ((await this.status(dir, false)).changes.length) {
+    const now = await this.status(dir, false);
+    // Nunca se guardan las marcas de un choque sin resolver (acabarían en tus servicios).
+    if (now.conflicts.length) throw new Error(`Aún quedan choques sin resolver en ${now.conflicts.join(', ')}: elige qué se queda en cada uno y vuelve a guardar.`);
+    if (now.changes.length) {
       await this.#git(dir, ['add', '-A']);
       await this.#git(dir, ['commit', '-q', '-m', message]);
     }

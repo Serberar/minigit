@@ -29,6 +29,7 @@ export interface ProjectStatusView {
   readonly outgoing: readonly string[];
   readonly recent: readonly { readonly sha: string; readonly subject: string; readonly author: string; readonly date: string; readonly pushed: boolean }[];
   readonly merging: boolean;
+  readonly conflicts: readonly string[];
   readonly offline: boolean;
 }
 

@@ -36,6 +36,8 @@ export interface ProjectStatus {
   readonly recent: readonly { readonly sha: string; readonly subject: string; readonly author: string; readonly date: string; readonly pushed: boolean }[];
   // Hay una unión de ramas a medias (con choques por resolver).
   readonly merging: boolean;
+  // Durante una unión: los archivos que aún tienen marcas de choque (<<<<<<< ... >>>>>>>) sin resolver.
+  readonly conflicts: readonly string[];
   // No se pudo consultar el remoto (sin red...): el estado es el último conocido.
   readonly offline: boolean;
 }

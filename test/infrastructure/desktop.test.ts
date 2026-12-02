@@ -57,9 +57,10 @@ describe('app de escritorio: lo que necesita del sistema', () => {
     await new Promise<void>((r) => busy.listen(0, '127.0.0.1', r));
     const port = (busy.address() as { port: number }).port;
     try {
-      const free = await freePort(port, '127.0.0.1', 5);
+      // Con margen: otras pruebas en paralelo pueden estar usando los puertos de al lado.
+      const free = await freePort(port, '127.0.0.1', 50);
       assert.notEqual(free, port);
-      assert.ok(free > port && free < port + 5);
+      assert.ok(free > port && free < port + 50);
       await assert.rejects(freePort(port, '127.0.0.1', 1), /No hay ningún puerto libre/);
     } finally {
       busy.close();

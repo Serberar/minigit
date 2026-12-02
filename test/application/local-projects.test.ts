@@ -156,6 +156,7 @@ describe('estado y acciones de un proyecto de este equipo', () => {
       outgoing: ['Mi commit'],
       recent: [{ sha: 'a'.repeat(40), subject: 'Mi commit', author: 'Ana', date: '2026-01-01T00:00:00Z', pushed: false }],
       merging: false,
+      conflicts: [],
       offline: false,
     });
     await p().scan();
