@@ -36,15 +36,20 @@ export class ListAccountsUseCase implements ListAccounts {
         const automate = api.canAutomate(c.id);
         let account: AccountView['account'] = null;
         let error: string | null = null;
+        let permissions: AccountView['permissions'] = null;
         if (automate) {
-          try {
-            const a = await api.account(c.id);
-            account = { login: plainText(a.login, 100), name: plainText(a.name, 200) };
-          } catch (e) {
-            error = errorText(e);
+          const [who, granted] = await Promise.allSettled([api.account(c.id), api.tokenPermissions(c.id)]);
+          if (who.status === 'fulfilled') account = { login: plainText(who.value.login, 100), name: plainText(who.value.name, 200) };
+          else error = errorText(who.reason);
+          // Que no se pueda saber no es un error: simplemente no se avisa.
+          if (!error && granted.status === 'fulfilled' && granted.value) {
+            permissions = {
+              missing: granted.value.missing.map((m) => ({ name: plainText(m.name, 50), why: plainText(m.why, 300), feature: m.feature })),
+              howToFix: plainText(granted.value.howToFix, 500),
+            };
           }
         }
-        return { platform: c.id, label: c.label, configured: c.configured, automate, account, error };
+        return { platform: c.id, label: c.label, configured: c.configured, automate, account, error, permissions };
       }),
     );
   }

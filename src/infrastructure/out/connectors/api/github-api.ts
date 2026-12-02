@@ -1,10 +1,17 @@
 import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, deleteOrMissing, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
+import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings, TokenPermissions } from '../../../../application/ports/out/platform-api.ts';
+import { ApiError, deleteOrMissing, encode, missingFrom, restWithHeaders, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
 
 interface Repo {
   clone_url: string;
 }
+
+// Los permisos de un token clásico que usa Minigit.
+const GITHUB_SCOPES = [
+  { name: 'repo', why: 'Sin él no puede leer ni subir tu código, crear repositorios ni cambiar sus ajustes.', feature: null },
+  { name: 'workflow', why: 'Sin él, GitHub rechaza los cambios en .github/workflows y esos cambios no se replican.', feature: null },
+  { name: 'delete_repo', why: 'Hace falta para Borrar repositorios desde Minigit.', feature: 'delete' },
+] as const;
 
 // API REST de GitHub: https://docs.github.com/en/rest
 export class GithubApi implements PlatformApiClient {
@@ -26,6 +33,17 @@ export class GithubApi implements PlatformApiClient {
   async account(): Promise<AccountInfo> {
     const user = await rest<{ login: string; name: string | null }>(this.#options, 'GET', '/user');
     return { login: user.login, name: text(user.name) || user.login };
+  }
+
+  // Un token clásico dice sus permisos en la cabecera X-OAuth-Scopes de cualquier respuesta. Uno de grano fino
+  // no la trae: entonces no se puede saber (null).
+  async tokenPermissions(): Promise<TokenPermissions | null> {
+    const { headers } = await restWithHeaders(this.#options, 'GET', '/user');
+    const scopes = headers.get('x-oauth-scopes');
+    if (scopes === null) return null;
+    return missingFrom(GITHUB_SCOPES, scopes.split(','), (names) =>
+      `En GitHub: tu foto, Settings, Developer settings, Personal access tokens, Tokens (classic). Pulsa el token de Minigit, marca ${names} y pulsa "Update token". El token sigue siendo el mismo: no hace falta cambiar nada en Minigit.`,
+    );
   }
 
   // GET /user/repos: los propios, en los que colabora y los de sus organizaciones; los más recientes primero.

@@ -2,7 +2,7 @@
 // aún solo están allí) y otra con los compartidos contigo. Se marcan uno o varios y arriba se elige qué hacer:
 // pasarlos a Minigit, descargarlos, archivarlos, hacerlos privados o públicos, ocultarlos..., sin entrar nunca en
 // la web de cada servicio.
-import { $, api, busy, emptyState, esc, openLink, openModal, plural, serverInfo, toast } from '../core.js';
+import { $, api, busy, emptyState, esc, openLink, openModal, permissionsNote, plural, serverInfo, toast } from '../core.js';
 import { batchCard, loadBatch, startBatch } from './adopt-batch.js';
 import { describeFolder, folderField, wirePicker } from './folders.js';
 
@@ -99,6 +99,7 @@ export async function homePage({ query }, view) {
           <button class="primary" data-act="new">+ Nuevo proyecto</button>
         </div>
       </div>
+      ${data.accounts.map((a) => permissionsNote(a.label, a.permissions)).join('')}
       ${data.accounts.length === 0 ? `<div class="note">Todavía no hay ninguna cuenta conectada. <a href="#/cuentas">Conecta tus cuentas</a> para ver aquí tus proyectos.</div>` : ''}
       ${batch && (batch.status === 'running' || store.get('conversionVista', null) !== batch.startedAt) ? batchCard(batch, { dismissible: true }) : ''}
       <div class="tabs" role="tablist">
@@ -365,7 +366,7 @@ export async function homePage({ query }, view) {
         paint();
         return toast(action.id === 'hide' ? `${plural(items.length, 'repositorio oculto', 'repositorios ocultos')}` : 'Vuelven a verse');
       case 'delete':
-        return deleteFlow(items, async () => {
+        return deleteFlow(items, data.accounts, async () => {
           picked.clear();
           await reload();
         });
@@ -401,7 +402,13 @@ export async function homePage({ query }, view) {
 }
 
 // Borrar para siempre: lista qué se borra y dónde, y pide la clave para borrar (se pone en Ajustes).
-async function deleteFlow(items, done) {
+async function deleteFlow(items, accounts, done) {
+  // Si ya se sabe que a algún token le falta el permiso para borrar, se dice antes de pedir nada.
+  const platforms = new Set(items.flatMap((x) => (x.targets ? x.targets.map((t) => t.platform) : [x.platform])));
+  const blocked = accounts.filter((a) => platforms.has(a.platform)).map((a) => permissionsNote(a.label, a.permissions, 'delete')).join('');
+  if (blocked) {
+    return openModal(`<h3>Borrar para siempre</h3>${blocked}<p class="muted small">Cuando lo arregles, vuelve a pulsar Borrar.</p><div class="modal-actions"><button type="button" data-action="close">Cerrar</button></div>`);
+  }
   const { set } = await api('GET', '/api/delete-key');
   const where = (x) => (x.targets ? [...x.targets.map((t) => t.label), 'Minigit'] : [x.label]).join(', ');
   const list = `<ul class="delete-list">${items

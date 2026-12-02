@@ -1,4 +1,4 @@
-import type { PlatformRepositoryView } from './accounts.ts';
+import type { PlatformRepositoryView, TokenPermissionsView } from './accounts.ts';
 import type { OutcomeView } from './mirrors.ts';
 
 // Inicio: el panel de tus proyectos.
@@ -36,7 +36,7 @@ export interface ProjectRepositoryView extends PlatformRepositoryView {
 
 export interface ProjectsView {
   // Las cuentas con las que Minigit puede listar repositorios (una pestaña cada una).
-  readonly accounts: readonly { readonly platform: string; readonly label: string; readonly login: string | null; readonly error: string | null }[];
+  readonly accounts: readonly { readonly platform: string; readonly label: string; readonly login: string | null; readonly error: string | null; readonly permissions: TokenPermissionsView | null }[];
   readonly mirrors: readonly ProjectMirrorView[];
   readonly repositories: readonly ProjectRepositoryView[];
   // Minigit funciona en este equipo (hay carpetas que conectar) y si ya ha buscado los proyectos del disco.

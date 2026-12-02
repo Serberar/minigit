@@ -23,7 +23,7 @@ Funciona en tu ordenador, en segundo plano, con un icono junto al reloj. No hay 
   - sus cambios (y lo que cambió en cada archivo), y guardar y subir;
   - traer lo nuevo y los últimos commits;
   - y ramas: cambiar, crear, juntar en la principal con vista previa y choques, y borrar.
-- **Cuentas.** Añades cada cuenta con su token, y la propia app te dice cómo crearlo y te abre la página. Puedes tener varias del mismo servicio.
+- **Cuentas.** Añades cada cuenta con su token, y la propia app te dice cómo crearlo y te abre la página. Comprueba los permisos de cada token y, si falta alguno, te dice cuál y dónde configurarlo en ese servicio. Puedes tener varias del mismo servicio.
 - **Actividad.** Todo lo que ha pasado: cada push replicado, conversiones, cambios hechos desde la app, borrados y problemas.
 - **Ajustes.** Tu carpeta de trabajo, tu firma en los commits, la clave para borrar, el arranque con Windows y la apariencia.
 - **Avisos y actualizaciones.** Te avisa junto al reloj si un cambio no llega a alguna cuenta o si hay una versión nueva, que se instala con un botón.

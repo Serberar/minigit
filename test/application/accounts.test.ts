@@ -39,6 +39,16 @@ describe('cuentas', () => {
     );
   });
 
+  it('dice qué permisos le faltan a cada token y cómo se arregla; si no se sabe o el token falla, nada', async () => {
+    t.api.failing.add('dos');
+    const missing = { missing: [{ name: 'workflow', why: 'Sin él no se replican los workflows.', feature: null }], howToFix: 'Márcalo en la web del servicio.' };
+    t.api.permissions['uno'] = missing;
+    t.api.permissions['dos'] = missing;
+    const accounts = await t.app.listAccounts.execute();
+    assert.deepEqual(accounts.map((a) => a.permissions), [missing, null, null]);
+    assert.deepEqual((await t.app.projects.list({})).accounts.find((a) => a.platform === 'uno')?.permissions, missing);
+  });
+
   it('los repositorios de una cuenta, con el espejo que ya usa cada uno', async () => {
     await t.app.registerMirror.execute({ name: 'proyecto', targets: TARGETS });
     t.api.repositories['uno'] = [repo('uno', 'u/proyecto'), repo('uno', 'u/otro'), repo('uno', 'x/raro', { remote: 'ftp://nada' })];

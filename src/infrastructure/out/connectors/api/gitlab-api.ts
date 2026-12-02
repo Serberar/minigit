@@ -1,10 +1,16 @@
 import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, deleteOrMissing, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
+import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings, TokenPermissions } from '../../../../application/ports/out/platform-api.ts';
+import { ApiError, deleteOrMissing, encode, missingFrom, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Project {
   http_url_to_repo: string;
 }
+
+// Los permisos de un token de GitLab que usa Minigit (borrar no necesita otro: basta con ser Owner).
+const GITLAB_SCOPES = [
+  { name: 'api', why: 'Sin él no puede listar tus proyectos, crearlos ni cambiar sus ajustes.', feature: null },
+  { name: 'write_repository', why: 'Sin él no puede subir tu código a GitLab.', feature: null },
+] as const;
 
 // API REST de GitLab (v4): https://docs.gitlab.com/api/
 export class GitlabApi implements PlatformApiClient {
@@ -22,6 +28,21 @@ export class GitlabApi implements PlatformApiClient {
   async account(): Promise<AccountInfo> {
     const user = await rest<{ username: string; name: string | null }>(this.#options, 'GET', '/user');
     return { login: user.username, name: text(user.name) || user.username };
+  }
+
+  // GET /personal_access_tokens/self: los permisos del token con el que se pregunta. Si no se puede (otro tipo
+  // de token, versión antigua), no se sabe (null).
+  async tokenPermissions(): Promise<TokenPermissions | null> {
+    let scopes: unknown;
+    try {
+      scopes = (await rest<Record<string, unknown>>(this.#options, 'GET', '/personal_access_tokens/self'))['scopes'];
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(scopes)) return null;
+    return missingFrom(GITLAB_SCOPES, scopes.filter((s): s is string => typeof s === 'string'), () =>
+      'GitLab no deja añadir permisos a un token que ya existe. Crea uno nuevo en GitLab (tu foto, Edit profile, Personal access tokens, Add new token) marcando "api" y "write_repository", y ponlo en Minigit con Cuentas, Cambiar token.',
+    );
   }
 
   // GET /projects?membership=true: los proyectos de los que es miembro, por última actividad.

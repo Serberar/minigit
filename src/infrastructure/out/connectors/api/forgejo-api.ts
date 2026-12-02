@@ -1,5 +1,5 @@
 import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
-import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
+import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings, TokenPermissions } from '../../../../application/ports/out/platform-api.ts';
 import { ApiError, deleteOrMissing, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Repo {
@@ -17,6 +17,11 @@ export class ForgejoApi implements PlatformApiClient {
       label: 'Forgejo',
       headers: { Authorization: `token ${options.token}`, Accept: 'application/json' },
     };
+  }
+
+  // Forgejo no tiene una forma de que un token diga sus permisos: no se sabe.
+  async tokenPermissions(): Promise<TokenPermissions | null> {
+    return null;
   }
 
   async account(): Promise<AccountInfo> {

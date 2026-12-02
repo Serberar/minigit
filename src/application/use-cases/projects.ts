@@ -73,9 +73,9 @@ export class ProjectsUseCase implements Projects {
     );
 
     const accounts = [
-      ...lists.map(({ account, error }) => ({ platform: account.platform, label: account.label, login: account.account?.login ?? null, error })),
+      ...lists.map(({ account, error }) => ({ platform: account.platform, label: account.label, login: account.account?.login ?? null, error, permissions: account.permissions })),
       // Cuentas configuradas que no se pudieron usar: su pestaña dice por qué.
-      ...accountViews.filter((a) => a.configured && a.automate && a.error).map((a) => ({ platform: a.platform, label: a.label, login: null, error: a.error })),
+      ...accountViews.filter((a) => a.configured && a.automate && a.error).map((a) => ({ platform: a.platform, label: a.label, login: null, error: a.error, permissions: null })),
     ];
 
     // Qué repositorio usa cada proyecto, siempre según los proyectos de ahora (la lista de un servicio se

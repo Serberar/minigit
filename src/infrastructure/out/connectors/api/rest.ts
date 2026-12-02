@@ -10,11 +10,13 @@ import type {
   RepositoryPatch,
   RepositoryRequest,
   RepositorySettings,
+  TokenPermissions,
 } from '../../../../application/ports/out/platform-api.ts';
 
 // Lo que sabe hacer con su API el conector de una plataforma.
 export interface PlatformApiClient {
   account(): Promise<AccountInfo>;
+  tokenPermissions(): Promise<TokenPermissions | null>;
   repositorySettings(remote: string): Promise<RepositorySettings>;
   issues(remote: string, state: 'open' | 'closed', limit: number): Promise<IssueSummary[]>;
   createIssue(remote: string, issue: { title: string; body: string }): Promise<IssueSummary>;
@@ -54,6 +56,25 @@ export interface RestOptions {
 // y con tiempo límite. Un error de la plataforma se convierte en un ApiError con su mensaje.
 export async function rest<T>(options: RestOptions, method: string, path: string, body?: unknown): Promise<T> {
   return (await call<T>(options, method, `${options.base}${path}`, body)).data;
+}
+
+// Como rest, con las cabeceras de la respuesta.
+export function restWithHeaders<T>(options: RestOptions, method: string, path: string): Promise<{ data: T; headers: Headers }> {
+  return call<T>(options, method, `${options.base}${path}`);
+}
+
+// Los permisos que necesita Minigit y los que tiene el token: los que faltan y cómo se arregla.
+export interface Needed {
+  readonly name: string;
+  readonly why: string;
+  readonly feature: 'delete' | null;
+}
+
+export function missingFrom(needed: readonly Needed[], granted: readonly string[], howToFix: (names: string) => string): TokenPermissions {
+  const have = new Set(granted.map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const missing = needed.filter((n) => !have.has(n.name));
+  const names = missing.map((m) => `"${m.name}"`).join(missing.length === 2 ? ' y ' : ', ');
+  return { missing, howToFix: missing.length ? howToFix(names) : '' };
 }
 
 // Todas las páginas de un listado (como mucho `limit` elementos). La página siguiente llega en la cabecera

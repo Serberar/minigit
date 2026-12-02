@@ -13,6 +13,14 @@ export interface AccountView {
   readonly account: { readonly login: string; readonly name: string } | null;
   // Por qué no se pudo consultar (token caducado, sin permisos...).
   readonly error: string | null;
+  // Los permisos que le faltan al token y cómo se arregla; null si el servicio no deja saberlo.
+  readonly permissions: TokenPermissionsView | null;
+}
+
+export interface TokenPermissionsView {
+  // feature: la única función que lo necesita (delete: Borrar); null si lo necesita todo.
+  readonly missing: readonly { readonly name: string; readonly why: string; readonly feature: 'delete' | null }[];
+  readonly howToFix: string;
 }
 
 export interface PlatformRepositoryView {

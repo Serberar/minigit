@@ -44,8 +44,13 @@ const repoDir = (platform: string, owner: string, name: string) => path.join(tmp
 const settingsStore = new Map<string, any>();
 const people = new Map<string, Set<string>>();
 const issueStore = new Map<string, any[]>();
+// Permisos de cada token de prueba: al de GitLab le falta uno que hace falta para todo; el de GitHub se cambia en la prueba de borrar.
+const tokenScopes: Record<string, any> = {
+  gitlab: { missing: [{ name: 'write_repository', why: 'Sin él no puede subir tu código a GitLab.', feature: null }], howToFix: 'Crea uno nuevo en GitLab y ponlo en Cuentas, Cambiar token.' },
+};
 const apiFor = (platform: string) => ({
   account: async () => ({ login: 'ana', name: 'Ana García' }),
+  tokenPermissions: async () => tokenScopes[platform] ?? null,
   issues: async (_remote: string, state: string) => (issueStore.get(platform) ?? []).filter((i) => i.state === state),
   createIssue: async (_remote: string, issue: { title: string }) => {
     const list = issueStore.get(platform) ?? [];
@@ -393,10 +398,12 @@ else {
 await open('#/cuentas');
 await shot('07-cuentas');
 const cards = await evaluate(`[...document.querySelectorAll('.card.account h3')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())`);
-if (JSON.stringify(cards) !== JSON.stringify(['GitHub Conectada', 'GitLab Conectada', 'Forgejo Solo git'])) problems.push(`cuentas: ${JSON.stringify(cards)}`);
+if (JSON.stringify(cards) !== JSON.stringify(['GitHub Conectada', 'GitLab Faltan permisos', 'Forgejo Solo git'])) problems.push(`cuentas: ${JSON.stringify(cards)}`);
+if (!(await evaluate(`[...document.querySelectorAll('.card.account')].find((c) => c.textContent.includes('GitLab'))?.querySelector('.perm-note')?.textContent.includes('le falta el permiso write_repository')`))) problems.push('cuentas: no dice qué permiso le falta al token de GitLab');
 await evaluate(`document.querySelector('.card.account a[href^="#/?pestana=github"]').click()`);
 await settle();
 if ((await evaluate(`document.querySelector('.tabs .tab.active')?.dataset.tab`)) !== 'github') problems.push('cuentas: "Ver sus proyectos" no abre la pestaña de GitHub en Inicio');
+if (!(await evaluate(`document.querySelector('#view .perm-note')?.textContent.includes('A tu token de GitLab le falta el permiso write_repository')`))) problems.push('inicio: no avisa del permiso que le falta al token de GitLab');
 // Pasar a Minigit uno solo desde su pestaña de Inicio.
 const adoptButton = await evaluate(`[...document.querySelectorAll('.project-list > li')].findIndex((li) => li.textContent.includes('proyecto-antiguo'))`);
 if (adoptButton < 0) problems.push('inicio: la pestaña de GitHub no muestra proyecto-antiguo');
@@ -701,6 +708,22 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   const waitModal = async () => {
     for (let i = 0; i < 20 && !(await evaluate(`document.querySelector('#modal').open`)); i++) await sleep(100);
   };
+  // Si ya se sabe que al token le falta el permiso para borrar, lo dice sin pedir la clave.
+  const refreshHome = async () => {
+    await evaluate(`document.querySelector('[data-act="refresh"]').click()`);
+    for (let i = 0; i < 30 && (await evaluate(`document.querySelector('[data-act="refresh"]')?.disabled`)); i++) await sleep(200);
+    await settle();
+  };
+  tokenScopes['github'] = { missing: [{ name: 'delete_repo', why: 'Hace falta para Borrar repositorios desde Minigit.', feature: 'delete' }], howToFix: 'Márcalo en GitHub.' };
+  await refreshHome();
+  await pickRow('viejo-curso');
+  await bulk('delete');
+  await waitModal();
+  if (!(await evaluate(`!document.querySelector('#modal form') && document.querySelector('#modal').textContent.includes('le falta el permiso delete_repo')`))) problems.push('borrar: no avisa de que al token le falta el permiso para borrar');
+  await shot('01g-inicio-borrar-sin-permiso');
+  await evaluate(`document.querySelector('#modal').close()`);
+  delete tokenScopes['github'];
+  await refreshHome();
   await pickRow('viejo-curso');
   if (!(await bulk('delete'))) problems.push('borrar: la barra no ofrece "Borrar" para un repositorio tuyo');
   await waitModal();

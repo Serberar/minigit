@@ -33,8 +33,8 @@ describe('inicio: tus proyectos', () => {
     t.api.repositories['dos'] = [repo('dos', 'yo-dos/web', { private: false })];
     const v = await list();
     assert.deepEqual(v.accounts, [
-      { platform: 'uno', label: 'UNO', login: 'yo-uno', error: null },
-      { platform: 'dos', label: 'DOS', login: 'yo-dos', error: null },
+      { platform: 'uno', label: 'UNO', login: 'yo-uno', error: null, permissions: null },
+      { platform: 'dos', label: 'DOS', login: 'yo-dos', error: null, permissions: null },
     ]);
     const by = Object.fromEntries(v.repositories.map((r) => [`${r.platform}:${r.fullName}`, r]));
     assert.deepEqual([by['uno:yo-uno/web']!.mine, by['uno:empresa/sgi']!.mine], [true, false]);

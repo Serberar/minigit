@@ -11,6 +11,7 @@ import type {
   RepositoryPatch,
   RepositorySettings,
   PlatformApi,
+  TokenPermissions,
   RepositoryRequest,
 } from '../../../application/ports/out/platform-api.ts';
 import type { PlatformApiClient } from './api/rest.ts';
@@ -52,6 +53,10 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
 
   account(platform: string): Promise<AccountInfo> {
     return this.#api(platform).account();
+  }
+
+  tokenPermissions(platform: string): Promise<TokenPermissions | null> {
+    return this.#api(platform).tokenPermissions();
   }
 
   listRepositories(platform: string, limit: number): Promise<RemoteRepository[]> {

@@ -205,3 +205,13 @@ export function emptyState(text, action = '') {
 export function errorBox(err) {
   return `<div class="result err" role="alert">${esc(err.message ?? err)}</div>`;
 }
+
+// Lo que le falta al token de una cuenta: qué permiso, para qué y dónde se arregla en su servicio. feature:
+// solo los que necesita esa función (por ejemplo 'delete'); sin ella, los que necesita todo.
+export function permissionsNote(label, permissions, feature = null) {
+  const list = (permissions?.missing ?? []).filter((m) => m.feature === feature);
+  if (!list.length) return '';
+  const names = list.map((m) => `<code>${esc(m.name)}</code>`).join(list.length === 2 ? ' y ' : ', ');
+  const what = list.length === 1 ? `le falta el permiso ${names}` : `le faltan los permisos ${names}`;
+  return `<div class="note perm-note"><p><strong>A tu token de ${esc(label)} ${what}.</strong> ${list.map((m) => esc(m.why)).join(' ')}</p><p class="small">${esc(permissions.howToFix)}</p></div>`;
+}

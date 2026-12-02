@@ -89,6 +89,7 @@ Si un cambio no llega a alguna cuenta, alguna tiene cambios distintos o hay una 
 
 | Qué ves | Qué hacer |
 | --- | --- |
+| *Faltan permisos* en una cuenta, o un aviso arriba en Inicio | El aviso dice qué permiso falta y dónde marcarlo en ese servicio |
 | Una cuenta con aviso en *Cuentas* o `!` en su pestaña de Inicio | El token ha caducado o le faltan permisos: crea uno nuevo y pulsa *Cambiar token* |
 | Un proyecto *pendiente* | Se reintenta solo cada minuto. Si sigue así, mira el motivo en su página o en *Actividad* |
 | *Cambios distintos* | Alguien cambió algo directamente en una cuenta. Abre el proyecto y pulsa *Resolver* para elegir qué versión vale |

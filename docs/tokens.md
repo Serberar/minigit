@@ -102,6 +102,17 @@ Además del permiso `api`, hace falta ser *Owner* del proyecto. En tus proyectos
 4. Pulsa *Generar token* y cópialo (solo se ve esta vez).
 5. En Minigit, *Cuentas → Añadir cuenta → Forgejo*, con tu usuario y el token. Si no es Codeberg, escribe la dirección del servidor.
 
+## Minigit comprueba los permisos por ti
+
+Cada vez que abres *Cuentas* o *Inicio*, Minigit mira qué permisos tiene cada token. Si falta alguno, te dice cuál, para qué hace falta y cómo arreglarlo en ese servicio:
+
+- **GitHub** deja añadir permisos a un token clásico que ya existe: marcas la casilla que falta en el token y pulsas *Update token*. El token sigue siendo el mismo y no hay que cambiar nada en Minigit.
+- **GitLab** no deja añadir permisos a un token que ya existe: hay que crear uno nuevo con los dos permisos y ponerlo en *Cuentas → Cambiar token*.
+
+Si falta un permiso que necesita todo, la cuenta sale en *Cuentas* como *Faltan permisos* y el aviso aparece también arriba en Inicio. Si solo falta `delete_repo`, se avisa en *Cuentas* y al pulsar *Borrar*, sin pedirte la clave.
+
+Con un token de grano fino de GitHub, o con Forgejo, el servicio no dice qué permisos tiene el token y Minigit no puede comprobarlo.
+
 ## Cuando un token caduca o deja de valer
 
 - **Qué notas**: en *Cuentas* la cuenta sale con un aviso, y en Inicio su pestaña muestra `!`. Los push que hagas mientras tanto no se pierden: quedan en Minigit y se replican en cuanto el token vuelve a valer.

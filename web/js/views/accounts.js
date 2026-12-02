@@ -1,6 +1,6 @@
 // Cuentas: las que tienes conectadas (y nada más), y añadir otra de cualquier servicio que tenga Minigit.
 // Puede haber varias del mismo servicio: cada una es un destino más para tus proyectos.
-import { $, api, esc, toast } from '../core.js';
+import { $, api, esc, permissionsNote, toast } from '../core.js';
 import { accountForm, loadSetup, removeAccount, resetAccounts, savedAccount, setupNote } from './account-setup.js';
 
 export async function accountsPage(_params, view) {
@@ -65,7 +65,9 @@ export async function accountsPage(_params, view) {
 function accountCard(a, saved) {
   const state = a.error
     ? '<span class="badge err">El token falla</span>'
-    : a.account
+    : a.account && a.permissions?.missing.some((m) => !m.feature)
+      ? '<span class="badge warn">Faltan permisos</span>'
+      : a.account
       ? '<span class="badge ok">Conectada</span>'
       : a.automate
         ? '<span class="badge warn">Sin comprobar</span>'
@@ -85,7 +87,7 @@ function accountCard(a, saved) {
             }</p>`
           : !a.automate
             ? '<p class="muted small">Minigit puede subir y bajar con esta cuenta, pero no usar su API (crear repositorios, listarlos...).</p>'
-            : ''
+            : `${permissionsNote(a.label, a.permissions)}${permissionsNote(a.label, a.permissions, 'delete')}`
       }
       <div class="acc-foot">
         ${a.automate && !a.error ? `<a class="button" href="#/?pestana=${encodeURIComponent(a.platform)}">Ver sus proyectos</a>` : ''}

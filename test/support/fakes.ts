@@ -10,7 +10,7 @@ import type { LocalBranch, LocalRepositories } from '../../src/application/ports
 import type { MirrorCatalog } from '../../src/application/ports/out/mirror-catalog.ts';
 import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/out/notifier.ts';
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
-import type { CreatedRepository, PlatformApi, RepositoryRequest, RemoteRepository , RepositoryPatch, RepositorySettings , Permission , IssueSummary, PullRequestSummary } from '../../src/application/ports/out/platform-api.ts';
+import type { CreatedRepository, PlatformApi, RepositoryRequest, RemoteRepository , RepositoryPatch, RepositorySettings , Permission , IssueSummary, PullRequestSummary , TokenPermissions } from '../../src/application/ports/out/platform-api.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
 import { DeleteEverywhereUseCase } from '../../src/application/use-cases/delete-everywhere.ts';
 import type { DeleteKeyStore } from '../../src/application/ports/out/delete-key.ts';
@@ -230,6 +230,11 @@ export class FakePlatformApi implements PlatformApi {
     this.settings.delete(remote);
     this.settings.set(renamed, next);
     return next;
+  }
+  // Los permisos del token de cada plataforma (sin poner: no se sabe).
+  readonly permissions: Record<string, TokenPermissions | null> = {};
+  async tokenPermissions(platform: string) {
+    return this.permissions[platform] ?? null;
   }
   // Repositorios borrados (por dirección); missing: los que ya no estaban.
   readonly deleted = new Set<string>();

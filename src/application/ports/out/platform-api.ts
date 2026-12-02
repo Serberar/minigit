@@ -92,6 +92,19 @@ export interface PullRequestSummary {
   readonly webUrl: string;
 }
 
+// Un permiso que le falta al token. feature: la única función que lo necesita (null: lo necesita todo).
+export interface MissingPermission {
+  readonly name: string;
+  readonly why: string;
+  readonly feature: 'delete' | null;
+}
+
+export interface TokenPermissions {
+  readonly missing: readonly MissingPermission[];
+  // Cómo se arregla, con los pasos de la web del servicio (vacío si no falta nada).
+  readonly howToFix: string;
+}
+
 export interface AccountInfo {
   readonly login: string;
   readonly name: string;
@@ -104,6 +117,8 @@ export interface PlatformApi {
   canAutomate(platform: string): boolean;
   // La cuenta del token.
   account(platform: string): Promise<AccountInfo>;
+  // Qué permisos le faltan al token; null si el servicio no deja saberlo (por ejemplo, un token de grano fino).
+  tokenPermissions(platform: string): Promise<TokenPermissions | null>;
   // Los repositorios a los que tiene acceso la cuenta (los más recientes primero, como mucho `limit`).
   listRepositories(platform: string, limit: number): Promise<RemoteRepository[]>;
   repositorySettings(platform: string, remote: string): Promise<RepositorySettings>;

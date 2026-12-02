@@ -257,6 +257,30 @@ describe('clientes de las API de las plataformas', () => {
     });
   });
 
+  // Los permisos del token.
+  describe('permisos del token', () => {
+    it('GitHub: los lee de X-OAuth-Scopes; de grano fino (sin la cabecera) no se sabe', async () => {
+      routes = { 'GET /user': [200, { login: 'yo' }, { 'X-OAuth-Scopes': 'repo, user' }] };
+      const p = await new GithubApi({ base, token: 't' }).tokenPermissions();
+      assert.deepEqual(p?.missing.map((m) => [m.name, m.feature]), [['workflow', null], ['delete_repo', 'delete']]);
+      assert.match(p!.howToFix, /Tokens \(classic\).*"workflow" y "delete_repo".*Update token/);
+      routes = { 'GET /user': [200, { login: 'yo' }, { 'X-OAuth-Scopes': 'repo, workflow, delete_repo' }] };
+      assert.deepEqual(await new GithubApi({ base, token: 't' }).tokenPermissions(), { missing: [], howToFix: '' });
+      routes = { 'GET /user': [200, { login: 'yo' }] };
+      assert.equal(await new GithubApi({ base, token: 't' }).tokenPermissions(), null);
+    });
+
+    it('GitLab: los lee de /personal_access_tokens/self; si no responde, no se sabe', async () => {
+      routes = { 'GET /personal_access_tokens/self': [200, { scopes: ['api', 'read_user'] }] };
+      const p = await new GitlabApi({ base, token: 't' }).tokenPermissions();
+      assert.deepEqual(p?.missing.map((m) => m.name), ['write_repository']);
+      assert.match(p!.howToFix, /Crea uno nuevo.*Cambiar token/);
+      routes = { 'GET /personal_access_tokens/self': [403, { message: '403 Forbidden' }] };
+      assert.equal(await new GitlabApi({ base, token: 't' }).tokenPermissions(), null);
+      assert.equal(await new ForgejoApi({ base, token: 't' }).tokenPermissions(), null);
+    });
+  });
+
   // Borrar el repositorio.
   describe('borrar', () => {
     it('cada plataforma con su DELETE; lo que ya no está (404) no es un error', async () => {
