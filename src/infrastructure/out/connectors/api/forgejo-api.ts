@@ -1,6 +1,6 @@
 import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
 import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
+import { ApiError, deleteOrMissing, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Repo {
   clone_url: string;
@@ -62,6 +62,11 @@ export class ForgejoApi implements PlatformApiClient {
     }
     if (patch.archived === true) result = await rest(this.#options, 'PATCH', path, { archived: true });
     return result ? settingsOf(result) : this.repositorySettings(remote);
+  }
+
+  // DELETE /repos/{owner}/{repo}: hace falta administrar el repositorio.
+  async deleteRepository(remote: string): Promise<'deleted' | 'missing'> {
+    return deleteOrMissing(this.#options, this.#repo(remote));
   }
 
   // Forgejo da acceso directamente (sin invitaciones). El listado no dice el permiso de cada uno.

@@ -6,7 +6,7 @@ import type { CreateMirror, DeleteMirror, EditMirror, GetMirror, ListConnectors,
 import type { DeleteRef, PreviewRefDeletion, PreviewResolution, ResolveDivergence } from './history.ts';
 import type { ExploreRepository } from './explore.ts';
 import type { AdoptBatch, AdoptRepository, ListAccounts, ListPlatformRepositories } from './accounts.ts';
-import type { Projects } from './projects.ts';
+import type { DeleteEverywhere, Projects } from './projects.ts';
 import type { Collaborators, Issues, RepositorySettings } from './repository.ts';
 import type { ListActivity } from './activity.ts';
 import type { LocalIdentity, LocalProjects } from './local.ts';
@@ -36,6 +36,7 @@ export interface Minigit {
   readonly adoptRepository: AdoptRepository;
   readonly adoptBatch: AdoptBatch;
   readonly projects: Projects;
+  readonly deleteEverywhere: DeleteEverywhere;
   readonly repositorySettings: RepositorySettings;
   readonly collaborators: Collaborators;
   readonly issues: Issues;

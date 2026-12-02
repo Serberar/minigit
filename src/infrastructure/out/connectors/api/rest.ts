@@ -25,6 +25,7 @@ export interface PlatformApiClient {
   removeCollaborator(remote: string, login: string): Promise<void>;
   cancelInvitation(remote: string, id: string): Promise<void>;
   updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
+  deleteRepository(remote: string): Promise<'deleted' | 'missing'>;
   listRepositories(limit: number): Promise<RemoteRepository[]>;
   createRepository(request: RepositoryRequest): Promise<CreatedRepository>;
 }
@@ -144,4 +145,15 @@ function messageOf(data: unknown): string {
 
 function hide(text: string, token: string): string {
   return token ? text.split(token).join('***') : text;
+}
+
+// Borra con DELETE: lo que ya no está (404) no es un error.
+export async function deleteOrMissing(options: RestOptions, path: string): Promise<'deleted' | 'missing'> {
+  try {
+    await rest(options, 'DELETE', path);
+    return 'deleted';
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return 'missing';
+    throw error;
+  }
 }

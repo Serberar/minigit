@@ -5,6 +5,7 @@ import { KeyedLock } from './application/keyed-lock.ts';
 import type { Minigit } from './application/ports/in/minigit.ts';
 import { GetMirrorUseCase } from './application/use-cases/get-mirror.ts';
 import { CreateMirrorUseCase } from './application/use-cases/create-mirror.ts';
+import { DeleteEverywhereUseCase } from './application/use-cases/delete-everywhere.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from './application/use-cases/manage-mirror.ts';
 import { ListConnectorsUseCase } from './application/use-cases/list-connectors.ts';
 import { ListMirrorsUseCase } from './application/use-cases/list-mirrors.ts';
@@ -61,6 +62,7 @@ import type { SyncRecordStore } from './application/ports/out/sync-record-store.
 import { JsonMirrorCatalog } from './infrastructure/out/persistence/json-mirror-catalog.ts';
 import { JsonSyncRecordStore } from './infrastructure/out/persistence/json-sync-record-store.ts';
 import { JsonHiddenRepositories } from './infrastructure/out/persistence/json-hidden-repositories.ts';
+import { JsonDeleteKey } from './infrastructure/out/persistence/json-delete-key.ts';
 import { JsonWorkFolder } from './infrastructure/out/persistence/json-work-folder.ts';
 
 export const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
@@ -168,6 +170,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     workFolder: new JsonWorkFolder(config.dataDir),
     auth: connectors,
   });
+  const deleteMirror = new DeleteMirrorUseCase(manage);
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -186,7 +189,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     createMirror,
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
-    deleteMirror: new DeleteMirrorUseCase(manage),
+    deleteMirror,
     reconcile,
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
@@ -211,6 +214,8 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
       repositories,
       local: local,
     }),
+    // Lo que borra queda en la actividad como un todo (servicios y Minigit).
+    deleteEverywhere: new DeleteEverywhereUseCase({ catalog, connectors, api: connectors, deleteMirror, keys: new JsonDeleteKey(config.dataDir), clock }),
     adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api: connectors }),
     issues: new IssuesUseCase({ catalog, connectors, api: connectors }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: connectors }),

@@ -257,6 +257,35 @@ describe('clientes de las API de las plataformas', () => {
     });
   });
 
+  // Borrar el repositorio.
+  describe('borrar', () => {
+    it('cada plataforma con su DELETE; lo que ya no está (404) no es un error', async () => {
+      routes = { 'DELETE /repos/yo/r': [204, null], 'DELETE /projects/g%2Fp': [202, { message: '202 Accepted' }] };
+      assert.equal(await new GithubApi({ base, token: 't' }).deleteRepository('https://github.com/yo/r.git'), 'deleted');
+      assert.equal(await new GitlabApi({ base, token: 't' }).deleteRepository('https://gitlab.com/g/p.git'), 'deleted');
+      assert.equal(await new ForgejoApi({ base, token: 't' }).deleteRepository('https://codeberg.org/yo/r.git'), 'deleted');
+      assert.equal(await new GithubApi({ base, token: 't' }).deleteRepository('https://github.com/yo/otro.git'), 'missing');
+      assert.deepEqual(seen.map((x) => [x.method, x.path]), [
+        ['DELETE', '/repos/yo/r'],
+        ['DELETE', '/projects/g%2Fp'],
+        ['DELETE', '/repos/yo/r'],
+        ['DELETE', '/repos/yo/otro'],
+      ]);
+    });
+
+    it('sin permiso para borrar, dice qué permiso falta', async () => {
+      routes = { 'DELETE /repos/yo/r': [403, { message: 'Must have admin rights to Repository.' }], 'DELETE /projects/g%2Fp': [403, { message: '403 Forbidden' }] };
+      await assert.rejects(new GithubApi({ base, token: 't' }).deleteRepository('https://github.com/yo/r.git'), /delete_repo/);
+      await assert.rejects(new GitlabApi({ base, token: 't' }).deleteRepository('https://gitlab.com/g/p.git'), /Owner/);
+    });
+
+    it('GitLab no lista los proyectos que ya se han mandado borrar', async () => {
+      const project = (path: string, extra: Record<string, unknown> = {}) => ({ path, path_with_namespace: `g/${path}`, namespace: { full_path: 'g' }, visibility: 'private', http_url_to_repo: `https://gitlab.com/g/${path}.git`, ...extra });
+      routes = { 'GET /projects?membership=true&order_by=last_activity_at&sort=desc&per_page=100': [200, [project('vivo'), project('viejo-deletion_scheduled-1', { marked_for_deletion_on: '2026-12-01' })]] };
+      assert.deepEqual((await new GitlabApi({ base, token: 't' }).listRepositories(100)).map((r) => r.name), ['vivo']);
+    });
+  });
+
   // Colaboradores.
   describe('colaboradores', () => {
     it('GitHub: lista directos e invitaciones; invitar distingue invitación (201) de acceso ya dado (204)', async () => {

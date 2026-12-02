@@ -200,6 +200,8 @@ export async function homePage({ query }, view) {
     { id: 'public', label: 'Hacer público', for: (x) => x.private !== false },
     { id: 'hide', label: 'Ocultar', for: (x) => !x.targets && !x.hidden },
     { id: 'show', label: 'Mostrar', for: (x) => !x.targets && x.hidden },
+    // Los de Minigit, en todos sus servicios; de los sueltos, solo los tuyos.
+    { id: 'delete', label: 'Borrar', danger: true, for: (x) => Boolean(x.targets) || (x.mine && !x.mirror) },
   ];
 
   const syncPicked = () => {
@@ -217,7 +219,7 @@ export async function homePage({ query }, view) {
             .filter(([, ok]) => ok.length > 0)
             .map(([a, ok]) => {
               const n = ok.length < items.length ? ` (${ok.length})` : '';
-              return `<button class="small${a.primary ? ' primary' : ''}" data-bulk="${a.id}">${esc(a.label)}${n}</button>`;
+              return `<button class="small${a.primary ? ' primary' : a.danger ? ' danger' : ''}" data-bulk="${a.id}">${esc(a.label)}${n}</button>`;
             })
             .join('')}`
         : '<span class="muted small">Marca uno o varios para ver qué puedes hacer con ellos.</span>';
@@ -362,6 +364,11 @@ export async function homePage({ query }, view) {
         picked.clear();
         paint();
         return toast(action.id === 'hide' ? `${plural(items.length, 'repositorio oculto', 'repositorios ocultos')}` : 'Vuelven a verse');
+      case 'delete':
+        return deleteFlow(items, async () => {
+          picked.clear();
+          await reload();
+        });
     }
   };
 
@@ -391,6 +398,41 @@ export async function homePage({ query }, view) {
   };
 
   return () => clearInterval(timer);
+}
+
+// Borrar para siempre: lista qué se borra y dónde, y pide la clave para borrar (se pone en Ajustes).
+async function deleteFlow(items, done) {
+  const { set } = await api('GET', '/api/delete-key');
+  const where = (x) => (x.targets ? [...x.targets.map((t) => t.label), 'Minigit'] : [x.label]).join(', ');
+  const list = `<ul class="delete-list">${items
+    .slice(0, 30)
+    .map((x) => `<li><strong>${esc(x.targets ? x.name : x.fullName)}</strong> <span class="muted small">en ${esc(where(x))}</span></li>`)
+    .join('')}${items.length > 30 ? `<li class="muted">y ${items.length - 30} más</li>` : ''}</ul>`;
+  if (!set) {
+    return openModal(`<h3>Borrar para siempre</h3>
+      <p>Para borrar repositorios en tus servicios, primero pon tu <strong>clave para borrar</strong> en Ajustes. Minigit la pedirá cada vez.</p>
+      <div class="modal-actions"><button type="button" data-action="close">Cancelar</button><a class="button" href="#/ajustes" data-action="close">Ir a Ajustes</a></div>`);
+  }
+  openModal(
+    `<h3>Borrar para siempre</h3>
+    <p>Se borra${items.length > 1 ? `n estos ${items.length}` : ''}, con todo su código, issues y ajustes:</p>
+    ${list}
+    <p class="warn-text small">Desde Minigit no se puede deshacer. Algunos servicios lo guardan unos días antes de borrarlo del todo. Las carpetas de tu ordenador no se tocan.</p>
+    <form>
+      <label>Clave para borrar<input type="password" name="key" required autocomplete="off"></label>
+      <div class="modal-actions"><button type="button" data-action="close">Cancelar</button><button type="submit" class="danger">Borrar ${items.length > 1 ? `los ${items.length}` : ''}</button></div>
+    </form>`,
+    {
+      onSubmit: async (fd) => {
+        const body = { key: String(fd.get('key') ?? ''), items: items.map((x) => (x.targets ? { mirror: x.name } : { platform: x.platform, remote: x.remote })) };
+        const { results } = await api('POST', '/api/projects/delete', body);
+        const bad = results.filter((r) => !r.deleted);
+        const why = (r) => r.outcomes.filter((o) => o.result === 'failed').map((o) => `${o.label}: ${o.detail}`).join('; ');
+        toast(bad.length ? `${results.length - bad.length} de ${results.length} borrados. No se pudo: ${bad.slice(0, 3).map((r) => `${r.name} (${why(r)})`).join(', ')}` : `${plural(results.length, 'borrado', 'borrados')} para siempre`, bad.length > 0);
+        await done();
+      },
+    },
+  );
 }
 
 // La carpeta de trabajo, la primera vez que hace falta (luego se cambia en Ajustes).

@@ -1,6 +1,6 @@
 import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
 import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
+import { ApiError, deleteOrMissing, encode, repositoryPath, rest, type PlatformApiClient, type RestOptions, restList, text } from './rest.ts';
 
 interface Project {
   http_url_to_repo: string;
@@ -27,7 +27,8 @@ export class GitlabApi implements PlatformApiClient {
   // GET /projects?membership=true: los proyectos de los que es miembro, por última actividad.
   async listRepositories(limit: number): Promise<RemoteRepository[]> {
     const projects = await restList<Record<string, any>>(this.#options, '/projects?membership=true&order_by=last_activity_at&sort=desc&per_page=100', limit);
-    return projects.map((p) => ({
+    // Los que ya se han mandado borrar siguen saliendo hasta que GitLab los borra del todo: no cuentan.
+    return projects.filter((p) => !p['marked_for_deletion_on'] && !p['marked_for_deletion_at']).map((p) => ({
       fullName: text(p['path_with_namespace']),
       name: text(p['path']),
       owner: text(p['namespace']?.full_path),
@@ -62,6 +63,17 @@ export class GitlabApi implements PlatformApiClient {
     }
     if (patch.archived === true) result = await rest(this.#options, 'POST', `/projects/${id}/archive`);
     return result ? projectSettings(result) : this.repositorySettings(remote);
+  }
+
+  // DELETE /projects/:id: hace falta ser Owner. En GitLab.com el proyecto queda marcado y se borra del todo a
+  // los 30 días (hasta entonces se puede recuperar desde GitLab).
+  async deleteRepository(remote: string): Promise<'deleted' | 'missing'> {
+    try {
+      return await deleteOrMissing(this.#options, `/projects/${encode(repositoryPath(remote))}`);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) throw new ApiError(403, 'GitLab no deja borrarlo: hace falta ser Owner del proyecto y un token con permiso api.');
+      throw error;
+    }
   }
 
   // Miembros directos del proyecto. GitLab da acceso directamente a un usuario que ya existe.

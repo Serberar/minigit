@@ -69,6 +69,22 @@ export function withActivity(app: Minigit, log: ActivityLog, clock: Clock, conne
         return r;
       },
     },
+    deleteEverywhere: {
+      keyStatus: () => app.deleteEverywhere.keyStatus(),
+      setKey: async (input) => {
+        await app.deleteEverywhere.setKey(input);
+        await note('mirror', null, 'Clave para borrar cambiada');
+      },
+      execute: async (input) => {
+        const r = await app.deleteEverywhere.execute(input);
+        for (const x of r.results) {
+          const done = x.outcomes.filter((o) => o.result === 'ok' && o.platform !== 'minigit').map((o) => o.label);
+          const summary = x.deleted ? `${x.name} borrado en ${done.join(', ') || 'Minigit'}` : `${x.name} no se pudo borrar del todo`;
+          await note('mirror', null, summary, x.deleted ? 'ok' : done.length ? 'warn' : 'error', detailsOf(x.outcomes));
+        }
+        return r;
+      },
+    },
     repositorySettings: {
       get: (input) => app.repositorySettings.get(input),
       update: async (input) => {

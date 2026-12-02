@@ -109,6 +109,8 @@ export interface PlatformApi {
   repositorySettings(platform: string, remote: string): Promise<RepositorySettings>;
   // Cambia los ajustes y devuelve cómo quedan.
   updateRepository(platform: string, remote: string, patch: RepositoryPatch): Promise<RepositorySettings>;
+  // Borra el repositorio en la plataforma. missing: ya no estaba.
+  deleteRepository(platform: string, remote: string): Promise<'deleted' | 'missing'>;
   // Las personas con acceso directo y las invitaciones pendientes (si la plataforma las usa).
   collaborators(platform: string, remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }>;
   // Da acceso a una persona: 'added' si ya lo tiene, 'invited' si tiene que aceptar una invitación.

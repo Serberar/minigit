@@ -12,6 +12,8 @@ import type { Incident, Notifier, SyncIssue } from '../../src/application/ports/
 import type { FetchedBranch, PushRequest, RemoteGit, RemoteTarget } from '../../src/application/ports/out/remote-git.ts';
 import type { CreatedRepository, PlatformApi, RepositoryRequest, RemoteRepository , RepositoryPatch, RepositorySettings , Permission , IssueSummary, PullRequestSummary } from '../../src/application/ports/out/platform-api.ts';
 import { CreateMirrorUseCase } from '../../src/application/use-cases/create-mirror.ts';
+import { DeleteEverywhereUseCase } from '../../src/application/use-cases/delete-everywhere.ts';
+import type { DeleteKeyStore } from '../../src/application/ports/out/delete-key.ts';
 import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from '../../src/application/use-cases/manage-mirror.ts';
 import type { SyncRecordStore } from '../../src/application/ports/out/sync-record-store.ts';
 import { GetMirrorUseCase } from '../../src/application/use-cases/get-mirror.ts';
@@ -228,6 +230,16 @@ export class FakePlatformApi implements PlatformApi {
     this.settings.delete(remote);
     this.settings.set(renamed, next);
     return next;
+  }
+  // Repositorios borrados (por dirección); missing: los que ya no estaban.
+  readonly deleted = new Set<string>();
+  readonly missing = new Set<string>();
+  async deleteRepository(platform: string, remote: string) {
+    this.calls.push(`delete:${platform}:${remote}`);
+    if (this.failing.has(platform)) throw new Error('sin permiso');
+    if (this.missing.has(remote) || this.deleted.has(remote)) return 'missing' as const;
+    this.deleted.add(remote);
+    return 'deleted' as const;
   }
   // Personas con acceso en cada plataforma: plataforma -> login -> permiso; invitaciones pendientes.
   readonly people: Record<string, Map<string, Permission>> = {};
@@ -738,6 +750,8 @@ export function createTestApp() {
   const setup = new MemoryConnectorSetup();
   const workFolder = new MemoryWorkFolder();
   const localProjects = new LocalProjectsUseCase({ enabled: true, workspace, catalog, repositories, connectors, clock, roots: ['/disco'], workFolder, auth: { authHeader: (platform) => `Bearer token-de-${platform}` } });
+  const keys = new MemoryDeleteKey();
+  const deleteMirror = new DeleteMirrorUseCase(manage);
   const raw: Minigit = {
     listConnectors: new ListConnectorsUseCase({ connectors }),
     registerMirror,
@@ -756,7 +770,7 @@ export function createTestApp() {
     createMirror,
     editMirror: new EditMirrorUseCase(manage),
     renameMirror: new RenameMirrorUseCase(manage),
-    deleteMirror: new DeleteMirrorUseCase(manage),
+    deleteMirror,
     reconcile,
     listActivity: new ListActivityUseCase({ log: activity, catalog, records, connectors }),
     localProjects,
@@ -780,11 +794,26 @@ export function createTestApp() {
       repositories,
       local: true,
     }),
+    deleteEverywhere: new DeleteEverywhereUseCase({ catalog, connectors, api, deleteMirror, keys, clock }),
     adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api }),
     issues: new IssuesUseCase({ catalog, connectors, api: api }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),
   };
   const app = withActivity(raw, activity, clock, connectors);
-  return { app, activity, workspace, workFolder, identity, setup, catalog, records, repositories, connectors, git, notifier, clock, api, browser };
+  return { app, activity, keys, workspace, workFolder, identity, setup, catalog, records, repositories, connectors, git, notifier, clock, api, browser };
+}
+
+// La clave para borrar en memoria (sin huella: en las pruebas da igual).
+export class MemoryDeleteKey implements DeleteKeyStore {
+  key: string | null = null;
+  async isSet() {
+    return this.key !== null;
+  }
+  async set(key: string) {
+    this.key = key;
+  }
+  async verify(key: string) {
+    return this.key !== null && key === this.key;
+  }
 }

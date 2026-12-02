@@ -1,6 +1,6 @@
 import type { CreatedRepository, RepositoryRequest } from '../../../../application/ports/out/platform-api.ts';
 import type { AccountInfo, Collaborator, Invitation, IssueSummary, Permission, PullRequestSummary, RemoteRepository, RepositoryPatch, RepositorySettings } from '../../../../application/ports/out/platform-api.ts';
-import { ApiError, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
+import { ApiError, deleteOrMissing, encode, repositoryPath, rest, restList, text, type PlatformApiClient, type RestOptions } from './rest.ts';
 
 interface Repo {
   clone_url: string;
@@ -66,6 +66,18 @@ export class GithubApi implements PlatformApiClient {
     }
     if (patch.archived === true) result = await rest(this.#options, 'PATCH', path, { archived: true });
     return result ? settingsOf(result) : this.repositorySettings(remote);
+  }
+
+  // DELETE /repos/{owner}/{repo}: pide administrar el repositorio y, en un token clásico, el permiso delete_repo.
+  async deleteRepository(remote: string): Promise<'deleted' | 'missing'> {
+    try {
+      return await deleteOrMissing(this.#options, this.#repo(remote));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        throw new ApiError(403, 'GitHub no deja borrarlo: al token le falta el permiso delete_repo (en un token de grano fino, Administration con escritura). Crea uno nuevo con ese permiso y ponlo en Cuentas.');
+      }
+      throw error;
+    }
   }
 
   // Colaboradores directos e invitaciones pendientes.

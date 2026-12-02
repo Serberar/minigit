@@ -95,7 +95,26 @@ export async function accountRoutes(r: ApiRequest): Promise<typeof NEXT | void> 
       const text = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : undefined);
       return sendJson(res, 200, await app.projects.change({ mirror: text('mirror'), platform: text('platform'), remote: text('remote'), archived: flag('archived'), private: flag('private') }));
     }
+    // POST /api/projects/delete { key, items: [{ mirror } | { platform, remote }] }: borra en los servicios.
+    if (name === 'delete' && action === undefined && method === 'POST') {
+      const body = await readJson(req);
+      const items = body['items'];
+      if (!Array.isArray(items) || items.some((i) => !i || typeof i !== 'object')) throw new HttpError(400, 'Falta el campo "items" (lista de lo que borrar).');
+      const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
+      const list = (items as Record<string, unknown>[]).map((i) => ({ mirror: str(i, 'mirror'), platform: str(i, 'platform'), remote: str(i, 'remote') }));
+      return sendJson(res, 200, await app.deleteEverywhere.execute({ key: field(body, 'key'), items: list }));
+    }
     throw new HttpError(404, 'Ruta no encontrada.');
+  }
+  // La clave para borrar: GET si está puesta; POST { key, current? } la pone o la cambia.
+  if (resource === 'delete-key' && name === undefined) {
+    if (method === 'GET') return sendJson(res, 200, await app.deleteEverywhere.keyStatus());
+    if (method === 'POST') {
+      const body = await readJson(req);
+      await app.deleteEverywhere.setKey({ key: field(body, 'key'), current: typeof body['current'] === 'string' ? body['current'] : undefined });
+      return send(res, 204, 'text/plain; charset=utf-8', '');
+    }
+    throw new HttpError(405, 'Método no permitido.');
   }
   // Conversión de muchos repositorios en espejos, en segundo plano: GET el estado, POST /cancel la para.
   if (resource === 'adopt-batch') {

@@ -21,7 +21,7 @@ export const SETUP_FAMILIES: readonly SetupFamilyDescriptor[] = [
     tokenPage: 'https://{host}/settings/tokens/new',
     tokenSteps: [
       'En "Note" escribe Minigit y elige una caducidad ("Expiration").',
-      'Marca las casillas "repo" y "workflow".',
+      'Marca las casillas "repo" y "workflow" (y "delete_repo" si quieres poder borrar repositorios desde Minigit).',
       'Pulsa "Generate token" (abajo del todo) y copia el token: empieza por ghp_ y solo se ve esta vez.',
     ],
     fields: [

@@ -54,3 +54,26 @@ export interface Projects {
   // Oculta o vuelve a mostrar repositorios en Inicio (solo en Minigit: no cambia nada en los servicios).
   setHidden(input: { remotes: readonly string[]; hidden: boolean }): Promise<void>;
 }
+
+// Un proyecto de Minigit (se borra en todos sus servicios y en Minigit) o un repositorio de una cuenta.
+export interface DeleteItem {
+  readonly mirror?: string | undefined;
+  readonly platform?: string | undefined;
+  readonly remote?: string | undefined;
+}
+
+export interface DeletedView {
+  // Nombre del proyecto o del repositorio.
+  readonly name: string;
+  // Se borró en todas partes.
+  readonly deleted: boolean;
+  readonly outcomes: readonly OutcomeView[];
+}
+
+// Borrar de verdad repositorios en los servicios, con una clave que el usuario pone una vez en Ajustes.
+export interface DeleteEverywhere {
+  keyStatus(): Promise<{ set: boolean }>;
+  // Para cambiarla hay que dar la de ahora.
+  setKey(input: { key: string; current?: string | undefined }): Promise<void>;
+  execute(input: { key: string; items: readonly DeleteItem[] }): Promise<{ results: readonly DeletedView[] }>;
+}

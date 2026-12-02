@@ -6,11 +6,19 @@ import { SHORTCUTS } from '../shortcuts.js';
 
 export async function settingsPage(_params, view) {
   let [s, connectors] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/connectors')]);
-  let [desktop, me, work] = await Promise.all([
+  let [desktop, me, work, deleteKey] = await Promise.all([
     s.desktop ? api('GET', '/api/desktop') : null,
     s.local ? api('GET', '/api/local/identity') : null,
     s.local ? api('GET', '/api/local/work-folder').catch(() => null) : null,
+    api('GET', '/api/delete-key').catch(() => null),
   ]);
+  const keyForm = (set) => `
+    <form id="key-form">
+      ${set ? '<label>Clave de ahora <input name="current" type="password" required autocomplete="current-password"></label>' : ''}
+      <label>${set ? 'Clave nueva' : 'Clave'} <small>al menos 6 caracteres</small><input name="key" type="password" required minlength="6" maxlength="200" autocomplete="new-password"></label>
+      <label>Repítela <input name="repeat" type="password" required minlength="6" maxlength="200" autocomplete="new-password"></label>
+      <div class="modal-actions"><button type="submit" class="primary">${set ? 'Cambiar clave' : 'Guardar clave'}</button></div>
+    </form>`;
   const theme = getTheme();
 
   const reconcileFacts = (r) => `
@@ -46,6 +54,16 @@ export async function settingsPage(_params, view) {
                 <label>Correo <input name="email" type="email" required maxlength="200" value="${esc(me.email)}" autocomplete="email"></label>
                 <div class="modal-actions"><button type="submit" class="primary">Guardar</button></div>
               </form>
+            </div>`
+          : ''
+      }
+      ${
+        deleteKey
+          ? `<div class="card" id="key-card">
+              <h3>Clave para borrar</h3>
+              <p class="muted small">Minigit la pide antes de borrar repositorios en tus servicios (Inicio, Borrar). Solo guarda una huella: si la olvidas, no se puede recuperar, solo cambiarla con la de ahora.</p>
+              <p class="small">${deleteKey.set ? '<span class="badge ok">Puesta</span>' : '<span class="badge neutral">Sin poner</span> Sin ella no se puede borrar nada.'}</p>
+              <div id="key-body">${keyForm(deleteKey.set)}</div>
             </div>`
           : ''
       }
@@ -144,6 +162,19 @@ export async function settingsPage(_params, view) {
         work = await api('POST', '/api/local/work-folder', { path: form.path.value.trim() });
         form.path.value = work.path ?? '';
         toast('Carpeta de trabajo guardada: se buscan ahí tus proyectos');
+      });
+    }
+    if (e.target.id === 'key-form') {
+      e.preventDefault();
+      const form = e.target;
+      return void busy(form.querySelector('[type=submit]'), async () => {
+        if (form.key.value !== form.repeat.value) throw new Error('Las dos claves no coinciden.');
+        await api('POST', '/api/delete-key', { key: form.key.value, ...(form.current ? { current: form.current.value } : {}) });
+        const was = deleteKey.set;
+        deleteKey = { set: true };
+        view.querySelector('#key-card .small:not(.muted)').innerHTML = '<span class="badge ok">Puesta</span>';
+        view.querySelector('#key-body').innerHTML = keyForm(true);
+        toast(was ? 'Clave para borrar cambiada' : 'Clave para borrar guardada');
       });
     }
     if (e.target.id !== 'identity-form') return;

@@ -81,6 +81,12 @@ const apiFor = (platform: string) => ({
     settingsStore.set(remote, next);
     return next;
   },
+  deleteRepository: async (remote: string) => {
+    if (!existsSync(remote)) return 'missing' as const;
+    await rm(remote, { recursive: true, force: true });
+    settingsStore.delete(remote);
+    return 'deleted' as const;
+  },
   listRepositories: async () => {
     const dir = path.join(tmp, 'r', platform, 'ana');
     const { readdirSync } = await import('node:fs');
@@ -248,6 +254,12 @@ await new Promise((r) => ws.addEventListener('open', r, { once: true }));
 let nextId = 0;
 const waiting = new Map<number, (v: any) => void>();
 const problems: string[] = [];
+// Respuestas de error que la prueba provoca a propósito (una vez cada una): ni la respuesta ni su aviso en la consola cuentan.
+const expectedErrors: string[] = [];
+const expected = (url: string | undefined) => {
+  const i = url ? expectedErrors.indexOf(url) : -1;
+  return i >= 0;
+};
 ws.addEventListener('message', (event) => {
   const msg = JSON.parse(String(event.data));
   if (msg.id && waiting.has(msg.id)) {
@@ -256,8 +268,12 @@ ws.addEventListener('message', (event) => {
   }
   if (msg.method === 'Runtime.exceptionThrown') problems.push(`excepción: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
   if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') problems.push(`console.error: ${msg.params.args.map((a: any) => a.value ?? a.description).join(' ')}`);
+  if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error' && expected(msg.params.entry.url)) {
+    expectedErrors.splice(expectedErrors.indexOf(msg.params.entry.url), 1);
+    return;
+  }
   if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') problems.push(`navegador: ${msg.params.entry.text} ${msg.params.entry.url ?? ''}`);
-  if (msg.method === 'Network.responseReceived' && msg.params.response.status >= 400 && !msg.params.response.url.endsWith('/api/session')) {
+  if (msg.method === 'Network.responseReceived' && msg.params.response.status >= 400 && !msg.params.response.url.endsWith('/api/session') && !expected(msg.params.response.url)) {
     problems.push(`HTTP ${msg.params.response.status}: ${msg.params.response.url}`);
   }
 });
@@ -679,6 +695,38 @@ if ((await evaluate(`document.querySelectorAll('#activity-list > li').length`)) 
   if (!existsSync(path.join(workDir, 'viejo-curso', '.git'))) problems.push('inicio: "Descargar" no bajó el repositorio a la carpeta de trabajo');
   await settle();
   if (!(await evaluate(`[...document.querySelectorAll('.project-list > li')].find((l) => l.textContent.includes('viejo-curso'))?.textContent.includes('mis proyectos')`))) problems.push('inicio: tras descargarlo no se ve su carpeta');
+
+  // Borrar para siempre: sin clave manda a Ajustes; la clave se pone allí; con una mala no borra; con la buena,
+  // lo borra en el servicio (la carpeta descargada se queda).
+  const waitModal = async () => {
+    for (let i = 0; i < 20 && !(await evaluate(`document.querySelector('#modal').open`)); i++) await sleep(100);
+  };
+  await pickRow('viejo-curso');
+  if (!(await bulk('delete'))) problems.push('borrar: la barra no ofrece "Borrar" para un repositorio tuyo');
+  await waitModal();
+  if (!(await evaluate(`!document.querySelector('#modal form') && /clave para borrar/.test(document.querySelector('#modal').textContent)`))) problems.push('borrar: sin clave no manda a ponerla en Ajustes');
+  await evaluate(`document.querySelector('#modal a[href="#/ajustes"]').click()`);
+  await settle();
+  await evaluate(`(() => { const f = document.querySelector('#key-form'); f.key.value = 'abuela-1932'; f.repeat.value = 'abuela-1932'; f.requestSubmit(); })()`);
+  for (let i = 0; i < 30 && !(await evaluate(`!!document.querySelector('#key-form [name=current]')`)); i++) await sleep(100);
+  if (!(await evaluate(`!!document.querySelector('#key-form [name=current]')`))) problems.push('ajustes: guardar la clave para borrar no la deja puesta');
+  await shot('09-ajustes-clave');
+  await open('#/');
+  await toggle('show-archived', true);
+  await pickRow('viejo-curso');
+  await bulk('delete');
+  await waitModal();
+  await shot('01f-inicio-borrar');
+  expectedErrors.push(`${base}/api/projects/delete`);
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.key.value = 'otra'; f.requestSubmit(); })()`);
+  await sleep(800);
+  if (!(await evaluate(`document.querySelector('#modal').open`)) || !existsSync(repoDir('github', 'ana', 'viejo-curso'))) problems.push('borrar: con la clave mala se cerró o borró');
+  await evaluate(`(() => { const f = document.querySelector('#modal form'); f.key.value = 'abuela-1932'; f.requestSubmit(); })()`);
+  for (let i = 0; i < 50 && existsSync(repoDir('github', 'ana', 'viejo-curso')); i++) await sleep(200);
+  if (existsSync(repoDir('github', 'ana', 'viejo-curso'))) problems.push(`borrar: no se borró en el servicio (aviso: ${await evaluate("document.querySelector('#toast').textContent")})`);
+  if (!existsSync(path.join(workDir, 'viejo-curso', '.git'))) problems.push('borrar: se llevó también la carpeta descargada');
+  await settle();
+  if ((await rowsNow()).includes('viejo-curso')) problems.push('borrar: sigue saliendo en Inicio');
   await toggle('show-archived', false);
   await evaluate(`document.querySelector('.tabs [data-tab="minigit"]').click()`);
   await settle();

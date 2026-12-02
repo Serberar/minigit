@@ -66,6 +66,10 @@ export class ConnectorRegistry implements ConnectorCatalog, PlatformApi {
     return this.#api(platform).updateRepository(remote, patch);
   }
 
+  deleteRepository(platform: string, remote: string): Promise<'deleted' | 'missing'> {
+    return this.#api(platform).deleteRepository(remote);
+  }
+
   collaborators(platform: string, remote: string): Promise<{ members: Collaborator[]; invitations: Invitation[] }> {
     return this.#api(platform).collaborators(remote);
   }
