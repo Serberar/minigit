@@ -1,6 +1,6 @@
 {
   "name": "minigit",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Nexo entre plataformas git: replica cada push en GitHub, GitLab, Forgejo y las que se añadan",
   "author": "Sergio Bernabé",
   "license": "MIT",
