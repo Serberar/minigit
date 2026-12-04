@@ -3,6 +3,13 @@
 import { $, api, busy, esc, openModal, plural, toast } from '../core.js';
 
 const quote = (s) => (/\s/.test(s) ? `"${s}"` : s);
+
+// Las opciones del desplegable de proyecto. Si no hay uno que corresponda a la carpeta no se preselecciona
+// ninguno: antes quedaba el primero de la lista y la carpeta se conectaba (origin y push) a un proyecto ajeno.
+export const mirrorOptions = (mirrors, selected) =>
+  `<option value="" disabled ${selected ? '' : 'selected'}>Elige un proyecto…</option>` +
+  mirrors.map((m) => `<option value="${esc(m.name)}" ${m.name === selected ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+
 // Un campo de ruta con su botón "Elegir carpeta…" (la ventana del sistema). Sin esa ventana, se escribe la ruta.
 export const folderField = (label, help) => `
   <label>${label} ${help ? `<small>${help}</small>` : ''}
@@ -60,7 +67,7 @@ export async function describeFolder(form, path) {
 export function linkFolder(mirrors, done) {
   if (!mirrors.length) return toast('Todavía no hay proyectos en Minigit: crea uno o pasa uno a Minigit desde Inicio.', true);
   const commands = (m) => `git remote rename origin plataforma
-git remote add origin ${quote(m.pushUrl)}
+git remote add origin ${m ? quote(m.pushUrl) : '<elige antes el proyecto>'}
 git push -u origin --all
 git push origin --tags`;
   openModal(
@@ -69,16 +76,17 @@ git push origin --tags`;
     <form>
       ${folderField('Carpeta del proyecto', '')}
       <div id="folder-preview"></div>
-      <label>Proyecto de Minigit <select name="mirror">${mirrors.map((m) => `<option value="${esc(m.name)}">${esc(m.name)}</option>`).join('')}</select></label>
+      <label>Proyecto de Minigit <select name="mirror" required>${mirrorOptions(mirrors, null)}</select></label>
       <details class="small"><summary>Prefiero hacerlo yo</summary>
         <p class="muted">En la carpeta del proyecto (si aún no usa git, antes <code>git init</code>, <code>git add .</code> y <code>git commit -m "Primer commit"</code>):</p>
-        <pre class="cmd" id="link-commands">${esc(commands(mirrors[0]))}</pre>
+        <pre class="cmd" id="link-commands">${esc(commands(null))}</pre>
       </details>
       <div class="modal-actions"><button type="button" data-action="close">Cancelar</button><button type="submit" class="primary">Hazlo por mí</button></div>
     </form>`,
     {
       onSubmit: async (fd) => {
         const mirror = String(fd.get('mirror') ?? '');
+        if (!mirror) throw new Error('Elige el proyecto de Minigit al que conectar la carpeta.');
         await api('POST', '/api/local/link-folder', { path: String(fd.get('path') ?? '').trim(), mirror, message: String(fd.get('message') ?? '') });
         toast(`Carpeta conectada a ${mirror}`);
         await done();
@@ -86,7 +94,7 @@ git push origin --tags`;
     },
   );
   const form = $('#modal form');
-  form.mirror.onchange = () => ($('#link-commands', form).textContent = commands(mirrors.find((m) => m.name === form.mirror.value) ?? mirrors[0]));
+  form.mirror.onchange = () => ($('#link-commands', form).textContent = commands(mirrors.find((m) => m.name === form.mirror.value) ?? null));
   wirePicker(form, 'Elige la carpeta del proyecto', async (path) => {
     await describeFolder(form, path);
     // Si la carpeta se llama como un proyecto, se propone ese.

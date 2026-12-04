@@ -1,6 +1,6 @@
 // Este equipo (solo con Minigit en local): los proyectos git del ordenador y a qué apuntan.
 import { ago, api, busy, esc, openModal, toast } from '../core.js';
-import { linkFolder } from './folders.js';
+import { linkFolder, mirrorOptions } from './folders.js';
 
 const state = { query: '' };
 
@@ -146,7 +146,7 @@ export async function connectProject(p, done) {
     ${p.suggestedMirror ? `<p class="note">Su repositorio ya forma parte del espejo <strong>${esc(p.suggestedMirror)}</strong>.</p>` : ''}
     <form>
       <label>Espejo
-        <select name="mirror">${mirrors.map((m) => `<option value="${esc(m.name)}" ${m.name === p.suggestedMirror ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+        <select name="mirror" required>${mirrorOptions(mirrors, p.suggestedMirror)}</select></label>
       <fieldset class="choices"><legend>Cómo</legend>
         <label class="choice"><input type="radio" name="mode" value="origin" checked> <span>Minigit pasa a ser <code>origin</code> (el anterior se guarda como <code>plataforma</code>)</span></label>
         <label class="choice"><input type="radio" name="mode" value="add"> <span>Añadir un remoto <code>minigit</code> sin cambiar los demás</span></label>
