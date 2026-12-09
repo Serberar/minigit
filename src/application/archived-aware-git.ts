@@ -12,9 +12,13 @@ export class ArchivedAwareGit implements RemoteGit {
   readonly #git: RemoteGit;
   readonly #api: Api;
 
-  constructor(git: RemoteGit, api: Api) {
+  readonly #wait: (ms: number) => Promise<void>;
+
+  // Algunas plataformas tardan unos segundos en aceptar envíos tras desarchivar: el envío se repite con esperas crecientes.
+  constructor(git: RemoteGit, api: Api, wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))) {
     this.#git = git;
     this.#api = api;
+    this.#wait = wait;
   }
 
   push(request: PushRequest): Promise<PushOutcome> {
@@ -59,7 +63,12 @@ export class ArchivedAwareGit implements RemoteGit {
     } catch (error) {
       return { ...first, detail: `${first.detail}\nLa copia está archivada y no se pudo desarchivar: ${message(error)}` };
     }
-    const second = await operation().catch((error: unknown): PushOutcome => ({ platform: target.platform, result: 'failed', detail: message(error) }));
+    let second = first;
+    for (const delay of [0, 2_000, 4_000, 8_000]) {
+      if (delay > 0) await this.#wait(delay);
+      second = await operation().catch((error: unknown): PushOutcome => ({ platform: target.platform, result: 'failed', detail: message(error) }));
+      if (second.result !== 'failed') break;
+    }
     try {
       await this.#api.updateRepository(target.platform, target.remote, { archived: true });
     } catch (error) {

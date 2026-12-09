@@ -23,7 +23,7 @@ function setup(archived: boolean, pushes: PushOutcome['result'][]) {
       return { archived };
     },
   } as never;
-  return { calls, git: new ArchivedAwareGit(git, api) };
+  return { calls, git: new ArchivedAwareGit(git, api, async () => {}) };
 }
 
 describe('ArchivedAwareGit', () => {
@@ -33,10 +33,16 @@ describe('ArchivedAwareGit', () => {
     assert.deepEqual(calls, ['push:failed', 'archived:false', 'push:ok', 'archived:true']);
   });
 
-  it('la vuelve a archivar aunque el segundo envío también falle', async () => {
-    const { calls, git } = setup(true, ['failed', 'failed']);
+  it('reintenta mientras la plataforma tarda en aceptar envíos tras desarchivar', async () => {
+    const { calls, git } = setup(true, ['failed', 'failed', 'failed', 'ok']);
+    assert.equal((await git.push(request)).result, 'ok');
+    assert.deepEqual(calls, ['push:failed', 'archived:false', 'push:failed', 'push:failed', 'push:ok', 'archived:true']);
+  });
+
+  it('la vuelve a archivar aunque todos los reenvíos fallen', async () => {
+    const { calls, git } = setup(true, ['failed', 'failed', 'failed', 'failed', 'failed']);
     assert.equal((await git.push(request)).result, 'failed');
-    assert.deepEqual(calls, ['push:failed', 'archived:false', 'push:failed', 'archived:true']);
+    assert.deepEqual(calls, ['push:failed', 'archived:false', 'push:failed', 'push:failed', 'push:failed', 'push:failed', 'archived:true']);
   });
 
   it('no toca nada si la copia no está archivada o el envío va bien', async () => {
