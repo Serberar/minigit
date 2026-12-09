@@ -10,6 +10,7 @@ import { DeleteMirrorUseCase, EditMirrorUseCase, RenameMirrorUseCase } from './a
 import { ListConnectorsUseCase } from './application/use-cases/list-connectors.ts';
 import { ListMirrorsUseCase } from './application/use-cases/list-mirrors.ts';
 import { MigrateMirrorUseCase } from './application/use-cases/migrate-mirror.ts';
+import { ArchivedAwareGit } from './application/archived-aware-git.ts';
 import { PushChangeUseCase } from './application/use-cases/push-change.ts';
 import { PushTagsUseCase } from './application/use-cases/push-tags.ts';
 import { RegisterMirrorUseCase } from './application/use-cases/register-mirror.ts';
@@ -133,12 +134,13 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     serverUrl: config.serverUrl,
     hookHeaderFile: secrets.hookHeaderFile,
   });
-  const git = new GitRemote({
+  // Si un envío choca con una copia archivada, se desarchiva un momento para enviarlo.
+  const git = new ArchivedAwareGit(new GitRemote({
     reposDir,
     credentials: connectors,
     timeoutMs: config.gitTimeoutMs,
     ...(parts.gitProtocols ? { allowedProtocols: parts.gitProtocols } : {}),
-  });
+  }), connectors);
   const channels: Notifier[] = [new ConsoleNotifier((message, fields) => logger.warn(message, fields))];
   const clock = new SystemClock();
   channels.push(new ActivityNotifier(activity, clock), ...(parts.notifiers ?? []));
