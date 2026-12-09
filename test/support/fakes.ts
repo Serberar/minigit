@@ -800,7 +800,7 @@ export function createTestApp() {
       local: true,
     }),
     deleteEverywhere: new DeleteEverywhereUseCase({ catalog, connectors, api, deleteMirror, keys, clock }),
-    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api }),
+    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api, retry: { execute: (input) => app.retryPending.execute(input) }, tags: { execute: (input) => app.pushTags.execute(input) } }),
     issues: new IssuesUseCase({ catalog, connectors, api: api }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: api }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: api, repositories, lock }),

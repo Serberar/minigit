@@ -72,7 +72,8 @@ export class GitlabApi implements PlatformApiClient {
   async updateRepository(remote: string, patch: RepositoryPatch): Promise<RepositorySettings> {
     let id = encode(repositoryPath(remote));
     let result: Record<string, any> | null = null;
-    if (patch.archived === false) result = await rest(this.#options, 'POST', `/projects/${id}/unarchive`);
+    // Archivar lo archivado (o desarchivar lo que no lo está) GitLab lo responde con un 400: no es un error.
+    if (patch.archived === false) result = await alreadyDone(rest(this.#options, 'POST', `/projects/${id}/unarchive`), /not archived/i);
     const body: Record<string, unknown> = {};
     if (patch.name !== undefined) Object.assign(body, { name: patch.name, path: patch.name });
     if (patch.description !== undefined) body['description'] = patch.description;
@@ -82,7 +83,7 @@ export class GitlabApi implements PlatformApiClient {
       result = await rest<Record<string, any>>(this.#options, 'PUT', `/projects/${id}`, body);
       id = encode(text(result['path_with_namespace']));
     }
-    if (patch.archived === true) result = await rest(this.#options, 'POST', `/projects/${id}/archive`);
+    if (patch.archived === true) result = await alreadyDone(rest(this.#options, 'POST', `/projects/${id}/archive`), /already archived/i);
     return result ? projectSettings(result) : this.repositorySettings(remote);
   }
 
@@ -208,4 +209,14 @@ function gitlabIssue(i: Record<string, any>): IssueSummary {
     updatedAt: text(i['updated_at']),
     webUrl: text(i['web_url']),
   };
+}
+
+// Una petición que GitLab rechaza porque ya estaba hecho: null (se leen los ajustes al final).
+async function alreadyDone<T>(request: Promise<T>, done: RegExp): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    if (done.test(error instanceof Error ? error.message : String(error))) return null;
+    throw error;
+  }
 }

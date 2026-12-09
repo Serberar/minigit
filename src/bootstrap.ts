@@ -216,7 +216,7 @@ export function createMinigit(parts: MinigitParts): MinigitInstance {
     }),
     // Lo que borra queda en la actividad como un todo (servicios y Minigit).
     deleteEverywhere: new DeleteEverywhereUseCase({ catalog, connectors, api: connectors, deleteMirror, keys: new JsonDeleteKey(config.dataDir), clock }),
-    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api: connectors }),
+    adoptBatch: new AdoptBatchUseCase({ adopt: { execute: (input) => app.adoptRepository.execute(input) }, migrate: { execute: (input) => app.migrateMirror.execute(input) }, records, catalog, connectors, clock, api: connectors, retry: { execute: (input) => app.retryPending.execute(input) }, tags: { execute: (input) => app.pushTags.execute(input) } }),
     issues: new IssuesUseCase({ catalog, connectors, api: connectors }),
     collaborators: new CollaboratorsUseCase({ catalog, connectors, api: connectors }),
     repositorySettings: new RepositorySettingsUseCase({ catalog, connectors, api: connectors, repositories, lock }),

@@ -25,6 +25,8 @@ describe('convertir varios repositorios en espejos', () => {
   let gate: Promise<void> | null;
   let batch: AdoptBatchUseCase;
   let migrated: string[];
+  let retried: string[];
+  let retryOk: boolean;
 
   beforeEach(() => {
     t = createTestApp();
@@ -63,7 +65,16 @@ describe('convertir varios repositorios en espejos', () => {
         return { mirror: input.mirror, source: input.source, branches: [], tags: [] };
       },
     };
-    batch = new AdoptBatchUseCase({ adopt, migrate, records: t.records, catalog: t.catalog, connectors: t.connectors, clock: t.clock, api: t.api });
+    retried = [];
+    retryOk = true;
+    const retry = {
+      execute: async (input: { mirror: string; branch: string }) => {
+        retried.push(`${input.mirror}/${input.branch}`);
+        return { mirror: input.mirror, branch: input.branch, commit: 'b'.repeat(40), skipped: false, status: retryOk ? ('in_sync' as const) : ('pending' as const), base: null, outcomes: [] };
+      },
+    };
+    const tags = { execute: async (input: { mirror: string }) => ({ mirror: input.mirror, outcomes: [{ platform: 'dos', label: 'DOS', result: 'ok' as const, detail: '' }] }) };
+    batch = new AdoptBatchUseCase({ adopt, migrate, records: t.records, catalog: t.catalog, connectors: t.connectors, clock: t.clock, api: t.api, retry, tags });
   });
 
   it('convierte todos uno tras otro, en segundo plano, con la visibilidad y descripción de cada uno', async () => {
@@ -95,6 +106,33 @@ describe('convertir varios repositorios en espejos', () => {
     await batch.whenIdle();
     const [item] = (await batch.current())!.items;
     assert.deepEqual([item!.state, /No se pudo archivar en DOS/.test(item!.detail)], ['warn', true]);
+  });
+
+  it('una copia que ya existía archivada se desarchiva para copiar lo que rechazó y se vuelve a archivar', async () => {
+    const copy = (name: string) => `https://dos.example/yo/${name}.git`;
+    const archivedCopy = (name: string) => t.api.settings.set(copy(name), { name, fullName: `yo/${name}`, private: true, description: '', archived: true, defaultBranch: 'main', webUrl: '', remote: copy(name) });
+    partial.add('viejo').add('activo');
+    archivedCopy('viejo');
+    archivedCopy('activo');
+    await batch.start({ platform: 'uno', repos: [repo('ana/viejo', { archived: true }), repo('ana/activo')], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    const items = (await batch.current())!.items;
+    const updates = t.api.calls.filter((c) => c.startsWith('update:'));
+    // Original archivado: desarchivar, copiar, archivar (una vez, sin el 400 de "ya archivado"). Activo: igual.
+    assert.deepEqual(updates, ['update:dos:{"archived":false}', 'update:dos:{"archived":true}', 'update:dos:{"archived":false}', 'update:dos:{"archived":true}']);
+    assert.equal((await t.api.repositorySettings('dos', copy('viejo'))).archived, true);
+    assert.equal((await t.api.repositorySettings('dos', copy('activo'))).archived, true);
+    assert.deepEqual(items.map((i) => i.state), ['ok', 'ok']);
+    assert.match(items[0]!.detail, /se desarchivó para copiar.*Archivado también en las copias/);
+  });
+
+  it('una copia ya archivada no se vuelve a archivar', async () => {
+    const remote = 'https://dos.example/yo/viejo.git';
+    t.api.settings.set(remote, { name: 'viejo', fullName: 'yo/viejo', private: true, description: '', archived: true, defaultBranch: 'main', webUrl: '', remote });
+    await batch.start({ platform: 'uno', repos: [repo('ana/viejo', { archived: true })], targets: [{ platform: 'dos' }] });
+    await batch.whenIdle();
+    assert.deepEqual(t.api.calls.filter((c) => c.startsWith('update:dos')), []);
+    assert.equal((await batch.current())!.items[0]!.state, 'ok');
   });
 
   it('salta los que ya son espejo y busca un nombre libre si el pedido está usado (también entre ellos)', async () => {

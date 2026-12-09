@@ -1,7 +1,7 @@
 import { DomainError } from '../../domain/errors.ts';
 import { platformId } from '../../domain/platform.ts';
 import { errorText, mirrorName, plainText } from '../../domain/values.ts';
-import type { AdoptBatch, AdoptBatchInput, AdoptBatchItemView, AdoptBatchView, AdoptRepository, MigrateMirror, MigrationView } from '../ports/in/minigit.ts';
+import type { AdoptBatch, AdoptBatchInput, AdoptBatchItemView, AdoptBatchView, AdoptRepository, MigrateMirror, MigrationView, PushTags, RetryPending } from '../ports/in/minigit.ts';
 import type { SyncRecordStore } from '../ports/out/sync-record-store.ts';
 import type { Clock } from '../ports/out/clock.ts';
 import type { ConnectorCatalog } from '../ports/out/connector-catalog.ts';
@@ -19,6 +19,9 @@ export interface AdoptBatchDeps {
   readonly clock: Clock;
   // Para archivar las copias de los que están archivados en su plataforma.
   readonly api: PlatformApi;
+  // Para reenviar lo que una plataforma rechazó por estar archivada, una vez desarchivada.
+  readonly retry: RetryPending;
+  readonly tags: PushTags;
 }
 
 const MAX_REPOS = 500;
@@ -170,7 +173,7 @@ export class AdoptBatchUseCase implements AdoptBatch {
           });
           Object.assign(item, summary(result.migration, result.repositories.filter((r) => r.created).map((r) => r.label)));
         }
-        if (item.archived) await this.#archiveCopies(item, batch.platform);
+        await this.#settleArchived(item, batch.platform);
       } catch (error) {
         item.state = 'error';
         item.detail = errorText(error);
@@ -180,25 +183,74 @@ export class AdoptBatchUseCase implements AdoptBatch {
     batch.finishedAt = this.#deps.clock.now().toISOString();
   }
 
-  // Archiva las copias (todas menos la de origen, que ya lo está). Si alguna no se puede, se avisa sin dar el
+  // Una plataforma archivada (por ejemplo, una copia que ya existía archivada) rechaza los push, así que lo que
+  // no llegó se quedaría pendiente para siempre. Se desarchiva, se reenvía lo pendiente y las etiquetas, y se
+  // vuelve a archivar. Si el original está archivado, sus copias se archivan también. Lo que ya está archivado
+  // no se vuelve a archivar (alguna plataforma lo responde con un error). Si algo de esto falla, se avisa sin dar el
   // repositorio por fallido: el espejo ya está hecho.
-  async #archiveCopies(item: Item, source: string): Promise<void> {
-    const mirror = await this.#deps.catalog.get(mirrorName(item.name));
-    const copies = (mirror?.targets ?? []).filter((t) => (t.platform as string) !== source);
-    const failed: string[] = [];
-    for (const t of copies) {
-      const label = this.#deps.connectors.list().find((c) => c.id === t.platform)?.label ?? t.platform;
-      try {
-        await this.#deps.api.updateRepository(t.platform, t.remote, { archived: true });
-      } catch (error) {
-        failed.push(`${label} (${errorText(error)})`);
+  async #settleArchived(item: Item, source: string): Promise<void> {
+    const { api, catalog, connectors } = this.#deps;
+    const mirror = await catalog.get(mirrorName(item.name));
+    if (!mirror) return;
+    const labelOf = (platform: string) => connectors.list().find((c) => c.id === platform)?.label ?? platform;
+    const targets = mirror.targets.map((t) => ({ platform: t.platform as string, remote: t.remote }));
+    const archived = new Map<string, boolean>();
+    for (const t of targets) {
+      const settings = await api.repositorySettings(t.platform, t.remote).catch(() => null);
+      if (settings) archived.set(t.platform, settings.archived);
+    }
+    const problems: string[] = [];
+    const reopened: string[] = [];
+
+    // Reenviar a las archivadas lo que rechazaron.
+    if (item.state === 'warn' && targets.some((t) => archived.get(t.platform) === true)) {
+      for (const t of targets.filter((t) => archived.get(t.platform) === true)) {
+        try {
+          await api.updateRepository(t.platform, t.remote, { archived: false });
+          archived.set(t.platform, false);
+          reopened.push(t.platform);
+        } catch (error) {
+          problems.push(`No se pudo desarchivar en ${labelOf(t.platform)} para copiar (${errorText(error)})`);
+        }
+      }
+      if (reopened.length) {
+        const pending = (await this.#deps.records.listFor(mirror.name)).filter((r) => r.pending);
+        const results = [];
+        for (const r of pending) results.push(await this.#deps.retry.execute({ mirror: mirror.name, branch: r.branch }).catch(() => null));
+        const tags = await this.#deps.tags.execute({ mirror: mirror.name }).catch(() => null);
+        const branchesOk = results.every((r) => r?.status === 'in_sync');
+        const tagsOk = tags !== null && tags.outcomes.every((o) => o.result === 'ok');
+        if (branchesOk && tagsOk) {
+          const n = (await this.#deps.records.listFor(mirror.name)).length;
+          item.state = 'ok';
+          item.detail = `${n} ${n === 1 ? 'rama copiada' : 'ramas copiadas'} (${reopened.map(labelOf).join(', ')} estaba archivado: se desarchivó para copiar).`;
+        }
+        // Las que se desarchivaron vuelven a quedar como estaban (si el original está archivado, se archivan todas abajo).
+        if (!item.archived) await this.#archive(targets.filter((t) => reopened.includes(t.platform)), archived, labelOf, problems);
       }
     }
-    if (failed.length) {
+
+    // El original archivado: se archivan también las copias (y el original, si se desarchivó para copiar).
+    if (item.archived) await this.#archive(targets.filter((t) => t.platform !== source || reopened.includes(source)), archived, labelOf, problems);
+
+    if (problems.length) {
       item.state = 'warn';
-      item.detail = `${item.detail} No se pudo archivar en ${failed.join(', ')}: archívalo desde Inicio.`.trim();
-    } else if (copies.length) {
+      item.detail = `${item.detail} ${problems.join('. ')}: hazlo desde Inicio.`.trim();
+    } else if (item.archived && targets.some((t) => t.platform !== source)) {
       item.detail = `${item.detail} Archivado también en las copias, como el original.`.trim();
+    }
+  }
+
+  // Archiva los que no lo estén ya.
+  async #archive(targets: readonly { platform: string; remote: string }[], archived: Map<string, boolean>, labelOf: (p: string) => string, problems: string[]): Promise<void> {
+    for (const t of targets) {
+      if (archived.get(t.platform) === true) continue;
+      try {
+        await this.#deps.api.updateRepository(t.platform, t.remote, { archived: true });
+        archived.set(t.platform, true);
+      } catch (error) {
+        problems.push(`No se pudo archivar en ${labelOf(t.platform)} (${errorText(error)})`);
+      }
     }
   }
 
