@@ -25,7 +25,10 @@ export function startTray(options: { script: string; messages: string; onCommand
   if (platform === 'linux' && !options.silent) {
     const notify = async (title: string, text: string) => {
       const [t = '', b = ''] = trayLine(title, text).trim().split('\t');
-      spawn('notify-send', ['--app-name=Minigit', '--icon=minigit', '--', t, b], { stdio: 'ignore' }).once('error', options.onError);
+      spawn('notify-send', ['--app-name=Minigit', '--icon=minigit', '--', t, b], { stdio: 'ignore' }).once('error', (error: NodeJS.ErrnoException) => {
+        // Sin notify-send no hay avisos en pantalla, pero no es un fallo.
+        if (error.code !== 'ENOENT') options.onError(error);
+      });
     };
     return { notify, close: () => undefined };
   }
