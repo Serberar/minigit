@@ -168,6 +168,18 @@ def icono(ident, nombre, opciones):
     indicador.set_title(nombre)
     indicador.set_menu(menu)
     indicador.set_status(Indicador.IndicatorStatus.ACTIVE)
+
+    def repetir_textos(*_):
+        # La extensión de GNOME pide los textos una sola vez y a veces los pierde: el menú sale con las opciones
+        # en blanco. Al cambiarlos se los vuelve a mandar.
+        for opcion, (texto, _accion) in zip(menu.get_children(), opciones):
+            opcion.set_label(texto + " ")
+            opcion.set_label(texto)
+
+    try:
+        indicador.get_property("dbus-menu-server").get_property("root-node").connect("about-to-show", repetir_textos)
+    except (AttributeError, TypeError) as e:
+        print(e, file=sys.stderr)
     return indicador
 
 
