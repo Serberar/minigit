@@ -40,7 +40,7 @@ The documents are in Spanish.
 
 Requires Windows 10 or 11 and git.
 
-On **Ubuntu or Debian** (64-bit), download the `.deb` from the latest version and run `sudo apt install ./minigit_*_amd64.deb`. There is no tray icon on Linux: alerts are desktop notifications, and you quit Minigit from Settings.
+On **Ubuntu or Debian** (64-bit), download the `.deb` from the latest version and run `sudo apt install ./minigit_*_amd64.deb`. It opens in its own window, with a tray icon to open it, sync and quit.
 
 ## First steps
 

@@ -194,6 +194,11 @@ export function systemAutostart(argv: readonly string[], platform: NodeJS.Platfo
 // Linux: dónde deja el programa el paquete .deb (solo esa copia se puede actualizar sola, con apt).
 export const DEB_EXE = '/usr/bin/minigit';
 
+// Linux: el programa que hace de ventana (linux/ventana.py): el del paquete .deb o el del proyecto. null si no está.
+export function linuxWindow(root: string, exists: (file: string) => boolean = existsSync): string | null {
+  return ['/usr/share/minigit/ventana.py', path.join(root, 'linux', 'ventana.py')].find((f) => exists(f)) ?? null;
+}
+
 // Instala el .deb descargado; pkexec pide la contraseña en una ventana del escritorio. Termina con todo instalado.
 export async function installDeb(file: string): Promise<void> {
   const r = await new Promise<{ code: number; stderr: string }>((resolve) =>

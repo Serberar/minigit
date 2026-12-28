@@ -38,7 +38,7 @@ Funciona en tu ordenador, en segundo plano, con un icono junto al reloj. No hay 
 
 Necesita Windows 10 u 11 y git instalado.
 
-En **Ubuntu o Debian** (64 bits), descarga el `.deb` de la última versión e instálalo con `sudo apt install ./minigit_*_amd64.deb`; trae git como dependencia y queda en el menú de aplicaciones. En Linux no hay icono en la bandeja: los avisos salen como notificaciones y Minigit se cierra desde Ajustes.
+En **Ubuntu o Debian** (64 bits), descarga el `.deb` de la última versión e instálalo con `sudo apt install ./minigit_*_amd64.deb`; trae git como dependencia y queda en el menú de aplicaciones. Se abre en su propia ventana, con un icono junto al reloj para abrirlo, ponerlo al día y salir.
 
 ## Primeros pasos
 

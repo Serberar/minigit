@@ -30,10 +30,11 @@ const write = (to: string, text: string) => {
 };
 put(exe, 'usr/bin/minigit', 0o755);
 put(path.join(root, 'web', 'icono.png'), 'usr/share/icons/hicolor/256x256/apps/minigit.png');
+put(path.join(root, 'linux', 'ventana.py'), 'usr/share/minigit/ventana.py');
 put(path.join(root, 'LICENSE'), 'usr/share/doc/minigit/copyright');
 write(
   'usr/share/applications/minigit.desktop',
-  ['[Desktop Entry]', 'Type=Application', 'Name=Minigit', 'Comment=Replica tus repositorios git en varias plataformas', 'Exec=/usr/bin/minigit', 'Icon=minigit', 'Terminal=false', 'Categories=Development;RevisionControl;', ''].join('\n'),
+  ['[Desktop Entry]', 'Type=Application', 'Name=Minigit', 'Comment=Replica tus repositorios git en varias plataformas', 'Exec=/usr/bin/minigit', 'Icon=minigit', 'Terminal=false', 'Categories=Development;RevisionControl;', 'StartupWMClass=minigit', ''].join('\n'),
 );
 write(
   'DEBIAN/control',
@@ -44,7 +45,7 @@ write(
     'Maintainer: Sergio Bernabé <Serberar@users.noreply.github.com>',
     `Installed-Size: ${Math.ceil(statSync(exe).size / 1024)}`,
     // pkexec: para actualizarse. libsecret-tools: la clave que cifra los tokens va al llavero del escritorio.
-    'Depends: libc6, libstdc++6, git, git-lfs, xdg-utils, libnotify-bin, libsecret-tools, pkexec | policykit-1',
+    'Depends: libc6, libstdc++6, git, git-lfs, xdg-utils, libnotify-bin, libsecret-tools, pkexec | policykit-1, python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gir1.2-ayatanaappindicator3-0.1',
     'Section: vcs',
     'Priority: optional',
     'Homepage: https://github.com/Serberar/minigit',

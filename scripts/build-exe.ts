@@ -56,8 +56,11 @@ var __minigitUrl = (function () {
     });
     fs.writeFileSync(path.join(tmp, '.completo'), '');
     try { fs.renameSync(tmp, base); } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); if (!fs.existsSync(path.join(base, '.completo'))) throw e; }
-    // Las de construcciones anteriores ya no hacen falta (si alguna está en uso, se queda).
-    try { fs.readdirSync(apps).forEach(function (d) { if (d !== ${JSON.stringify(buildId)}) try { fs.rmSync(path.join(apps, d), { recursive: true, force: true }); } catch (e) {} }); } catch (e) {}
+    // Las de construcciones anteriores ya no hacen falta, salvo que haya una app en marcha: puede estar usándolas
+    // (en Linux se borrarían igual y se quedaría sin interfaz).
+    var enUso = false;
+    try { process.kill(JSON.parse(fs.readFileSync(path.join(process.env.MINIGIT_DATA_DIR || data, 'desktop.json'), 'utf8')).pid, 0); enUso = true; } catch (e) {}
+    if (!enUso) try { fs.readdirSync(apps).forEach(function (d) { if (d !== ${JSON.stringify(buildId)}) try { fs.rmSync(path.join(apps, d), { recursive: true, force: true }); } catch (e) {} }); } catch (e) {}
   }
   return url.pathToFileURL(path.join(base, 'src', 'desktop.ts')).href;
 })();

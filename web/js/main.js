@@ -38,10 +38,12 @@ function showLogin() {
   if (!$('#app').hidden) afterLogin = currentPath();
   $('#app').hidden = true;
   $('#login').hidden = false;
+  document.title = 'Sesión cerrada'; // la ventana de Linux lo mira: al volver a abrirla, entra otra vez
 }
 
 async function showApp() {
   $('#login').hidden = true;
+  document.title = 'Minigit';
   $('#app').hidden = false;
   const info = await serverInfo().catch(() => null);
   if (info) {

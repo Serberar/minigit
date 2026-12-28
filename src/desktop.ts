@@ -30,6 +30,7 @@ import {
   freePort,
   installDeb,
   installedExePath,
+  linuxWindow,
   openAppWindow,
   openExternal,
   readRunning,
@@ -158,6 +159,19 @@ async function askToOpen(port: number): Promise<void> {
   if (!res.ok) throw new Error(`la app en marcha no abrió la ventana (${res.status}).`);
 }
 
+async function runningVersion(port: number): Promise<string | null> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/info`, { headers: { Authorization: `Bearer ${await readToken()}` }, signal: AbortSignal.timeout(5000) });
+  return res.ok ? ((await res.json()) as { version?: string }).version ?? null : null;
+}
+
+async function askToQuit(port: number): Promise<void> {
+  await fetch(`http://127.0.0.1:${port}/api/desktop/quit`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await readToken()}`, Origin: `http://127.0.0.1:${port}` },
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => undefined);
+}
+
 const installer = desktopInstaller({ dataDir, launcher, sea: SEA, trayScript: TRAY_SCRIPT, appCommand, startArgv, alreadyRunning, readToken });
 
 async function main(): Promise<void> {
@@ -176,7 +190,16 @@ async function main(): Promise<void> {
   }
 
   // Solo una app por carpeta de datos: si ya hay una, se le pide que abra su ventana.
-  const existing = await alreadyRunning();
+  let existing = await alreadyRunning();
+  // Linux: apt cambia el programa con la app en marcha. La que sigue abierta es la versión anterior: se cierra y
+  // sigue esta.
+  if (existing && SEA && process.platform === 'linux' && (await runningVersion(existing)) !== VERSION) {
+    await askToQuit(existing);
+    for (let i = 0; i < 60 && existing; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      existing = await alreadyRunning();
+    }
+  }
   if (existing) {
     if (!background && !NO_BROWSER) await askToOpen(existing);
     return;
@@ -248,7 +271,9 @@ async function main(): Promise<void> {
     if (!instance) return;
     if (NO_BROWSER) return void logger.info('Ventana pedida (sin navegador en este modo)', { event: 'desktop_open' });
     // En su propia ventana de aplicación (o, si no se puede, en el navegador).
-    const how = await openAppWindow(`http://127.0.0.1:${port}/entrar?codigo=${instance.auth.loginCode()}`, path.join(dataDir, 'ventana'));
+    const url = `http://127.0.0.1:${port}/entrar?codigo=${instance.auth.loginCode()}`;
+    if (tray?.open?.(url)) return;
+    const how = await openAppWindow(url, path.join(dataDir, 'ventana'));
     if (how === 'browser') logger.info('Sin Edge ni Chrome: Minigit se abre en el navegador', { event: 'desktop_open' });
   };
   const autostart = systemAutostart(startArgv());
@@ -322,7 +347,9 @@ async function main(): Promise<void> {
   logger.info(`Minigit de escritorio en http://127.0.0.1:${port} (datos en ${dataDir})`, { event: 'started', port, dataDir });
   scheduler.start();
 
+  const windowFile = process.platform === 'linux' ? linuxWindow(fileURLToPath(new URL('..', import.meta.url))) : null;
   tray = startTray({
+    ...(windowFile ? { window: { file: windowFile, profile: path.join(dataDir, 'ventana-gtk') } } : {}),
     script: TRAY_SCRIPT,
     messages: path.join(dataDir, 'tray.msg'),
     onCommand: (command) => {

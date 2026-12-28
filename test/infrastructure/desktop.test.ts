@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -190,6 +190,22 @@ describe('app de escritorio: lo que necesita del sistema', () => {
   it('la línea de aviso de la bandeja no rompe su formato', () => {
     assert.equal(trayLine('a\tb\nc', 'x\r\ny\tz'), 'a b c\tx y z\n');
     assert.equal(trayLine('t', 'x'.repeat(400)).length, 't\t'.length + 250 + 1);
+  });
+
+  it('Linux: la ventana propia recibe la dirección, manda sus órdenes y termina con la app', { skip: process.platform !== 'linux' }, async () => {
+    const file = path.join(tmp, 'ventana.py');
+    const out = path.join(tmp, 'recibido');
+    writeFileSync(file, `import sys\nfor l in sys.stdin:\n  open(${JSON.stringify(out)}, 'a').write(l)\n  print('sync', flush=True)\nopen(${JSON.stringify(out)}, 'a').write('fin')\n`);
+    const url = 'http://127.0.0.1:7171/entrar?codigo=abc';
+    let tray: ReturnType<typeof startTray> | null = null;
+    const command = await new Promise((resolve, reject) => {
+      tray = startTray({ script: TRAY, messages: path.join(tmp, 'm2'), window: { file, profile: path.join(tmp, 'perfil') }, onCommand: resolve, onError: reject, platform: 'linux' });
+      assert.equal(tray.open?.(url), true);
+    });
+    assert.equal(command, 'sync');
+    tray!.close();
+    for (let i = 0; i < 50 && !readFileSync(out, 'utf8').endsWith('fin'); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(readFileSync(out, 'utf8'), `abrir ${url}\nfin`);
   });
 
   it('el script de la bandeja va con BOM (PowerShell 5.1 lee así los acentos) y fuera de Windows no hay icono', async () => {
