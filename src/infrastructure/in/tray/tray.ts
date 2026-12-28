@@ -21,6 +21,14 @@ export function trayLine(title: string, text: string): string {
 // silent: sin icono a la vista ni avisos en pantalla (para las pruebas).
 export function startTray(options: { script: string; messages: string; onCommand: (command: TrayCommand) => void; onError: (error: unknown) => void; platform?: NodeJS.Platform; silent?: boolean }): Tray {
   const platform = options.platform ?? process.platform;
+  // Linux: sin icono, pero los avisos salen como notificaciones del escritorio.
+  if (platform === 'linux' && !options.silent) {
+    const notify = async (title: string, text: string) => {
+      const [t = '', b = ''] = trayLine(title, text).trim().split('\t');
+      spawn('notify-send', ['--app-name=Minigit', '--icon=minigit', '--', t, b], { stdio: 'ignore' }).once('error', options.onError);
+    };
+    return { notify, close: () => undefined };
+  }
   if (platform !== 'win32') return { notify: async () => undefined, close: () => undefined };
   let child: ChildProcess | null = null;
   try {

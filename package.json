@@ -1,6 +1,6 @@
 {
   "name": "minigit",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Nexo entre plataformas git: replica cada push en GitHub, GitLab, Forgejo y las que se añadan",
   "author": "Sergio Bernabé",
   "license": "MIT",
@@ -16,6 +16,7 @@
     "desktop:uninstall": "node src/desktop.ts --uninstall",
     "desktop:shortcut": "node src/desktop.ts --shortcut",
     "exe": "node scripts/build-exe.ts",
+    "deb": "node scripts/build-exe.ts && node scripts/build-deb.ts",
     "exe:check": "node scripts/exe-check.ts",
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\"",

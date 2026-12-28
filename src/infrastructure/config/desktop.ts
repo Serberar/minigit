@@ -191,6 +191,25 @@ export function systemAutostart(argv: readonly string[], platform: NodeJS.Platfo
   return new FileAutostart(path.join(env['XDG_CONFIG_HOME']?.trim() || path.join(home, '.config'), 'autostart', 'minigit.desktop'), entry);
 }
 
+// Linux: dónde deja el programa el paquete .deb (solo esa copia se puede actualizar sola, con apt).
+export const DEB_EXE = '/usr/bin/minigit';
+
+// Instala el .deb descargado; pkexec pide la contraseña en una ventana del escritorio. Termina con todo instalado.
+export async function installDeb(file: string): Promise<void> {
+  const r = await new Promise<{ code: number; stderr: string }>((resolve) =>
+    execFile('pkexec', ['apt-get', 'install', '-y', '-o', 'DPkg::Lock::Timeout=60', file], { timeout: 14 * 60_000 }, (error, _out, stderr) =>
+      resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stderr: String(stderr) }),
+    ),
+  );
+  if (r.code === 126 || r.code === 127) throw new Error('Hace falta tu contraseña para instalar la versión nueva.');
+  if (r.code !== 0) throw new Error(`No se pudo instalar la versión nueva: ${r.stderr.trim().split('\n').at(-1) ?? ''}`);
+}
+
+// Vuelve a abrir la app instalada en cuanto este proceso termine.
+export function reopenAfterExit(args: readonly string[], pid: number = process.pid): void {
+  spawn('/bin/sh', ['-c', 'while kill -0 "$1" 2>/dev/null; do sleep 0.3; done; shift; exec "$@"', 'sh', String(pid), DEB_EXE, ...args], { detached: true, stdio: 'ignore' }).unref();
+}
+
 // Windows: lanzador que arranca la app sin ventana de consola (wscript). Pasa sus argumentos (por ejemplo
 // --background) a la app. Las rutas de Windows no pueden llevar comillas dobles.
 // `command`: el programa y sus argumentos (Minigit.exe, o node y el script). Siempre con --hidden: la app
@@ -285,7 +304,9 @@ export function appWindowBrowsers(platform: NodeJS.Platform = process.platform, 
     return ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'];
   }
   const dirs = (env['PATH'] ?? '').split(path.delimiter).filter(Boolean);
-  return ['microsoft-edge', 'google-chrome', 'chromium', 'chromium-browser'].flatMap((name) => dirs.map((d) => path.join(d, name)));
+  return ['microsoft-edge', 'google-chrome', 'google-chrome-stable', 'brave-browser', 'chromium', 'chromium-browser']
+    // Los de snap no pueden usar un perfil dentro de una carpeta oculta (~/.local): se abre el navegador normal.
+    .flatMap((name) => dirs.filter((d) => !d.startsWith('/snap/')).map((d) => path.join(d, name)));
 }
 
 // Los argumentos para abrir `url` como ventana de aplicación, con un perfil propio (no se mezcla con el

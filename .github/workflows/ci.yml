@@ -44,6 +44,11 @@ jobs:
           name: Minigit.exe
           path: dist/Minigit.exe
           if-no-files-found: error
+      - name: Paquete .deb (construir y probar el ejecutable)
+        if: runner.os == 'Linux'
+        run: |
+          npm run deb
+          npm run exe:check
       - name: Interfaz en un navegador
         if: runner.os == 'Linux'
         run: npm run ui -- capturas

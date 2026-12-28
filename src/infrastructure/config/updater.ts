@@ -8,7 +8,13 @@ import path from 'node:path';
 // se comprueba su huella SHA-256 (la que el servicio publica con cada archivo de la release; sin ella no se
 // instala) y se instala con "--install", que para esta app y la sustituye por la nueva.
 
-const EXE_NAME = 'minigit.exe';
+// En Linux, lo mismo con el paquete .deb, que instala apt.
+const WINDOWS_ASSET = /^minigit\.exe$/;
+const DEB_ARCH: Partial<Record<NodeJS.Architecture, string>> = { x64: 'amd64', arm64: 'arm64' };
+
+function assetName(platform: NodeJS.Platform, arch: NodeJS.Architecture): RegExp {
+  return platform === 'linux' ? new RegExp(`^minigit_[0-9.]+_${DEB_ARCH[arch] ?? arch}\\.deb$`) : WINDOWS_ASSET;
+}
 
 export interface UpdateStatus {
   readonly current: string;
@@ -35,8 +41,10 @@ export interface UpdaterOptions {
   readonly downloadDir: string;
   // Esta app es el .exe (con Node y el código, no se puede sustituir a sí misma).
   readonly selfInstall: boolean;
-  // Arranca el .exe descargado con "--install".
-  readonly runInstaller: (exe: string) => void;
+  // Arranca el .exe descargado con "--install" (o instala el .deb; si devuelve una promesa rechazada, no se hizo).
+  readonly runInstaller: (file: string) => void | Promise<void>;
+  readonly platform?: NodeJS.Platform;
+  readonly arch?: NodeJS.Architecture;
   // La dirección de la API que da la última release publicada.
   readonly latestUrl: string;
   readonly fetch?: typeof fetch;
@@ -62,6 +70,7 @@ export function isNewer(candidate: string, current: string): boolean {
 export class Updater {
   readonly #o: UpdaterOptions;
   readonly #fetch: typeof fetch;
+  readonly #platform: NodeJS.Platform;
   #available: { version: string; page: string; asset: Asset | null } | null = null;
   #checkedAt: string | null = null;
   #error: string | null = null;
@@ -70,6 +79,7 @@ export class Updater {
   constructor(options: UpdaterOptions) {
     this.#o = options;
     this.#fetch = options.fetch ?? fetch;
+    this.#platform = options.platform ?? process.platform;
   }
 
   status(): UpdateStatus {
@@ -98,7 +108,7 @@ export class Updater {
         const release = (await res.json()) as { tag_name?: unknown; html_url?: unknown; draft?: unknown; prerelease?: unknown; assets?: unknown };
         const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
         const newer = !release.draft && !release.prerelease && tag && isNewer(tag, this.#o.current);
-        this.#available = newer ? { version: tag.replace(/^v/i, ''), page: typeof release.html_url === 'string' ? release.html_url : '', asset: exeAsset(release.assets) } : null;
+        this.#available = newer ? { version: tag.replace(/^v/i, ''), page: typeof release.html_url === 'string' ? release.html_url : '', asset: publishedAsset(release.assets, assetName(this.#platform, this.#o.arch ?? process.arch)) } : null;
       }
       this.#error = null;
     } catch (error) {
@@ -113,12 +123,18 @@ export class Updater {
     const available = this.#available;
     if (!available) throw new Error('No hay ninguna versión nueva.');
     if (!this.#o.selfInstall) throw new Error('Esta copia de Minigit no se puede actualizar sola: descarga la versión nueva desde su página.');
-    if (!available.asset) throw new Error('La versión nueva no trae Minigit.exe con su huella: descárgala desde su página.');
+    if (!available.asset) throw new Error('La versión nueva no trae su instalador con la huella: descárgala desde su página.');
     if (this.#installing) return this.status();
     this.#installing = true;
     try {
       const exe = await this.#download(available.asset, available.version);
-      this.#o.runInstaller(exe);
+      const run = this.#o.runInstaller(exe);
+      if (run) {
+        void run.catch((error: unknown) => {
+          this.#installing = false;
+          this.#error = error instanceof Error ? error.message : String(error);
+        });
+      }
       // El instalador cierra esta app: si sigue aquí al rato, no se hizo (lo bloqueó el antivirus, se canceló...).
       setTimeout(() => {
         if (!this.#installing) return;
@@ -135,12 +151,12 @@ export class Updater {
   // Borra lo descargado en otras actualizaciones: si esta app está en marcha, ya no hace falta.
   async cleanup(): Promise<void> {
     const files = await readdir(this.#o.downloadDir).catch(() => [] as string[]);
-    await Promise.all(files.filter((f) => /^Minigit-.*\.exe(\.parcial)?$/i.test(f)).map((f) => rm(path.join(this.#o.downloadDir, f), { force: true }).catch(() => undefined)));
+    await Promise.all(files.filter((f) => /^Minigit-.*\.(exe|deb)(\.parcial)?$/i.test(f)).map((f) => rm(path.join(this.#o.downloadDir, f), { force: true }).catch(() => undefined)));
   }
 
   async #download(asset: Asset, version: string): Promise<string> {
     await mkdir(this.#o.downloadDir, { recursive: true });
-    const target = path.join(this.#o.downloadDir, `Minigit-${version.replace(/[^0-9A-Za-z.-]/g, '')}.exe`);
+    const target = path.join(this.#o.downloadDir, `Minigit-${version.replace(/[^0-9A-Za-z.-]/g, '')}.${this.#platform === 'linux' ? 'deb' : 'exe'}`);
     const partial = `${target}.parcial`;
     const res = await this.#fetch(asset.url, { headers: { 'User-Agent': `Minigit/${this.#o.current}` }, signal: AbortSignal.timeout(15 * 60_000) });
     if (!res.ok || !res.body) throw new Error(`No se pudo descargar la versión nueva (respondió ${res.status}).`);
@@ -167,14 +183,14 @@ export class Updater {
   }
 }
 
-// El Minigit.exe de la release, solo si trae su huella SHA-256.
-function exeAsset(assets: unknown): Asset | null {
+// El instalador de este sistema que trae la release, solo si trae su huella SHA-256.
+function publishedAsset(assets: unknown, wanted: RegExp): Asset | null {
   if (!Array.isArray(assets)) return null;
   for (const a of assets as Record<string, unknown>[]) {
     const name = typeof a['name'] === 'string' ? a['name'].toLowerCase() : '';
     const digest = typeof a['digest'] === 'string' ? a['digest'].toLowerCase() : '';
     const url = typeof a['browser_download_url'] === 'string' ? a['browser_download_url'] : '';
-    if (name === EXE_NAME && /^sha256:[0-9a-f]{64}$/.test(digest) && /^https:\/\//.test(url)) return { url, sha256: digest.slice('sha256:'.length) };
+    if (wanted.test(name) && /^sha256:[0-9a-f]{64}$/.test(digest) && /^https:\/\//.test(url)) return { url, sha256: digest.slice('sha256:'.length) };
   }
   return null;
 }

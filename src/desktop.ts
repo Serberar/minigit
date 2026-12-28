@@ -24,13 +24,16 @@ import { loadConfig } from './infrastructure/config/config.ts';
 import { acquireDataLock } from './infrastructure/config/data-lock.ts';
 import {
   clearRunning,
+  DEB_EXE,
   DEFAULT_DESKTOP_PORT,
   desktopDataDir,
   freePort,
+  installDeb,
   installedExePath,
   openAppWindow,
   openExternal,
   readRunning,
+  reopenAfterExit,
   systemAutostart,
   writeRunning,
 } from './infrastructure/config/desktop.ts';
@@ -109,6 +112,11 @@ function fail(message: string): void {
     } catch {
       // Queda en el registro.
     }
+  }
+  if (!process.stdout.isTTY && process.platform === 'linux' && !NO_DIALOG) {
+    spawn('notify-send', ['--app-name=Minigit', '--icon=minigit', '--', 'Minigit no arranca', message], { detached: true, stdio: 'ignore' })
+      .once('error', () => undefined)
+      .unref();
   }
   process.exitCode = 1;
   setTimeout(() => process.exit(1), 300);
@@ -249,8 +257,16 @@ async function main(): Promise<void> {
     current: VERSION,
     latestUrl: PACKAGE.updates,
     downloadDir: path.join(dataDir, 'actualizacion'),
-    selfInstall: SEA && process.platform === 'win32',
-    runInstaller: (exe) => spawn(exe, ['--install'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(),
+    selfInstall: SEA && (process.platform === 'win32' || (process.platform === 'linux' && process.execPath === DEB_EXE)),
+    ...(process.platform === 'linux' ? { installTimeoutMs: 15 * 60_000 } : {}),
+    runInstaller: (file) => {
+      if (process.platform !== 'linux') return void spawn(file, ['--install'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      // El .deb nuevo se instala con esta app en marcha; después se sale y se abre la nueva.
+      return installDeb(file).then(() => {
+        reopenAfterExit([`--data-dir=${dataDir}`]);
+        stop(0);
+      });
+    },
   });
   void updater.cleanup();
   instance = createMinigit({

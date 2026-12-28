@@ -2,7 +2,7 @@
 
 [Español](README.md) · **English**
 
-Desktop app for Windows that keeps your repositories identical across all your git accounts: GitHub, GitLab and Forgejo (such as Codeberg). You run `git push` and Minigit copies it to all of them. From the same app you move projects from one account to another, clone them, archive them, make them private or delete them, without opening any service's website.
+Desktop app for Windows and Linux that keeps your repositories identical across all your git accounts: GitHub, GitLab and Forgejo (such as Codeberg). You run `git push` and Minigit copies it to all of them. From the same app you move projects from one account to another, clone them, archive them, make them private or delete them, without opening any service's website.
 
 It runs on your computer, in the background, with an icon next to the clock. There is no intermediate server: your tokens and your code only leave your computer to go to your own accounts.
 
@@ -39,6 +39,8 @@ The documents are in Spanish.
 3. It opens in its own window. When you close it, it keeps running in the background: the icon next to the clock opens it again.
 
 Requires Windows 10 or 11 and git.
+
+On **Ubuntu or Debian** (64-bit), download the `.deb` from the latest version and run `sudo apt install ./minigit_*_amd64.deb`. There is no tray icon on Linux: alerts are desktop notifications, and you quit Minigit from Settings.
 
 ## First steps
 
@@ -112,7 +114,8 @@ npm run check         types and all tests
 npm run ui            the full interface in a headless browser
 npm run ataques       attack tests (bad input, concurrency, crashes)
 npm run exe           builds dist/Minigit.exe
-npm run exe:check     tests the built .exe
+npm run deb           on Linux, builds dist/minigit_<version>_amd64.deb
+npm run exe:check     tests the built executable
 ```
 
 The code follows a hexagonal architecture: the domain and use cases do not depend on any specific service. Each service is an independent connector, and an architecture test fails if any layer breaks its rules.

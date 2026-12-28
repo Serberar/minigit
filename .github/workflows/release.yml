@@ -1,7 +1,7 @@
-# Al subir una etiqueta vX.Y.Z: pruebas, compilar Minigit.exe en GitHub (no en el ordenador de nadie), comprobarlo
-# y dejar una release en BORRADOR con el .exe. Nada llega a las copias instaladas hasta que se publica el borrador
-# a mano: entonces cada Minigit lo ve al arrancar (o con "Buscar actualizaciones"), lo descarga, comprueba su
-# huella SHA-256 (la que GitHub calcula para cada archivo de la release) y se actualiza.
+# Al subir una etiqueta vX.Y.Z: pruebas, compilar Minigit.exe (Windows) y el paquete .deb (Linux) en GitHub, no en
+# el ordenador de nadie, comprobarlos y dejar una release en BORRADOR con los dos. Nada llega a las copias
+# instaladas hasta que se publica el borrador a mano: entonces cada Minigit lo ve al arrancar (o con "Buscar
+# actualizaciones"), descarga el suyo, comprueba su huella SHA-256 (la que GitHub calcula para cada archivo) y se actualiza.
 name: Publicar versión
 
 on:
@@ -9,11 +9,17 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write  # crear la release
+  contents: read
 
 jobs:
-  publicar:
-    runs-on: windows-latest
+  compilar:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, script: exe, archivo: dist/Minigit.exe }
+          - { os: ubuntu-latest, script: deb, archivo: dist/*.deb }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -22,10 +28,8 @@ jobs:
           node-version: "24"
 
       - name: La etiqueta coincide con package.json
-        shell: powershell
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne "${{ github.ref_name }}") { throw "La etiqueta ${{ github.ref_name }} no es la versión de package.json ($version)" }
+        shell: bash
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
 
       - name: Preparar
         run: npm ci
@@ -33,15 +37,31 @@ jobs:
       - name: Tipos y pruebas
         run: npm run check
 
-      - name: Compilar el .exe
-        run: npm run exe
+      - name: Compilar
+        run: npm run ${{ matrix.script }}
 
-      - name: Comprobar el .exe
+      - name: Comprobar el ejecutable
         run: npm run exe:check
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: ${{ matrix.archivo }}
+          if-no-files-found: error
+
+  publicar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # crear la release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: archivos
+          merge-multiple: true
       - name: Crear la release en borrador
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "${{ github.ref_name }}" dist/Minigit.exe
-          --draft --title "Minigit ${{ github.ref_name }}" --generate-notes
+          gh release create "$GITHUB_REF_NAME" archivos/* -R "$GITHUB_REPOSITORY"
+          --draft --title "Minigit $GITHUB_REF_NAME" --generate-notes

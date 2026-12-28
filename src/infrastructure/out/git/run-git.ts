@@ -43,6 +43,8 @@ function isInheritedGitVar(key: string): boolean {
 function gitEnv(extra: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) if (!isInheritedGitVar(key)) env[key] = value;
+  // Los mensajes de git, siempre en inglés: Minigit distingue por ellos algunos fallos ("rejected"...).
+  if (process.platform !== 'win32') env['LC_ALL'] = 'C.UTF-8';
   return { ...env, ...extra };
 }
 

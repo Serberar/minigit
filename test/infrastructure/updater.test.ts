@@ -28,7 +28,7 @@ describe('actualizaciones de la app de escritorio', () => {
       return new Response(body, { status: 200 });
     }) as typeof fetch;
   const updater = (f: typeof fetch, installed: string[] = [], selfInstall = true) =>
-    new Updater({ current: '0.2.0', latestUrl: 'https://servicio.example/repos/yo/minigit/releases/latest', downloadDir: path.join(tmp, 'descargas'), selfInstall, runInstaller: (file) => void installed.push(file), fetch: f });
+    new Updater({ current: '0.2.0', latestUrl: 'https://servicio.example/repos/yo/minigit/releases/latest', downloadDir: path.join(tmp, 'descargas'), selfInstall, runInstaller: (file) => void installed.push(file), fetch: f, platform: 'win32' });
 
   before(async () => {
     tmp = await mkdtemp(path.join(tmpdir(), 'minigit actualizar '));
@@ -59,6 +59,24 @@ describe('actualizaciones de la app de escritorio', () => {
     assert.deepEqual(await readFile(installed[0]!), exe);
   });
 
+  it('en Linux elige el .deb de su arquitectura; si la instalación falla, lo dice y se puede reintentar', async () => {
+    const deb = { name: 'minigit_0.3.0_amd64.deb', digest: `sha256:${sha}`, browser_download_url: 'https://github.com/Serberar/minigit/releases/download/v0.3.0/minigit_0.3.0_amd64.deb' };
+    const installed: string[] = [];
+    const linux = (arch: NodeJS.Architecture, assets: unknown[], runInstaller: (f: string) => Promise<void>) =>
+      new Updater({ current: '0.2.0', latestUrl: 'https://servicio.example/releases/latest', downloadDir: path.join(tmp, 'deb'), selfInstall: true, runInstaller, fetch: fake(release({ assets })), platform: 'linux', arch });
+    const ok = linux('x64', [...release().assets, deb], async (f) => void installed.push(f));
+    assert.equal((await ok.check()).canInstall, true);
+    await ok.install();
+    assert.match(installed[0]!, /Minigit-0\.3\.0\.deb$/);
+    assert.equal((await linux('arm64', [deb], async () => undefined).check()).canInstall, false);
+    assert.equal((await linux('x64', release().assets, async () => undefined).check()).canInstall, false, 'nunca el .exe');
+    const bad = linux('x64', [deb], async () => Promise.reject(new Error('sin contraseña')));
+    await bad.check();
+    await bad.install();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual([bad.status().installing, bad.status().error], [false, 'sin contraseña']);
+  });
+
   it('una descarga que no coincide con la huella publicada no se instala ni se queda en el disco', async () => {
     const installed: string[] = [];
     const u = updater(fake(release({ tag_name: 'v0.4.0' }), Buffer.from('otra cosa')), installed);
@@ -80,7 +98,7 @@ describe('actualizaciones de la app de escritorio', () => {
 
   it('si la instalación no llega a hacerse, se puede reintentar; y las descargas viejas se borran', async () => {
     const installed: string[] = [];
-    const u = new Updater({ current: '0.2.0', latestUrl: 'https://x.example/releases/latest', downloadDir: path.join(tmp, 'reintento'), selfInstall: true, runInstaller: (f) => void installed.push(f), fetch: fake(release({ tag_name: 'v0.5.0' })), installTimeoutMs: 50 });
+    const u = new Updater({ platform: 'win32', current: '0.2.0', latestUrl: 'https://x.example/releases/latest', downloadDir: path.join(tmp, 'reintento'), selfInstall: true, runInstaller: (f) => void installed.push(f), fetch: fake(release({ tag_name: 'v0.5.0' })), installTimeoutMs: 50 });
     await u.check();
     assert.equal((await u.install()).installing, true);
     await new Promise((r) => setTimeout(r, 120));

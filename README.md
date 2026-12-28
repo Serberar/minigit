@@ -2,7 +2,7 @@
 
 **Español** · [English](README.en.md)
 
-App de escritorio para Windows que mantiene tus repositorios iguales en todas tus cuentas de git: GitHub, GitLab y Forgejo (como Codeberg). Haces un `git push` y Minigit lo copia a todas. Desde la misma app pasas tus proyectos de una cuenta a otra, los descargas, los archivas, los haces privados o los borras, sin entrar en la web de ningún servicio.
+App de escritorio para Windows y Linux que mantiene tus repositorios iguales en todas tus cuentas de git: GitHub, GitLab y Forgejo (como Codeberg). Haces un `git push` y Minigit lo copia a todas. Desde la misma app pasas tus proyectos de una cuenta a otra, los descargas, los archivas, los haces privados o los borras, sin entrar en la web de ningún servicio.
 
 Funciona en tu ordenador, en segundo plano, con un icono junto al reloj. No hay ningún servidor intermedio: tus tokens y tu código solo salen de tu equipo hacia tus propias cuentas.
 
@@ -37,6 +37,8 @@ Funciona en tu ordenador, en segundo plano, con un icono junto al reloj. No hay 
 3. Se abre en su propia ventana. Al cerrarla sigue funcionando en segundo plano: el icono junto al reloj la vuelve a abrir.
 
 Necesita Windows 10 u 11 y git instalado.
+
+En **Ubuntu o Debian** (64 bits), descarga el `.deb` de la última versión e instálalo con `sudo apt install ./minigit_*_amd64.deb`; trae git como dependencia y queda en el menú de aplicaciones. En Linux no hay icono en la bandeja: los avisos salen como notificaciones y Minigit se cierra desde Ajustes.
 
 ## Primeros pasos
 
@@ -110,7 +112,8 @@ npm run check         tipos y todas las pruebas
 npm run ui            la interfaz completa en un navegador sin ventana
 npm run ataques       pruebas de ataque (entradas malas, concurrencia, caídas)
 npm run exe           compila dist/Minigit.exe
-npm run exe:check     prueba el .exe compilado
+npm run deb           en Linux, compila dist/minigit_<versión>_amd64.deb
+npm run exe:check     prueba el ejecutable compilado
 ```
 
 El código sigue una arquitectura hexagonal: el dominio y los casos de uso no dependen de ningún servicio concreto. Cada servicio es un conector independiente, y una prueba de arquitectura falla si alguna capa se salta sus reglas.
